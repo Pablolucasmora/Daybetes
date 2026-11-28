@@ -174,7 +174,7 @@ from DayBetes_food.domain.recipe import (
 )
 from DayBetes_food.services.recipe import recipe_draft_foods
 from DayBetes_food.domain.portion_detail import portion_macro_amount
-from DayBetes_food.components.stats.stats_shared import MEAL_TYPE_LABELS
+from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.errors import ConflictError, NotFoundError, ValidationError
 
 logger = logging.getLogger(__name__)

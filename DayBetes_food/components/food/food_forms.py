@@ -13,7 +13,7 @@ from DayBetes_food.components.navigation import back_js
 from DayBetes_food.components.food.food_shared import AMOUNT_METHOD_LABELS, FORM_FIELD_CLS, MACROS_SOURCE_LABELS
 from DayBetes_food.domain.catalog import CATALOG_BARCODE_MAX_LENGTH, CATALOG_NAME_MAX_LENGTH
 from DayBetes_food.domain.food import FOOD_SUBTYPE_MAX_LENGTH
-from DayBetes_food.components.stats.stats_shared import MEAL_TYPE_LABELS
+from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.domain.recipe import (
     RECIPE_MEAL_TYPES,
     RECIPE_NAME_MAX_LENGTH,

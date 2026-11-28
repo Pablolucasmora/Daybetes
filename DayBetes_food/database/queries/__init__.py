@@ -37,6 +37,8 @@ from DayBetes_food.database.queries.assistant import (
     start_assistant_turn,
 )
 from DayBetes_food.database.queries.users import (
+    get_history_chart,
+    set_history_chart,
     update_password_hash,
 )
 from DayBetes_food.database.queries.food_brands import (
@@ -148,6 +150,7 @@ from DayBetes_food.database.queries.intake_event import (
     list_planned_intake_events,
     list_consumed_intake_events_for_day,
     list_consumed_intake_events,
+    list_consumed_intake_events_between,
     list_consumed_intake_events_since,
     update_intake_event,
     delete_intake_event,
@@ -165,6 +168,7 @@ from DayBetes_food.database.queries.intake_event import (
     archive_intake_event,
     restore_intake_event,
     get_planned_intake_event,
+    lock_intake_event_state,
 )
 from DayBetes_food.database.queries.intake_plate import (
     create_intake_plate,
@@ -215,6 +219,8 @@ from DayBetes_food.database.queries.fridge import (
 from DayBetes_food.database.queries.insulin_injections import (
     create_insulin_injection,
     list_insulin_injections,
+    list_insulin_injections_between,
+    list_insulin_injections_for_event,
     get_insulin_injection,
     get_injection_shot_time_at_offset,
     update_insulin_injection,
@@ -281,6 +287,8 @@ __all__ = [
     "get_pending_assistant_turn",
     "mark_assistant_turn_seen",
     "start_assistant_turn",
+    "get_history_chart",
+    "set_history_chart",
     "update_password_hash",
     "clean_brand_label",
     "brand_code",
@@ -352,6 +360,7 @@ __all__ = [
     "list_planned_intake_events",
     "list_consumed_intake_events_for_day",
     "list_consumed_intake_events",
+    "list_consumed_intake_events_between",
     "list_consumed_intake_events_since",
     "update_intake_event",
     "delete_intake_event",
@@ -369,6 +378,7 @@ __all__ = [
     "archive_intake_event",
     "restore_intake_event",
     "get_planned_intake_event",
+    "lock_intake_event_state",
     "create_intake_plate",
     "list_intake_plates",
     "list_intake_plates_by_events",
@@ -411,6 +421,8 @@ __all__ = [
     "list_fridge_moves",
     "create_insulin_injection",
     "list_insulin_injections",
+    "list_insulin_injections_between",
+    "list_insulin_injections_for_event",
     "get_insulin_injection",
     "get_injection_shot_time_at_offset",
     "update_insulin_injection",

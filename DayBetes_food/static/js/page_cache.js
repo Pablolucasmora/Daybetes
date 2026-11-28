@@ -13,7 +13,7 @@
   if (window.dbPageCache) return;
 
   var KEPT_MS = 60000;
-  var ISLAND_PATHS = ["/menu", "/stats", "/assistant", "/food", "/settings"];
+  var ISLAND_PATHS = ["/menu", "/history", "/assistant", "/food", "/settings"];
 
   var pages = {};
   var loading = {};

@@ -19,7 +19,7 @@ from DayBetes_food.components.modal import (
 )
 from DayBetes_food.components.food.tags import SYSTEM_TAG_LABELS
 from DayBetes_food.components.guide import GuideHelpButton
-from DayBetes_food.components.stats.stats_shared import MEAL_TYPE_LABELS
+from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.domain.constants import AmountInputUnit, MealType, Ripeness, SystemTag
 from DayBetes_food.domain.tag import SYSTEM_TAG_MEAL_TYPE
 

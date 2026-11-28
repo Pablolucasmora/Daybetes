@@ -22,6 +22,9 @@
     --color-wash-sun: rgb(246 222 170 / 0.6);
     --color-ice: rgb(176 214 226);        /* fridge: lid seal, frost (§9.8) */
     --color-ice-deep: rgb(140 196 224);   /* freezer: lid, seal, backdrop */
+    --color-macro-carbs: #e8a77f;         /* history bars (frontend §8, §9.14) */
+    --color-macro-proteins: #7fb6c9;
+    --color-macro-fats: #e3be6a;
 }
 
 @layer base {

@@ -767,6 +767,15 @@ se abra a `consumed` deberá recalcular el snapshot en la misma transacción —
 `ingested_amount` si toca `amount`—, exactamente como ya hacen las tres rutas de flags. Queda
 anotado en `audit/deuda_pendiente.md` decidir entonces qué operaciones se abren.
 
+**Qué se abre con el histórico** (decisión del usuario del 2026-11-28, que sustituye a la limitación
+anterior; interfaz en `frontend_conventions.md` §9.14). Sobre un evento `consumed` se abren la
+cantidad, el offset, la preparación, borrar y mover un ingrediente, y crear, renombrar, ajustar y
+borrar tandas, además de la hora, el tipo, el nombre, las notas y `Eating out` del evento. Cada
+escritura sobre las porciones recalcula en su misma transacción `amount_confidence` y, si cambia
+algún `amount`, `ingested_amount`. Siguen cerradas sobre un evento `consumed`: guardar parte en la
+nevera, guardar como receta y lo comido por tanda (`eaten_fraction`), que solo se escribe al
+confirmar. Un `amount` editado en un evento `consumed` es ya lo comido (§4.4): no se reescala.
+
 ### 6.9.4 Métricas que dependen del alimento: siempre en vivo (decisión 2026-10-09)
 
 `quality_confidence` (§6.5) y los seis `*_coverage` (§6.6) dependen de datos del alimento, no de la porción: su `macros_source` y qué macros tiene registrados. Esos datos se leen en vivo, igual que los macros, así que estas métricas también se calculan en vivo, en cualquier estado del evento, a partir de las porciones actuales y de los valores actuales de cada alimento. `intake_event` no tiene columnas para ellas.

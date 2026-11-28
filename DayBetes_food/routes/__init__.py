@@ -10,7 +10,7 @@ This package contains all route setup functions for different modules:
 - insulin_routes: Insulin pens and brands
 - cart_routes: Shopping cart operations
 - main_routes: Main navigation routes
-- stats_routes: Statistics and analytics
+- history_routes: History of eaten meals, day by day
 - settings_routes: User settings
 """
 
@@ -21,17 +21,17 @@ from .food import setup_food_routes
 from .fridge_routes import setup_fridge_routes
 from .insulin_routes import setup_insulin_routes
 from .main_routes import setup_main_routes
+from .history_routes import setup_history_routes
 from .settings_routes import setup_settings_routes
-from .stats_routes import setup_stats_routes
 
 __all__ = [
     'setup_assistant_routes',
     'setup_auth_routes',
     'setup_cart_routes', 
     'setup_food_routes',
+    'setup_history_routes',
     'setup_fridge_routes',
     'setup_insulin_routes',
     'setup_main_routes',
     'setup_settings_routes',
-    'setup_stats_routes',
 ]

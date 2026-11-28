@@ -35,6 +35,7 @@ from DayBetes_food.domain.constants import (
     FoodPhysicalState,
     InjectionZone,
     InsulinType,
+    IntakeEventState,
     KeepPartMode,
     MealType,
     PortionOrigin,
@@ -61,6 +62,7 @@ from DayBetes_food.components.modal import (
     ModalLayer,
     open_modal_js,
 )
+from DayBetes_food.domain.history import event_day as event_local_day
 from DayBetes_food.time_utils import local_now, to_local
 
 
@@ -202,6 +204,12 @@ def _trash_button(label: str, onclick: str):
 
 
 
+def is_eaten(event) -> bool:
+    """A confirmed meal, opened from the history (frontend_conventions.md §9.14):
+    the same card without what only makes sense before eating."""
+    return event.state is IntakeEventState.CONSUMED
+
+
 def EventHeader(event):
     """Name of the meal with its delete button, then when and what kind of
     meal it is, as small pills."""
@@ -255,7 +263,7 @@ def EventHeader(event):
                     hx_post=f"/cart/event/{event.id}/meal_hour",
                     hx_trigger="blur",
                     hx_include="closest form",
-                    hx_target="#cart_events_list",
+                    hx_target=card_target if is_eaten(event) else "#cart_events_list",
                     hx_swap="outerHTML",
                 ),
                 Button(
@@ -277,7 +285,7 @@ def EventHeader(event):
                         hx_post=f"/cart/event/{event.id}/meal_hour",
                         hx_trigger="change",
                         hx_include="closest form",
-                        hx_target="#cart_events_list",
+                        hx_target=card_target if is_eaten(event) else "#cart_events_list",
                         hx_swap="outerHTML",
                     ),
                     id=f"meal_date_wrap_{event.id}",
@@ -633,7 +641,8 @@ def OffsetControl(event, control_id, offset_minutes, eaten_at, post_url, card_ta
 def EndControl(control_id, ended_at, timezone_name, post_url, card_target, label, aria_name):
     """When a meal or a plate ended (study_conventions.md §6.3,
     frontend_conventions.md §7.16): a time field and, next to it, `Now`, which
-    stores this minute with one touch. Emptying the field clears the end."""
+    stores this minute with one touch. With an end, a round button clears it:
+    a phone's time field cannot be emptied by hand."""
     # `Now` joins the field's queue: its click comes after the blur that saves
     # what was being typed, and replaces it (§7.10).
     common = dict(hx_post=post_url, hx_target=card_target, hx_swap="outerHTML", hx_sync=f"#{control_id}:replace")
@@ -661,6 +670,18 @@ def EndControl(control_id, ended_at, timezone_name, post_url, card_target, label
             hx_vals=json.dumps({"end_mode": "now"}),
             **common,
         ),
+        Button(
+            Img(src="/images/content/dismiss.svg", alt="", cls="w-5 h-5"),
+            type="button",
+            aria_label=f"Clear the {aria_name.lower()} end time",
+            title="Clear",
+            cls="w-8 h-8 shrink-0 rounded-full flex items-center justify-center bg-transparent "
+            "hover:bg-control cursor-pointer transition-colors active:scale-95",
+            hx_vals=json.dumps({"end_mode": "time", "ended_time": ""}),
+            **common,
+        )
+        if ended_at
+        else None,
         id=control_id,
         cls="flex items-center gap-2",
     )
@@ -852,7 +873,7 @@ def PlateHeader(event, plate, display_name, card_target, has_portions=False):
                     card_target,
                     f"{_SOFT_BUTTON_CLS} px-3 py-2 text-xs font-semibold shrink-0",
                 )
-                if has_portions
+                if has_portions and not is_eaten(event)
                 else ()
             ),
             cls="flex items-center gap-2 flex-wrap",
@@ -934,7 +955,9 @@ def PlateBlock(event, plate, plate_portions, plates, plate_labels, preparation=N
             "Plate ended",
             "Plate",
         ) if with_end else "",
-        cls="flex flex-col gap-2 border border-line rounded-2xl p-2.5 bg-white/30",
+        # The history opens a meal at one of its plates (frontend §9.14).
+        id=f"plate_block_{plate.id}",
+        cls="flex flex-col gap-2 border border-line rounded-2xl p-2.5 bg-white/30 scroll-mt-24",
     )
 
 
@@ -1145,7 +1168,8 @@ def IngredientSettingsModal(event, plate, sample, item_key, ingredient_name, pla
             guide_topic="cooked_weight",
         ) if shows_cooked_weight else None,
         # Folded: it is needed only after cooking, and open it fills the pop-up.
-        Details(
+        # Not on an eaten meal: what it took was eaten (frontend §9.14).
+        None if is_eaten(event) else Details(
             Summary(
                 P("Keep part in fridge", cls="web_section_label"),
                 Span("›", cls="text-lg leading-none text-gray-500 transition-transform group-open:rotate-90"),
@@ -1429,6 +1453,25 @@ def ConfirmSection(event, eaten_plates: list[tuple[int, str]]):
 
 def DeleteMealModal(event):
     confirm_id = f"delete_meal_confirm_{event.id}"
+    if is_eaten(event):
+        # An eaten meal is archived and the history goes back to its day (§9.14).
+        return ConfirmActionModal(
+            modal_id=confirm_id,
+            title="Delete meal",
+            question="Remove this meal from your history?",
+            yes_button=modal_confirm_button(
+                "Yes",
+                danger=True,
+                hx_post=f"/cart/event/{event.id}/archive",
+                hx_swap="none",
+                onclick=close_modal_js(confirm_id),
+                **{
+                    "hx-on::after-request": (
+                        f"if (event.detail.successful) dbBack('/history?day={event_local_day(event).isoformat()}');"
+                    )
+                },
+            ),
+        )
     return ConfirmActionModal(
         modal_id=confirm_id,
         title="Delete meal",
@@ -1580,10 +1623,63 @@ def _bolus_row(event, rapid_pens, zone_label: str, card_target: str):
     )
 
 
-def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None):
+def _eaten_text(fraction: float | None) -> str:
+    if fraction is None:
+        return "Not recorded"
+    return "All" if fraction >= 0.999 else f"{fraction * 100:.0f} %"
+
+
+def AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections=()):
+    """The end of an eaten meal's card (frontend_conventions.md §9.14): what
+    was eaten of each plate, read only, its injections, `Eating out` and notes."""
+    eaten_rows = [
+        Div(
+            Span(plate_labels[plate.id], cls="text-sm text-gray-800 truncate"),
+            Span(_eaten_text(plate.eaten_fraction), cls="text-sm text-gray-600 tabular-nums shrink-0"),
+            cls="flex items-center justify-between gap-2",
+        )
+        for plate in plates
+    ]
+    shot_rows = [
+        Div(
+            Span(
+                f"{to_local(shot.shot_time):%H:%M} · {'Rapid' if shot.insulin_type is InsulinType.RAPID else 'Basal'}",
+                cls="text-sm text-gray-800",
+            ),
+            Span(
+                " · ".join(
+                    part
+                    for part in (
+                        f"{shot.units:g} U" if shot.units is not None else "Units not given",
+                        injection_zone_label(shot.injection_zone) if shot.injection_zone else "",
+                    )
+                    if part
+                ),
+                cls="text-sm text-gray-600 tabular-nums",
+            ),
+            cls="flex items-center justify-between gap-2",
+        )
+        for shot in injections
+    ]
+    return Div(
+        P("After the meal", cls="web_section_label"),
+        Div(P("Eaten", cls="text-xs text-gray-600"), *eaten_rows, cls="flex flex-col gap-1") if eaten_rows else None,
+        Div(
+            P("Insulin", cls="text-xs text-gray-600"),
+            *(shot_rows or [P("No injection for this meal", cls="text-sm text-gray-500")]),
+            cls="flex flex-col gap-1",
+        ),
+        eating_out_toggle,
+        NotesSection(event),
+        cls="flex flex-col gap-3 pt-4 border-t border-line-soft",
+    )
+
+
+def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, injections=()):
     """One planned meal, read from top to bottom in the order it is used:
     what it is, what it has, the details that matter before eating, and the
-    confirmation (frontend_conventions.md §7.1)."""
+    confirmation (frontend_conventions.md §7.1). An eaten meal, opened from the
+    history, ends with what happened after it instead (§9.14)."""
     plates = list(plates)
     portions_by_plate = _portions_by_plate(portions)
     # The visible names are resolved once: each plate needs them for its
@@ -1596,6 +1692,20 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None):
     insulin_dose_id = f"insulin_dose_{event.id}"
     card_target = f"#cart_card_event_{event.id}"
     zone_label = injection_zone_label(event.injection_zone) if event.injection_zone else "Choose zone"
+    eaten = is_eaten(event)
+    eating_out_toggle = _toggle_row(
+        "Eating out",
+        "Restaurant or someone else's kitchen",
+        _checkbox(
+            name="eating_out",
+            checked=event.eating_out,
+            hx_post=f"/cart/event/{event.id}/eating_out",
+            input_id=eating_out_id,
+            aria_label="Eating out",
+            hx_target=card_target,
+            hx_swap="outerHTML",
+        ),
+    )
     return Div(
         EventHeader(event),
         DeleteMealModal(event),
@@ -1646,26 +1756,16 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None):
                     card_target,
                     f"{_SOFT_BUTTON_CLS} w-full px-2 py-2 text-sm",
                 )
-                if sum(1 for p in plates if portions_by_plate.get(p.id)) >= 2
+                if sum(1 for p in plates if portions_by_plate.get(p.id)) >= 2 and not is_eaten(event)
                 else ()
             ),
             cls="flex flex-col gap-2",
         ),
-        Div(
+        AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections)
+        if eaten
+        else Div(
             P("Before you confirm", cls="web_section_label"),
-            _toggle_row(
-                "Eating out",
-                "Restaurant or someone else's kitchen",
-                _checkbox(
-                    name="eating_out",
-                    checked=event.eating_out,
-                    hx_post=f"/cart/event/{event.id}/eating_out",
-                    input_id=eating_out_id,
-                    aria_label="Eating out",
-                    hx_target=card_target,
-                    hx_swap="outerHTML",
-                ),
-            ),
+            eating_out_toggle,
             _toggle_row(
                 "Insulin",
                 "You injected for this meal",
@@ -1683,8 +1783,10 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None):
             NotesSection(event),
             cls="flex flex-col gap-3 pt-4 border-t border-line-soft",
         ),
-        InjectionZoneModal(event),
-        Div(
+        None if eaten else InjectionZoneModal(event),
+        None
+        if eaten
+        else Div(
             ConfirmSection(
                 event, [(plate.id, plate_labels[plate.id]) for plate in plates if portions_by_plate.get(plate.id)]
             ),

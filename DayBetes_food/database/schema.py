@@ -26,6 +26,7 @@ from DayBetes_food.domain.constants import (
     InjectionZone,
     MealType,
     MenuSection,
+    HistoryChart,
     Nutriscore,
     PenCloseReason,
     PenFormat,
@@ -278,7 +279,7 @@ class DBSchema:
     CREATE EXTENSION IF NOT EXISTS pg_trgm;
     """
     
-    users = """
+    users = f"""
     CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
         email VARCHAR(255) NOT NULL,
@@ -294,6 +295,9 @@ class DBSchema:
         category VARCHAR(255) CHECK (category IN ('admin', 'common')),
         is_active BOOLEAN NOT NULL DEFAULT TRUE,
         last_login_at TIMESTAMPTZ,
+        -- Chart of the history's day the user chose; kept until changed (frontend 9.14).
+        history_chart VARCHAR(20) NOT NULL DEFAULT '{HistoryChart.BARS.value}'
+            CONSTRAINT ck_users_history_chart CHECK (history_chart IN ({sql_in_list(HistoryChart)})),
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     );

@@ -1,0 +1,134 @@
+"""The history page (frontend_conventions.md §9.14): a day of eaten meals, its
+calendar, and the detail of one meal."""
+
+from datetime import date, timedelta
+
+from starlette.requests import Request
+
+from DayBetes_food.auth.context import get_current_user_id
+from DayBetes_food.components.cart.cart_components import CartCard
+from DayBetes_food.components.history.history_page import (
+    CalendarMonth,
+    MacroCard,
+    history_meal_page,
+    history_page,
+    history_without_user,
+)
+from DayBetes_food.components.ui import render_fragment, render_page
+from DayBetes_food.database.connection import get_connection
+from DayBetes_food.database.queries import (
+    get_history_chart,
+    get_intake_event,
+    list_insulin_injections_for_event,
+    list_intake_plates,
+    list_portions_by_event,
+    set_history_chart,
+)
+from DayBetes_food.domain.constants import HistoryChart, IntakeEventState, PathId
+from DayBetes_food.domain.history import event_day, shift_month
+from DayBetes_food.errors import AuthenticationError, AuthorizationError, NotFoundError, ValidationError
+from DayBetes_food.http_errors import app_error_response
+from DayBetes_food.services.history import load_history_day, load_month_days
+from DayBetes_food.services.intake_event import cart_preparation_to_confirm
+from DayBetes_food.time_utils import local_today
+
+
+def parse_history_day(raw: str | None, today: date) -> date:
+    """The `day` of the URL; today when absent. A day after today opens today."""
+    if not raw:
+        return today
+    try:
+        day = date.fromisoformat(raw)
+    except ValueError as error:
+        raise ValidationError("That day is not a valid date.") from error
+    return min(day, today)
+
+
+def parse_history_month(raw: str, today: date) -> tuple[int, int]:
+    """The `month` (`YYYY-MM`) of the calendar; never after the current one."""
+    try:
+        first = date.fromisoformat(f"{raw}-01")
+    except ValueError as error:
+        raise ValidationError("That month is not valid.") from error
+    return min((first.year, first.month), (today.year, today.month))
+
+
+def _month_bounds(year: int, month: int) -> tuple[date, date]:
+    next_year, next_month = shift_month(year, month, 1)
+    return date(year, month, 1), date(next_year, next_month, 1) - timedelta(days=1)
+
+
+def setup_history_routes(rt):
+    @rt("/history")
+    def get(request: Request, day: str = ""):
+        user_id = get_current_user_id()
+        if not user_id:
+            return render_page(request, history_without_user())
+        today = local_today()
+        try:
+            open_day = parse_history_day(day, today)
+        except ValidationError as error:
+            return app_error_response(request, ValidationError, str(error))
+        with get_connection() as connection:
+            history_day = load_history_day(connection, int(user_id), open_day)
+            days_with_meals = load_month_days(connection, int(user_id), *_month_bounds(open_day.year, open_day.month))
+            chart = get_history_chart(connection, int(user_id))
+        return render_page(request, history_page(history_day, today, days_with_meals, chart))
+
+    @rt("/history/calendar")
+    def get(request: Request, month: str = "", day: str = ""):
+        """One month of the calendar pop-up, for its arrows."""
+        user_id = get_current_user_id()
+        if not user_id:
+            return render_page(request, history_without_user())
+        today = local_today()
+        try:
+            year, month_number = parse_history_month(month, today)
+            open_day = parse_history_day(day, today)
+        except ValidationError as error:
+            return app_error_response(request, ValidationError, str(error))
+        with get_connection() as connection:
+            days_with_meals = load_month_days(connection, int(user_id), *_month_bounds(year, month_number))
+        return render_page(request, CalendarMonth(year, month_number, open_day, today, days_with_meals))
+
+    @rt("/history/event/{event_id}")
+    def get(request: Request, event_id: PathId, plate: str = ""):
+        """An eaten meal, to correct it (§9.14). A planned one lives in the cart."""
+        user_id = get_current_user_id()
+        if not user_id:
+            return render_page(request, history_without_user())
+        plate_id = int(plate) if plate.isdigit() else None
+        with get_connection() as connection:
+            event = get_intake_event(connection, int(user_id), event_id)
+            if event is None or event.state is not IntakeEventState.CONSUMED:
+                return app_error_response(request, NotFoundError, "That meal is not in your history.")
+            portions = list_portions_by_event(connection, int(user_id), event_id)
+            card = CartCard(
+                event,
+                portions,
+                list_intake_plates(connection, int(user_id), event_id),
+                preparation=cart_preparation_to_confirm(connection, int(user_id), portions),
+                injections=list_insulin_injections_for_event(connection, int(user_id), event_id),
+            )
+        return render_page(request, history_meal_page(card, event_day(event), plate_id))
+
+    @rt("/history/chart")
+    def post(request: Request, chart: str = "", day: str = ""):
+        """Keep the chart the user picked and repaint the open day's card (§9.14)."""
+        if request.headers.get("HX-Request") != "true":
+            return app_error_response(request, AuthorizationError, "This action can only be done from the history.")
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(request, AuthenticationError, "Your session has expired. Please log in again.")
+        today = local_today()
+        try:
+            picked = HistoryChart(chart)
+            open_day = parse_history_day(day, today)
+        except ValueError:
+            return app_error_response(request, ValidationError, "That chart does not exist.")
+        except ValidationError as error:
+            return app_error_response(request, ValidationError, str(error))
+        with get_connection() as connection:
+            set_history_chart(connection, int(user_id), picked)
+            history_day = load_history_day(connection, int(user_id), open_day)
+        return render_fragment(MacroCard(history_day, picked))

@@ -381,6 +381,16 @@ class GlycemicIndex(str, Enum):
 
 
 @unique
+class HistoryChart(str, Enum):
+    """Chart of the history's day, chosen by the user and kept in their account
+    (frontend_conventions.md §9.14). The first is the default."""
+
+    BARS = "bars"
+    RING = "ring"
+    STACKED = "stacked"
+
+
+@unique
 class NutrientEntryMode(str, Enum):
     """How the user typed the nutrients of a manual dish (measurement §5.4).
     Transport only: never persisted."""
