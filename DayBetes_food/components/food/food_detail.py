@@ -2,7 +2,9 @@
 
 import json
 from fasthtml.common import *
-from DayBetes_food.components.cart.cart_shared import CHECKBOX_CLS
+from fasthtml.svg import Circle, Svg
+from fasthtml.svg import Path as SvgPath
+from DayBetes_food.components.cart.cart_shared import CHECKBOX_CLS, MOVE_PLATE_SELECT_CLS, MovePlateIcon, check_icon
 from DayBetes_food.components.injection_zone import asset_busted
 from DayBetes_food.components.navigation import back_js
 from DayBetes_food.components.preparation import PreparationToConfirm
@@ -77,17 +79,15 @@ def RecipeIngredientSearchInput(recipe_id: int):
 
 
 def RecipeMacrosGrid(recipe_id: int, summary: dict, **attrs):
-    """Totals of the recipe. A macro no ingredient knows is an em dash; one only some
-    know is the sum of those, and a line says so (measurement §2, §6.9.4)."""
+    """Totals of the recipe as its label. A macro no ingredient knows is an em
+    dash; one only some know is the sum of those, and a line says so
+    (measurement §2, §6.9.4)."""
     unknown = summary.get("partial_macros") or []
-    return Div(
-        Div(
-            *_detail_macro_tiles(summary.get("per100") or {}, summary.get("default_amount_g") or 100.0),
-            cls="grid grid-cols-2 md:grid-cols-3 gap-2",
-        ),
-        P(f"Some ingredients have no data for: {', '.join(unknown)}.", cls="text-xs text-gray-500") if unknown else "",
-        id=f"food_detail_recipe_{recipe_id}_macros",
-        cls="flex flex-col gap-2",
+    return DetailNutritionLabel(
+        summary.get("per100") or {},
+        summary.get("default_amount_g") or 100.0,
+        label_id=f"food_detail_recipe_{recipe_id}_macros",
+        note=P(f"Some ingredients have no data for: {', '.join(unknown)}.", cls="text-xs text-muted pt-2") if unknown else None,
         **attrs,
     )
 
@@ -96,6 +96,7 @@ def RecipeDetailsGrid(recipe_id: int, summary: dict, **attrs):
     return Div(
         _detail_info_rows(summary.get("info_rows") or []),
         id=f"food_detail_recipe_{recipe_id}_details",
+        cls="w-full",
         **attrs,
     )
 
@@ -141,6 +142,7 @@ def _detail_unit_options(base_amount: float | None, base_unit: str):
                 selected=True,
                 data_factor=f"{base_amount:.6f}",
                 data_unit_label="serving",
+                data_short_text="serving",
             )
         )
     options.extend(
@@ -151,77 +153,132 @@ def _detail_unit_options(base_amount: float | None, base_unit: str):
                 selected=base_amount is None,
                 data_factor=f"{AmountInputUnit.GRAMS.grams_factor:.6f}",
                 data_unit_label=base_unit,
+                data_short_text=base_unit,
             ),
             Option(
                 f"lb ({AmountInputUnit.LB.grams_factor:.2f}{base_unit})",
                 value=AmountInputUnit.LB.value,
                 data_factor=f"{AmountInputUnit.LB.grams_factor:.6f}",
                 data_unit_label="lb",
+                data_short_text="lb",
             ),
             Option(
                 f"oz ({AmountInputUnit.OZ.grams_factor:.2f}{base_unit})",
                 value=AmountInputUnit.OZ.value,
                 data_factor=f"{AmountInputUnit.OZ.grams_factor:.6f}",
                 data_unit_label="oz",
+                data_short_text="oz",
             ),
         ]
     )
     return options
 
 
-def _detail_macro_tiles(per100: dict, amount_g: float):
-    specs = [
-        ("calories_100g", "Calories", "kcal"),
-        ("carbs_100g", "Carbs", "g"),
-        ("sugars_100g", "Sugars", "g"),
-        ("fats_100g", "Fats", "g"),
-        ("saturated_100g", "Saturated", "g"),
-        ("proteins_100g", "Proteins", "g"),
-        ("fiber_100g", "Fiber", "g"),
-    ]
-    tiles = []
-    for key, label, unit in specs:
-        per100_value = per100.get(key)
-        if per100_value is None:
-            # Unknown is not 0 (measurement §2): paint an em dash.
-            amount_text = "—"
-            data_per100 = ""
-        else:
-            amount = (amount_g * float(per100_value)) / 100.0
-            amount_text = f"{amount:.0f} {unit}" if unit == "kcal" else f"{amount:.1f} {unit}"
-            data_per100 = f"{float(per100_value):.6f}"
-        tiles.append(
-            Div(
-                Span(label, cls="text-xs text-gray-600"),
-                Span(
-                    amount_text,
-                    data_detail_macro_key=key,
-                    data_per100=data_per100,
-                    data_unit=unit,
-                    cls="text-base font-semibold text-gray-900",
-                ),
-                cls="web_container p-3 rounded-xl flex flex-col gap-1",
-            )
-        )
-    return tiles
+# The rows of the label of a food's page, in the order of a package (frontend
+# §9.4): (key of per100, shown name, unit, kind). `lead` is the carbs, `sub`
+# hangs from the row above. Caffeine and alcohol show only where per100 has them.
+_DETAIL_LABEL_ROWS = (
+    ("calories_100g", "Energy", "kcal", "plain"),
+    ("carbs_100g", "Carbohydrate", "g", "lead"),
+    ("sugars_100g", "of which sugars", "g", "sub"),
+    ("fiber_100g", "Fibre", "g", "main"),
+    ("proteins_100g", "Protein", "g", "main"),
+    ("fats_100g", "Fat", "g", "main"),
+    ("saturated_100g", "of which saturates", "g", "sub"),
+    ("caffeine", "Caffeine", "mg", "extra"),
+    ("alcohol", "Alcohol", "g", "extra"),
+)
+
+
+def _macro_text(value: float, unit: str) -> str:
+    """As static/js/food_detail.js writes it: kcal without decimals, the rest with one."""
+    decimals = 0 if unit == "kcal" else 1
+    return f"{value:.{decimals}f}".replace(".", ",") + f" {unit}"
+
+
+def _detail_label_row(key: str, name: str, unit: str, kind: str, per100_value, amount_g: float):
+    if per100_value is None:
+        # Unknown is not 0 (measurement §2): an em dash in both columns.
+        per100_text, amount_text, data_per100 = "—", "—", ""
+    else:
+        per100_text = _macro_text(float(per100_value), unit)
+        amount_text = _macro_text(amount_g * float(per100_value) / 100.0, unit)
+        data_per100 = f"{float(per100_value):.6f}"
+    name_cls = {
+        "lead": "text-lg font-bold",
+        "main": "font-bold",
+        "plain": "",
+        "extra": "",
+        "sub": "pl-4 text-sm text-gray-700",
+    }[kind]
+    return Div(
+        Span(name, cls=f"flex-1 min-w-0 {name_cls}"),
+        Span(per100_text, cls="w-16 shrink-0 text-right text-sm text-muted tabular-nums"),
+        Span(
+            amount_text,
+            data_detail_macro_key=key,
+            data_per100=data_per100,
+            data_unit=unit,
+            cls=f"w-20 shrink-0 text-right font-bold tabular-nums {'text-lg' if kind == 'lead' else ''}",
+        ),
+        cls=f"flex items-center gap-2 border-b border-line last:border-b-0 {'min-h-9' if kind == 'sub' else 'min-h-11'}",
+    )
+
+
+def DetailNutritionLabel(per100: dict, amount_g: float, *, label_id: str, note=None, **attrs):
+    """The Macros summary of a food, dish or recipe page as a package label
+    (frontend §9.4): per 100 g and for the amount above, which
+    static/js/food_detail.js keeps in step (`data-detail-macro-key`)."""
+    rows = [spec for spec in _DETAIL_LABEL_ROWS if spec[0] in per100]
+    body = []
+    for index, (key, name, unit, kind) in enumerate(rows):
+        if index == 1 or (kind == "extra" and rows[index - 1][3] != "extra"):
+            body.append(Div(cls="h-0.5 rounded-full bg-ink"))
+        body.append(_detail_label_row(key, name, unit, kind, per100.get(key), amount_g))
+    amount_text = f"{amount_g:g}".replace(".", ",")
+    return Div(
+        Div(
+            P("Nutrition", cls="text-lg font-bold flex-1"),
+            Span("per 100 g", cls="w-16 shrink-0 text-right text-xs text-muted"),
+            Span(f"in {amount_text} g", data_detail_amount_head="true", cls="w-20 shrink-0 text-right text-xs font-semibold text-gray-700"),
+            cls="flex items-end gap-2",
+        ),
+        Div(cls="h-[5px] rounded-full bg-ink mt-2"),
+        *body,
+        Div(cls="h-0.5 rounded-full bg-ink"),
+        note,
+        id=label_id,
+        cls="web_container relative w-full px-6 pt-5 pb-4 flex flex-col",
+        **attrs,
+    )
 
 
 def _detail_info_rows(rows: list[tuple[str, str]]):
-    blocks = []
+    """The Details of a food's page: one card, a line per fact, its name on
+    the left and the value on the right, as the rows of the forms (frontend
+    §9.4). A long value (a description) goes under its name."""
+    lines = []
     for label, value in rows:
         clean = (value or "").strip()
         if not clean:
             continue
-        blocks.append(
+        long = len(clean) > 32
+        lines.append(
             Div(
-                Span(label, cls="text-xs text-gray-600"),
-                Span(clean, cls="text-sm text-gray-900"),
-                cls="web_container p-3 rounded-xl flex flex-col gap-1",
+                Span(label, cls="text-sm text-gray-700 shrink-0"),
+                Span(clean, cls="text-sm font-semibold text-ink " + ("whitespace-pre-line" if long else "text-right")),
+                cls=(
+                    "flex flex-col gap-0.5 py-2.5 border-b border-line-soft last:border-b-0"
+                    if long
+                    else "flex items-center justify-between gap-3 min-h-11 border-b border-line-soft last:border-b-0"
+                ),
             )
         )
-    if not blocks:
-        return Div("No extra info yet.", cls="text-sm text-gray-500")
-    return Div(*blocks, cls="grid grid-cols-1 md:grid-cols-2 gap-2")
+    return Div(
+        P("Details", cls="text-lg font-bold"),
+        Div(*lines, cls="flex flex-col") if lines else P("No extra info yet.", cls="text-sm text-muted py-2"),
+        cls="web_container relative w-full px-4 pt-4 pb-2 flex flex-col gap-1",
+    )
 
 
 def _recipe_portion_name(portion) -> str:
@@ -255,17 +312,17 @@ def _recipe_portion_preparation(portion) -> str:
 
 
 def RecipeIngredientReadOnlyRow(portion):
-    """What someone who cannot edit the recipe sees: they copy it or add it (§11.2.4)."""
+    """What someone who cannot edit the recipe sees: they copy it or add it
+    (§11.2.4). The same card as an editable row, without its controls."""
     preparation = _recipe_portion_preparation(portion)
     return Div(
         Div(
-            H3(_recipe_portion_name(portion), cls="text-left font-semibold"),
-            P(_recipe_portion_meta(portion), cls="text-sm text-gray-700"),
-            P(preparation, cls="text-xs text-gray-500") if preparation else "",
-            cls="flex flex-col gap-0.5 min-w-0",
+            Div(_recipe_portion_name(portion), cls="text-[15px] font-bold leading-snug"),
+            Span(preparation, cls="text-[12.5px] text-muted") if preparation else "",
+            cls="flex flex-col min-w-0",
         ),
-        Span(f"{_float_or_zero(portion.amount):.0f} g", cls="text-sm text-gray-700 shrink-0 ml-3"),
-        cls="web_container food_entry flex items-start justify-between",
+        Span(f"{_float_or_zero(portion.amount):.0f} g", cls="text-[15px] font-bold tabular-nums shrink-0 ml-3"),
+        cls="bg-surface border border-line-soft rounded-2xl px-3 py-3 flex items-start justify-between",
     )
 
 
@@ -277,49 +334,104 @@ def _recipe_cooked_weight_field(recipe_id: int, portion):
     if portion.source.cooking_factor is None and not portion.is_cooked_weight:
         return ""
     return Label(
-        Input(
-            type="checkbox",
-            name="is_cooked_weight",
-            value="true",
-            checked=bool(portion.is_cooked_weight),
-            cls=CHECKBOX_CLS,
-            hx_post=f"/food/recipe/{recipe_id}/ingredient/{int(portion.id)}/cooked",
-            hx_trigger="change",
-            hx_target=f"#{_recipe_block_id(recipe_id)}",
-            hx_swap="outerHTML",
-            hx_push_url="false",
-            data_skip_page_loading="true",
+        Span(
+            Input(
+                type="checkbox",
+                name="is_cooked_weight",
+                value="true",
+                checked=bool(portion.is_cooked_weight),
+                cls=CHECKBOX_CLS,
+                hx_post=f"/food/recipe/{recipe_id}/ingredient/{int(portion.id)}/cooked",
+                hx_trigger="change",
+                hx_target=f"#{_recipe_block_id(recipe_id)}",
+                hx_swap="outerHTML",
+                hx_push_url="false",
+                data_skip_page_loading="true",
+            ),
+            check_icon(),
+            cls="relative flex items-center h-5 w-5",
         ),
-        Span("Weighed cooked", cls="text-xs text-gray-600"),
-        cls="flex items-center gap-2",
+        Span("Weighed cooked", cls="text-[12.5px] text-muted"),
+        cls="flex items-center gap-2 cursor-pointer",
+    )
+
+
+_OVERLAY_SELECT_CLS = "absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
+
+
+def _row_pick(select, text: str, text_cls: str):
+    """A choice of an ingredient row written as text with a chevron, as in the
+    cart (frontend §9.5); static/js/inline_fields.js keeps the text in step."""
+    return Span(
+        Span(text, data_inline_select_text="true", data_keep_style="true", cls=text_cls),
+        Svg(
+            SvgPath(d="M3 4.5 6 7.5 9 4.5"),
+            viewBox="0 0 12 12",
+            fill="none",
+            stroke="currentColor",
+            stroke_width="1.8",
+            stroke_linecap="round",
+            stroke_linejoin="round",
+            aria_hidden="true",
+        ),
+        select,
+        cls="quiet_pick",
     )
 
 
 def _recipe_move_field(recipe_id: int, portion, plates: list, plate_labels: dict):
+    """Its plate, as the cart's icon beside delete (§7.5); only with two plates or more."""
     if len(plates) < 2:
-        return ""
-    return Label(
-        Span("Plate", cls="text-xs text-gray-600"),
+        return None
+    return MovePlateIcon(
         Select(
             *[
                 Option(plate_labels[plate.id], value=str(plate.id), selected=plate.id == portion.recipe_plate_id)
                 for plate in plates
             ],
             name="recipe_plate_id",
-            cls="web_input bg-white/60 rounded-lg border border-gray-300 px-2 py-1 text-xs",
+            aria_label=f"Move {_recipe_portion_name(portion)} to another plate",
+            cls=MOVE_PLATE_SELECT_CLS,
             hx_post=f"/food/recipe/{recipe_id}/ingredient/{int(portion.id)}/plate",
             hx_trigger="change",
             hx_target=f"#{_recipe_block_id(recipe_id)}",
             hx_swap="outerHTML",
             hx_push_url="false",
             data_skip_page_loading="true",
-        ),
-        cls="flex items-center gap-2",
+        )
     )
 
 
-def RecipeIngredientRow(recipe_id: int, portion, plates: list = (), plate_labels: dict | None = None):
+def _recipe_delete_button(recipe_id: int, portion_id: int, name: str):
+    return Button(
+        Img(src="/images/content/delete.svg", alt="", cls="w-4 h-4"),
+        type="button",
+        aria_label=f"Delete {name}",
+        title="Delete",
+        cls="w-8 h-8 shrink-0 rounded-xl flex items-center justify-center bg-transparent hover:bg-red-50 cursor-pointer transition-colors",
+        hx_post=f"/food/recipe/{recipe_id}/ingredient/{portion_id}/delete",
+        hx_target=f"#{_recipe_block_id(recipe_id)}",
+        hx_swap="outerHTML",
+        hx_push_url="false",
+        hx_disabled_elt="this",
+        data_skip_page_loading="true",
+        data_no_open="true",
+    )
+
+
+def RecipeIngredientRow(
+    recipe_id: int, portion, plates: list = (), plate_labels: dict | None = None, to_confirm: dict | None = None
+):
+    """An ingredient of a recipe as a white card, like a row of the cart (frontend
+    §9.5, §9.7): its name with its plate (with two or more) and delete, its
+    preparation, the amount with its unit and grams, and `Preparation`, which
+    unfolds cooking, final state and conservation right under it. `Weighed
+    cooked` goes last when it applies.
+    `to_confirm` holds the values offered for each missing preparation field:
+    the row shows the preparation to confirm, whose tick saves them, as in the
+    cart; unmarked and ticked, or dismissed, it does not come back."""
     portion_id = int(portion.id or 0)
+    name = _recipe_portion_name(portion)
     base_amount = _recipe_portion_base_amount(portion)
     base_unit = _recipe_portion_base_unit(portion)
     grams_value = max(0.0, _float_or_zero(portion.amount))
@@ -327,114 +439,106 @@ def RecipeIngredientRow(recipe_id: int, portion, plates: list = (), plate_labels
     display_id = f"recipe_portion_display_{portion_id}"
     select_id = f"recipe_portion_select_{portion_id}"
     grams_id = f"recipe_portion_grams_{portion_id}"
-    side_unit_id = f"recipe_portion_side_{portion_id}"
     msg_id = f"recipe_portion_msg_{portion_id}"
     advanced_id = f"recipe_portion_advanced_{portion_id}"
     advanced_msg_id = f"recipe_portion_advanced_msg_{portion_id}"
     advanced_inner_id = f"recipe_portion_advanced_inner_{portion_id}"
     advanced_content_id = f"recipe_portion_advanced_content_{portion_id}"
     persist_key = f"recipe_portion_unit_{portion_id}"
+    preparation = _recipe_portion_preparation(portion)
+    extras = [field for field in (_recipe_cooked_weight_field(recipe_id, portion),) if field]
 
     return Div(
         Div(
             Div(
-                H3(_recipe_portion_name(portion), cls="text-left font-semibold"),
-                P(_recipe_portion_meta(portion), cls="text-sm text-gray-700"),
-                cls="flex flex-col gap-0.5 min-w-0",
-            ),
-            Div(
-                Form(
-                    Div(
-                        Div(
-                            Input(
-                                type="text",
-                                id=display_id,
-                                name="amount_value",
-                                inputmode="decimal",
-                                value=f"{display_value:.2f}".replace(".", ","),
-                                cls="web_input bg-white/60 rounded-lg border border-gray-300 px-2 py-1 w-16 text-base",
-                                onclick="this.select()",
-                                onchange=f"dbRecalcGrams('{display_id}','{select_id}','{grams_id}', true)",
-                                onblur=f"dbRecalcGrams('{display_id}','{select_id}','{grams_id}', true)",
-                            ),
-                            Span("serving" if base_amount is not None else base_unit, id=side_unit_id, cls="text-xs text-gray-600 min-w-12 text-right"),
-                            cls="flex items-center justify-end gap-2 w-full md:w-auto",
-                        ),
-                        Select(
-                            *_detail_unit_options(base_amount, base_unit),
-                            id=select_id,
-                            name="amount_unit",
-                            data_display_id=display_id,
-                            data_grams_id=grams_id,
-                            data_side_unit_id=side_unit_id,
-                            data_persist_key=persist_key,
-                            cls="web_input bg-white/60 rounded-lg border border-gray-300 px-2 py-1 text-xs w-full md:w-auto",
-                            onchange=f"dbRecalcGrams('{display_id}','{select_id}','{grams_id}', true)",
-                        ),
-                        # Presentation-only: no `name`, it only fires the form's
-                        # `change` trigger; the server converts `amount_value` +
-                        # `amount_unit` itself (code_conventions.md 7.13).
-                        Input(type="hidden", id=grams_id, value=f"{grams_value:.6f}"),
-                        cls="flex flex-col items-end gap-2 md:flex-row md:items-center md:justify-end",
-                    ),
-                    Div(id=msg_id, cls="min-h-4 text-[10px] text-right text-gray-600"),
-                    hx_post=f"/food/recipe/{recipe_id}/ingredient/{portion_id}/amount",
-                    hx_trigger=f"change from:#{grams_id}",
-                    hx_target=f"#{msg_id}",
-                    hx_swap="innerHTML",
-                    hx_push_url="false",
-                    data_skip_page_loading="true",
-                        cls="flex flex-col items-end gap-1",
-                    ),
-                    Div(
-                        Button(
-                            "Advanced",
-                            type="button",
-                            cls="web_button px-2 py-1 text-[11px]",
-                            onclick=(
-                                f"const el=document.getElementById('{advanced_id}');"
-                                f"const inner=document.getElementById('{advanced_inner_id}');"
-                                f"const content=document.getElementById('{advanced_content_id}');"
-                                "if(!el) return;"
-                                "const isOpen = el.getAttribute('data-open') === '1';"
-                                "if(!isOpen){"
-                                "el.setAttribute('data-open','1');"
-                                "el.style.overflow='hidden';"
-                                "var h = content ? content.scrollHeight : (inner ? inner.scrollHeight + 16 : 240);"
-                                "el.style.maxHeight = (h + 2) + 'px';"
-                                "el.style.opacity = '1';"
-                                "setTimeout(function(){ if(el.getAttribute('data-open')==='1'){ el.style.overflow='visible'; } }, 320);"
-                                "} else {"
-                                "el.setAttribute('data-open','0');"
-                                "el.style.overflow='hidden';"
-                                "el.style.maxHeight = '0px';"
-                                "el.style.opacity = '0';"
-                                "}"
-                            ),
-                        ),
-                    Button(
-                        "Delete",
-                        type="button",
-                        cls="web_button px-2 py-1 text-[11px] border-red-300 text-red-700 hover:bg-red-50",
-                        hx_post=f"/food/recipe/{recipe_id}/ingredient/{portion_id}/delete",
-                        hx_target=f"#{_recipe_block_id(recipe_id)}",
-                        hx_swap="outerHTML",
-                        hx_push_url="false",
-                        hx_disabled_elt="this",
-                        data_skip_page_loading="true",
-                        data_no_open="true",
-                    ),
-                    cls="flex items-center justify-end gap-2",
+                Div(name, cls="text-[15px] font-bold leading-snug"),
+                Span(
+                    preparation or "Preparation not set",
+                    cls=f"text-[12.5px] {'text-muted' if preparation else 'text-gray-400'}",
                 ),
-                cls="ml-3 flex flex-col items-end gap-1",
+                cls="flex flex-col min-w-0 flex-1",
             ),
-            cls="flex items-start justify-between",
-        ),
-        Div(
-            _recipe_cooked_weight_field(recipe_id, portion),
             _recipe_move_field(recipe_id, portion, plates, plate_labels or {}),
-            cls="flex flex-wrap items-center justify-between gap-2 empty:hidden",
+            _recipe_delete_button(recipe_id, portion_id, name),
+            cls="flex items-start gap-0.5",
         ),
+        Form(
+            Div(
+                Input(
+                    type="text",
+                    id=display_id,
+                    name="amount_value",
+                    inputmode="decimal",
+                    value=f"{display_value:.2f}".replace(".", ","),
+                    aria_label=f"Amount of {name}",
+                    cls="quiet_number w-12 shrink-0 text-xl text-right",
+                    onclick="this.select()",
+                    onchange=f"dbRecalcGrams('{display_id}','{select_id}','{grams_id}', true)",
+                    onblur=f"dbRecalcGrams('{display_id}','{select_id}','{grams_id}', true)",
+                ),
+                _row_pick(
+                    Select(
+                        *_detail_unit_options(base_amount, base_unit),
+                        id=select_id,
+                        name="amount_unit",
+                        aria_label=f"Unit of {name}",
+                        data_display_id=display_id,
+                        data_grams_id=grams_id,
+                        data_persist_key=persist_key,
+                        data_inline_select="true",
+                        cls=_OVERLAY_SELECT_CLS,
+                        onchange=f"dbRecalcGrams('{display_id}','{select_id}','{grams_id}', true)",
+                    ),
+                    "serving" if base_amount is not None else base_unit,
+                    "text-[15px] font-semibold shrink-0",
+                ),
+                Span(f"{grams_value:.0f} g", cls="text-[12.5px] text-muted whitespace-nowrap")
+                if base_amount is not None
+                else None,
+                Button(
+                    "Preparation",
+                    type="button",
+                    aria_expanded="false",
+                    aria_controls=advanced_id,
+                    cls="ml-auto self-center shrink-0 text-[13px] font-semibold text-ink underline decoration-line underline-offset-4 bg-transparent border-0 py-1 pl-1 cursor-pointer",
+                    onclick=(
+                        f"const el=document.getElementById('{advanced_id}');"
+                        f"const content=document.getElementById('{advanced_content_id}');"
+                        "if(!el) return;"
+                        "const isOpen = el.getAttribute('data-open') === '1';"
+                        "this.setAttribute('aria-expanded', isOpen ? 'false' : 'true');"
+                        "if(!isOpen){"
+                        "el.setAttribute('data-open','1');"
+                        "el.style.overflow='hidden';"
+                        "var h = content ? content.scrollHeight : 240;"
+                        "el.style.maxHeight = (h + 2) + 'px';"
+                        "el.style.opacity = '1';"
+                        "setTimeout(function(){ if(el.getAttribute('data-open')==='1'){ el.style.overflow='visible'; } }, 320);"
+                        "} else {"
+                        "el.setAttribute('data-open','0');"
+                        "el.style.overflow='hidden';"
+                        "el.style.maxHeight = '0px';"
+                        "el.style.opacity = '0';"
+                        "}"
+                    ),
+                ),
+                # Presentation-only: no `name`, it only fires the form's
+                # `change` trigger; the server converts `amount_value` +
+                # `amount_unit` itself (code_conventions.md 7.13).
+                Input(type="hidden", id=grams_id, value=f"{grams_value:.6f}"),
+                # On a plate's rail the row is narrower: `Preparation` goes down a line.
+                cls="flex flex-wrap items-baseline gap-x-1.5 gap-y-1 pr-1",
+            ),
+            Div(id=msg_id, cls="empty:hidden text-[10px] text-right text-gray-600 pr-1"),
+            hx_post=f"/food/recipe/{recipe_id}/ingredient/{portion_id}/amount",
+            hx_trigger=f"change from:#{grams_id}",
+            hx_target=f"#{msg_id}",
+            hx_swap="innerHTML",
+            hx_push_url="false",
+            data_skip_page_loading="true",
+            cls="flex flex-col gap-0.5",
+        ),
+        # The preparation opens right under the amount, above the rest (§9.7).
         Div(
             Form(
                 Div(
@@ -468,11 +572,11 @@ def RecipeIngredientRow(recipe_id: int, portion, plates: list = (), plate_labels
                             placeholder="Conservation",
                             allow_add=False,
                             autosave=True,
-                            ),
-                            cls="flex flex-col gap-1 min-w-0 col-span-2 xl:col-span-1",
                         ),
+                        cls="flex flex-col gap-1 min-w-0 col-span-2 xl:col-span-1",
+                    ),
                     id=advanced_inner_id,
-                    cls="grid grid-cols-2 xl:grid-cols-3 gap-2",
+                    cls="grid grid-cols-2 xl:grid-cols-3 gap-2 pt-1 pr-1.5",
                 ),
                 Div(id=advanced_msg_id, cls="text-[10px] text-right text-gray-600"),
                 hx_post=f"/food/recipe/{recipe_id}/ingredient/{portion_id}/advanced",
@@ -486,34 +590,35 @@ def RecipeIngredientRow(recipe_id: int, portion, plates: list = (), plate_labels
             ),
             id=advanced_id,
             data_open="0",
-            cls="w-full max-w-full relative z-0 transition-all duration-300 ease-out overflow-hidden",
+            cls="w-full max-w-full relative z-0 transition-all duration-300 ease-out overflow-hidden -mt-2.5",
             style="max-height:0px;opacity:0;",
         ),
-        cls="web_container food_entry flex flex-col gap-1",
+        PreparationToConfirm(
+            to_confirm,
+            name,
+            hx_post=f"/food/recipe/{recipe_id}/ingredient/{portion_id}/preparation/confirm",
+            hx_target=f"#{_recipe_block_id(recipe_id)}",
+            # Unmarked and ticked, or dismissed: not offered again in this recipe.
+            dismiss_key=f"prep_dismissed_recipe_{portion_id}",
+        )
+        if to_confirm
+        else None,
+        Div(*extras, cls="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 pt-2 border-t border-line-soft pr-1")
+        if extras
+        else None,
+        cls="bg-surface border border-line-soft rounded-2xl pl-3 pr-1.5 pt-3 pb-2 flex flex-col gap-2.5",
     )
 
 
-def _recipe_add_ingredient_button(recipe_id: int, recipe_plate_id: int | None = None):
-    query = f"?recipe_plate_id={recipe_plate_id}" if recipe_plate_id else ""
-    return Button(
-        "Add ingredient",
-        type="button",
-        cls="web_button px-3 py-2 text-xs",
-        hx_get=f"/food/recipe/{recipe_id}/ingredients/form{query}",
-        hx_target="#main_content",
-        hx_swap="innerHTML",
-        hx_push_url="true",
-        **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
-    )
+_RECIPE_ICON_BUTTON_CLS = (
+    "w-8 h-8 shrink-0 rounded-xl flex items-center justify-center bg-transparent "
+    "text-muted hover:bg-control cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-default"
+)
 
 
-def _recipe_plate_action(label: str, aria: str, path: str, recipe_id: int):
-    return Button(
-        label,
-        type="button",
-        aria_label=aria,
-        cls="web_button px-2 py-1 text-xs",
-        hx_post=path,
+def _recipe_block_attrs(recipe_id: int) -> dict:
+    """What every action of the ingredients block shares: it repaints the block (§9.7)."""
+    return dict(
         hx_target=f"#{_recipe_block_id(recipe_id)}",
         hx_swap="outerHTML",
         hx_push_url="false",
@@ -522,7 +627,51 @@ def _recipe_plate_action(label: str, aria: str, path: str, recipe_id: int):
     )
 
 
-def _recipe_plate_header(recipe_id: int, plate, label: str):
+def _recipe_add_ingredient_button(recipe_id: int, recipe_plate_id: int | None = None):
+    """`+ Add ingredient`, as text in ink: the dashed button is the plate's (§9.7)."""
+    query = f"?recipe_plate_id={recipe_plate_id}" if recipe_plate_id else ""
+    return Button(
+        "+ Add ingredient",
+        type="button",
+        cls="self-start bg-transparent border-0 px-0 py-1 text-sm font-semibold text-ink cursor-pointer",
+        hx_get=f"/food/recipe/{recipe_id}/ingredients/form{query}",
+        hx_target="#main_content",
+        hx_swap="innerHTML",
+        hx_push_url="true",
+        **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
+    )
+
+
+def _arrow_icon(up: bool):
+    return Svg(
+        SvgPath(d="M4 10 8 6 12 10" if up else "M4 6 8 10 12 6"),
+        viewBox="0 0 16 16",
+        fill="none",
+        stroke="currentColor",
+        stroke_width="1.8",
+        stroke_linecap="round",
+        stroke_linejoin="round",
+        aria_hidden="true",
+        cls="w-4 h-4",
+    )
+
+
+def _recipe_plate_action(icon, aria: str, path: str, recipe_id: int, *, danger: bool = False, disabled: bool = False):
+    return Button(
+        icon,
+        type="button",
+        aria_label=aria,
+        title=aria,
+        disabled=disabled,
+        cls=_RECIPE_ICON_BUTTON_CLS + (" hover:bg-red-50" if danger else ""),
+        hx_post=path,
+        **_recipe_block_attrs(recipe_id),
+    )
+
+
+def _recipe_plate_header(recipe_id: int, plate, label: str, *, first: bool, last: bool):
+    """Like a plate of the cart (§7.3): the name, edited where it is, and beside
+    it up, down and delete. Up is off on the first plate and down on the last."""
     return Div(
         Input(
             type="text",
@@ -531,24 +680,54 @@ def _recipe_plate_header(recipe_id: int, plate, label: str):
             placeholder=label,
             maxlength=str(RECIPE_PLATE_NAME_MAX_LENGTH),
             aria_label="Plate name",
-            cls="min-w-0 flex-1 font-semibold bg-transparent border-0 px-0 py-0 focus:outline-none",
+            cls="min-w-0 flex-1 font-bold text-base text-ink truncate bg-transparent border-0 rounded-none "
+            "px-0 py-0 shadow-none focus:outline-none placeholder:text-ink",
+            style="background:transparent;border-color:transparent;box-shadow:none;",
             hx_post=f"/food/recipe/plate/{plate.id}/name",
             hx_trigger="change",
-            hx_target=f"#{_recipe_block_id(recipe_id)}",
-            hx_swap="outerHTML",
-            hx_push_url="false",
-            data_skip_page_loading="true",
+            onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}",
+            onclick="this.select();",
+            **{k: v for k, v in _recipe_block_attrs(recipe_id).items() if k != "hx_disabled_elt"},
         ),
-        _recipe_plate_action("↑", "Move plate up", f"/food/recipe/plate/{plate.id}/up", recipe_id),
-        _recipe_plate_action("↓", "Move plate down", f"/food/recipe/plate/{plate.id}/down", recipe_id),
-        _recipe_plate_action("✕", "Delete plate", f"/food/recipe/plate/{plate.id}/delete", recipe_id),
-        cls="flex items-center gap-1.5",
+        _recipe_plate_action(_arrow_icon(True), "Move plate up", f"/food/recipe/plate/{plate.id}/up", recipe_id, disabled=first),
+        _recipe_plate_action(_arrow_icon(False), "Move plate down", f"/food/recipe/plate/{plate.id}/down", recipe_id, disabled=last),
+        _recipe_plate_action(
+            Img(src="/images/content/delete.svg", alt="", cls="w-4 h-4"),
+            "Delete plate",
+            f"/food/recipe/plate/{plate.id}/delete",
+            recipe_id,
+            danger=True,
+        ),
+        cls="flex items-center gap-0.5 min-h-[30px]",
     )
 
 
-def RecipeIngredientsBlock(recipe_id: int, portions: list, plates: list = (), can_edit: bool = False):
-    """With one plate the concept does not show (§9.7). Repainted whole by every
-    action that changes the plates or their ingredients."""
+def _recipe_plate_block(number: int, header, rows, add_button):
+    """A plate of the recipe as one of the cart (§9.5): its number in an ink
+    circle and a rail that runs down its rows."""
+    return Div(
+        Div(
+            Span(
+                str(number),
+                cls="w-[30px] h-[30px] rounded-full bg-ink text-white flex items-center justify-center font-extrabold text-sm",
+            ),
+            Div(cls="w-0.5 flex-1 bg-line rounded-full mt-1.5"),
+            cls="flex flex-col items-center",
+            aria_hidden="true",
+        ),
+        Div(header, *rows, add_button, cls="min-w-0 flex flex-col gap-2 pb-3"),
+        cls="grid grid-cols-[30px_minmax(0,1fr)] gap-x-2.5",
+    )
+
+
+def RecipeIngredientsBlock(
+    recipe_id: int, portions: list, plates: list = (), can_edit: bool = False, preparation: dict | None = None
+):
+    """The ingredients in a card like the cart's (§9.7). With one plate the
+    concept does not show; with two or more each is numbered on its rail.
+    `+ Add plate` is dashed, just under the last plate. Repainted whole by
+    every action that changes the plates or their ingredients. `preparation`
+    is the preparation to confirm of each ingredient, by its id."""
     by_plate = {plate.id: [p for p in portions if p.recipe_plate_id == plate.id] for plate in plates}
     labels = {
         plate.id: plate.name or derive_plate_name([_recipe_portion_name(p) for p in by_plate[plate.id]])
@@ -558,57 +737,50 @@ def RecipeIngredientsBlock(recipe_id: int, portions: list, plates: list = (), ca
     def row(portion):
         if not can_edit:
             return RecipeIngredientReadOnlyRow(portion)
-        return RecipeIngredientRow(recipe_id, portion, plates, labels)
+        return RecipeIngredientRow(recipe_id, portion, plates, labels, (preparation or {}).get(int(portion.id)))
 
     several = len(plates) > 1
-    sections = []
-    for plate in plates:
-        rows = by_plate[plate.id]
-        if several and not rows and not can_edit:
-            continue
-        header = ""
-        if several:
-            header = (
-                Div(
-                    _recipe_plate_header(recipe_id, plate, labels[plate.id]),
-                    _recipe_add_ingredient_button(recipe_id, plate.id),
-                    cls="flex flex-col items-start gap-1.5 [&>:first-child]:w-full",
-                )
+    shown = [plate for plate in plates if can_edit or by_plate[plate.id]] if several else []
+    if several:
+        body = [
+            _recipe_plate_block(
+                number,
+                _recipe_plate_header(recipe_id, plate, labels[plate.id], first=number == 1, last=number == len(shown))
                 if can_edit
-                else P(labels[plate.id], cls="font-semibold text-sm")
+                else P(labels[plate.id], cls="font-bold text-base text-ink min-h-[30px] flex items-center"),
+                [row(portion) for portion in by_plate[plate.id]]
+                or [P("No ingredients in this plate.", cls="text-sm text-muted")],
+                _recipe_add_ingredient_button(recipe_id, plate.id) if can_edit else None,
             )
-        body = [row(portion) for portion in rows] or ([P("No ingredients in this plate.", cls="text-sm text-gray-500")] if several else [])
-        sections.append(Div(header, *body, cls="flex flex-col gap-2"))
-    if not any(by_plate.values()) and not several:
-        sections = [P("No ingredients yet.", cls="text-sm text-gray-500")]
+            for number, plate in enumerate(shown, start=1)
+        ]
+    else:
+        body = [row(portion) for portion in portions] or [P("No ingredients yet.", cls="text-sm text-muted")]
+        if can_edit:
+            body.append(_recipe_add_ingredient_button(recipe_id))
+    add_plate = (
+        Button(
+            "+ Add plate",
+            type="button",
+            aria_label="Add plate to this recipe",
+            cls="px-2 py-2.5 rounded-2xl border-[1.5px] border-dashed border-line bg-transparent text-sm "
+            "font-semibold text-gray-700 cursor-pointer hover:bg-control "
+            + ("w-[calc(100%-2.5rem)] ml-10" if several else "w-full"),
+            hx_post=f"/food/recipe/{recipe_id}/plate",
+            **_recipe_block_attrs(recipe_id),
+        )
+        if can_edit and plates
+        else None
+    )
     return Div(
         Div(
-            Div(
-                H2("Ingredients", cls="font-semibold text-gray-900"),
-                GuideHelpButton("recipe_preparation", "preparation"),
-                cls="flex items-center gap-1.5",
-            ),
-            _recipe_add_ingredient_button(recipe_id) if can_edit and not several else "",
-            cls="flex items-center justify-between gap-3",
+            H2("Ingredients", cls="text-lg font-bold text-ink"),
+            GuideHelpButton("recipe_preparation", "preparation"),
+            cls="flex items-center gap-1.5",
         ),
-        Div(*sections, cls="flex flex-col gap-3"),
-        (
-            Button(
-                "+ Add plate",
-                type="button",
-                cls="web_button w-full px-2 py-2 text-sm border-dashed",
-                hx_post=f"/food/recipe/{recipe_id}/plate",
-                hx_target=f"#{_recipe_block_id(recipe_id)}",
-                hx_swap="outerHTML",
-                hx_push_url="false",
-                hx_disabled_elt="this",
-                data_skip_page_loading="true",
-            )
-            if can_edit and plates
-            else ""
-        ),
+        Div(*body, add_plate, cls="flex flex-col gap-2"),
         id=_recipe_block_id(recipe_id),
-        cls="flex flex-col gap-2 w-full",
+        cls="web_container w-full rounded-3xl px-[18px] pt-5 pb-[18px] flex flex-col gap-4",
     )
 
 
@@ -652,6 +824,37 @@ def _amount_method_field(root_id: str, value: str | None):
     )
 
 
+_MENU_ITEM_CLS = "w-full text-left rounded-xl px-3 py-2.5 text-sm font-medium text-ink hover:bg-control"
+
+
+def _detail_menu(*items, label: str):
+    """The few-times actions of a food's page in a ⋯ menu (frontend §9.4): a
+    solid panel under the button, closed by a tap outside or on an option."""
+    items = [item for item in items if item]
+    if not items:
+        return ""
+    return Details(
+        Summary(
+            Svg(
+                *[Circle(cx=str(cx), cy="10", r="1.8") for cx in (4, 10, 16)],
+                viewBox="0 0 20 20",
+                fill="currentColor",
+                cls="w-5 h-5",
+                aria_hidden="true",
+            ),
+            aria_label=label,
+            title=label,
+            cls="list-none [&::-webkit-details-marker]:hidden w-9 h-9 rounded-xl border border-line bg-surface text-gray-700 flex items-center justify-center cursor-pointer",
+        ),
+        Div(
+            *items,
+            cls="absolute right-0 top-11 z-30 w-52 rounded-2xl border border-line bg-surface p-1 flex flex-col shadow-[0_12px_28px_color-mix(in_srgb,var(--color-ink)_14%,transparent)]",
+        ),
+        data_detail_menu="true",
+        cls="relative",
+    )
+
+
 def FoodDetailPage(
     user_id: int,
     entry_type: str,
@@ -673,6 +876,7 @@ def FoodDetailPage(
     has_serving: bool = True,
     cooking_factor: float | None = None,
     preparation: dict | None = None,
+    recipe_preparation: dict | None = None,
 ):
     can_archive = can_edit if can_archive is None else can_archive
     # catalog and manual_intake are archived (§11.2.2, §11.2.3) under can_archive;
@@ -756,7 +960,9 @@ def FoodDetailPage(
         show_plates=not (recipe_mode and len(used_plates) > 1),
     )
     recipe_ingredients = (
-        RecipeIngredientsBlock(recipe_id, recipe_portions or [], recipe_plates or [], can_edit) if recipe_mode else ""
+        RecipeIngredientsBlock(recipe_id, recipe_portions or [], recipe_plates or [], can_edit, recipe_preparation)
+        if recipe_mode
+        else ""
     )
     action_button = (
         Button(
@@ -804,7 +1010,45 @@ def FoodDetailPage(
     )
 
     return Div(
-        Div(_food_back_button(), cls="w-full flex justify-start"),
+        Div(
+            _food_back_button(),
+            _detail_menu(
+                Button(
+                    edit_label,
+                    type="button",
+                    cls=_MENU_ITEM_CLS,
+                    hx_get=edit_href,
+                    hx_target="#main_content",
+                    hx_swap="innerHTML",
+                    hx_push_url="true",
+                    **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
+                )
+                if can_edit
+                else None,
+                # Anyone who sees the item can copy it, the owner too (decision 2026-10-27).
+                Button(COPY_LABEL, type="button", cls=_MENU_ITEM_CLS, onclick=open_modal_js(copy_confirm_id)),
+                Button(
+                    "Unpublish" if is_published else "Publish",
+                    type="button",
+                    cls=_MENU_ITEM_CLS,
+                    hx_post=f"/food/{'unpublish' if is_published else 'publish'}/{entry_type}/{entry['id']}",
+                    hx_swap="none",
+                    data_skip_page_loading="true",
+                )
+                if can_publish
+                else None,
+                Button(
+                    delete_title,
+                    type="button",
+                    cls=_MENU_ITEM_CLS.replace("text-ink", "text-danger"),
+                    onclick=open_modal_js(delete_confirm_id),
+                )
+                if can_remove
+                else None,
+                label="More actions",
+            ),
+            cls="w-full flex items-center justify-between",
+        ),
         Div(
             Div(
                 Div(
@@ -818,25 +1062,6 @@ def FoodDetailPage(
                     # The user's own tags on this entry (frontend_conventions.md §9.4.1).
                     tags_block,
                     cls="flex flex-col gap-1",
-                ),
-                (
-                    Button(
-                        Img(src="/images/content/delete.svg", alt="", cls="w-4 h-4"),
-                        type="button",
-                        aria_label=delete_title,
-                        title=delete_title,
-                        cls="""
-                            web_button p-2
-                            border-red-600/40 shadow-none
-                            w-9 h-9
-                            flex items-center justify-center
-                            hover:bg-red-50
-                        """,
-                        style="color:#b91c1c;",
-                        onclick=open_modal_js(delete_confirm_id),
-                    )
-                    if can_remove
-                    else ""
                 ),
                 cls="flex items-start justify-between gap-3",
             ),
@@ -1048,92 +1273,17 @@ def FoodDetailPage(
             cls="w-full",
         ),
         _amount_method_field(root_id, entry.get("default_amount_method")) if not recipe_mode else "",
-        Div(
-            H2("Macros Summary", cls="font-semibold text-gray-900"),
-            (
-                RecipeMacrosGrid(recipe_id, summary)
-                if recipe_mode
-                else Div(
-                    *_detail_macro_tiles(per100, default_amount),
-                    id=f"{root_id}_macros",
-                    data_stagger="true",
-                    cls="grid grid-cols-2 md:grid-cols-3 gap-2",
-                )
-            ),
-            cls="flex flex-col gap-2 w-full",
+        (
+            RecipeMacrosGrid(recipe_id, summary)
+            if recipe_mode
+            else DetailNutritionLabel(per100, default_amount, label_id=f"{root_id}_macros")
         ),
-        Div(
-            H2("Details", cls="font-semibold text-gray-900"),
-            RecipeDetailsGrid(recipe_id, summary) if recipe_mode else _detail_info_rows(info_rows),
-            cls="flex flex-col gap-2 w-full",
-        ),
+        RecipeDetailsGrid(recipe_id, summary) if recipe_mode else _detail_info_rows(info_rows),
         recipe_ingredients,
         RecipeNotesSection(entry.get("notes")) if recipe_mode else "",
         *(RecipeAddModal() if recipe_mode else ()),
-        Div(
-            Button(
-                edit_label,
-                type="button",
-                cls="""
-                    web_button w-full px-4 py-3 text-sm md:text-base rounded-2xl
-                    bg-white/85 text-gray-800 border border-gray-300
-                    shadow-[0_6px_20px_rgba(17,24,39,0.08)]
-                """,
-                **(
-                    {
-                        "hx_get": edit_href,
-                        "hx_target": "#main_content",
-                        "hx_swap": "innerHTML",
-                        "hx_push_url": "true",
-                        "hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });",
-                    }
-                    if can_edit
-                    else
-                    {
-                        "onclick": open_modal_js(copy_confirm_id),
-                    }
-                ),
-            ),
-            action_button,
-            cls="w-full grid grid-cols-2 gap-3",
-        ),
+        Div(action_button, cls="w-full"),
         storage_buttons,
-        # Anyone who sees the item can copy it, the owner too (decision
-        # 2026-10-27). Without edit rights the copy takes the Edit slot.
-        (
-            Div(
-                Button(
-                    COPY_LABEL,
-                    type="button",
-                    cls="""
-                        web_button w-full px-4 py-2 text-sm rounded-2xl
-                        bg-white/85 text-gray-800 border border-gray-300
-                    """,
-                    onclick=open_modal_js(copy_confirm_id),
-                ),
-                cls="w-full",
-            )
-            if can_edit
-            else ""
-        ),
-        (
-            Div(
-                Button(
-                    "Unpublish" if is_published else "Publish",
-                    type="button",
-                    cls="""
-                        web_button w-full px-4 py-2 text-sm rounded-2xl
-                        bg-white/85 text-gray-800 border border-gray-300
-                    """,
-                    hx_post=f"/food/{'unpublish' if is_published else 'publish'}/{entry_type}/{entry['id']}",
-                    hx_swap="none",
-                    data_skip_page_loading="true",
-                ),
-                cls="w-full",
-            )
-            if can_publish
-            else ""
-        ),
         ConfirmActionModal(
             modal_id=copy_confirm_id,
             title=COPY_LABEL,
@@ -1173,6 +1323,8 @@ def FoodDetailPage(
         Div(id=msg_id, cls="min-h-6 text-xs"),
         _searchable_autocomplete_bootstrap_script(),
         Script(src=asset_busted("/js/cart_units.js"), defer="defer"),
+        # A recipe's unit and plate written as text (frontend §9.7).
+        Script(src=asset_busted("/js/inline_fields.js"), defer="defer"),
         Script(src=asset_busted("/js/food_detail.js"), defer="defer"),
         data_food_detail=None if recipe_mode else "true",
         # Without a saved copy: coming back from its ingredient search must show what

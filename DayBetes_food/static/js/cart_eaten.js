@@ -54,7 +54,9 @@
     if (line) line.classList.toggle("hidden", !partial);
     if (total) total.textContent = format(eaten.amount) + " g | " + Math.round(eaten.kcal) + " kcal";
     summary.querySelectorAll("[data-eaten-value]").forEach(function (el) {
-      el.textContent = format(eaten[el.getAttribute("data-eaten-value")] || 0) + " g";
+      var text = format(eaten[el.getAttribute("data-eaten-value")] || 0);
+      // A figure whose unit is drawn apart (the cart's large carbs) holds only the number.
+      el.textContent = el.hasAttribute("data-eaten-bare") ? text : text + " g";
     });
     summary.querySelectorAll("[data-served-note]").forEach(function (el) {
       el.classList.toggle("hidden", !partial);

@@ -6,6 +6,7 @@ from fasthtml.common import *
 from DayBetes_food.auth.context import get_current_user_id
 from DayBetes_food.components.food.food_main import food_main
 from DayBetes_food.services.plate_selector import plate_selector_options
+from DayBetes_food.services.recipe import recipe_preparation_to_confirm
 from DayBetes_food.components.ui import render_fragment, render_page
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.services.fridge import list_fridge_items
@@ -497,6 +498,10 @@ def setup_browse_routes(rt):
             tags_block = _entry_tags_block(connection, int(user_id), kind, entry_id)
             can_edit = recipe.can_edit
             can_delete = can_edit
+            # The preparation each ingredient still lacks, offered as in the cart (§9.7).
+            recipe_preparation = (
+                recipe_preparation_to_confirm(connection, int(user_id), recipe_portions) if can_edit else None
+            )
             events = list_planned_intake_events(connection, int(user_id)) if user_id else []
             # The event's plates the selector will show as selected (§7.7):
             # without this the plate selector would be born empty and would
@@ -520,6 +525,7 @@ def setup_browse_routes(rt):
                 can_delete=can_delete,
                 is_archived=False,
                 tags_block=tags_block,
+                recipe_preparation=recipe_preparation,
             ),
             show_cart=False,
         )

@@ -62,6 +62,9 @@
 
   function updateMacros(root, grams) {
     var nodes = root.querySelectorAll("[data-detail-macro-key]");
+    // The label's second column says the amount it is for (frontend §9.4).
+    var head = root.querySelector("[data-detail-amount-head]");
+    if (head) head.textContent = "in " + String(Math.round(grams * 10) / 10).replace(".", ",") + " g";
     var rawGrams = macroGrams(root, grams);
     var anyUnknown = false;
     for (var i = 0; i < nodes.length; i += 1) {
@@ -86,7 +89,7 @@
       if (!note && grid && grid.parentNode) {
         note = document.createElement("p");
         note.id = noteId;
-        note.className = "text-xs text-gray-500";
+        note.className = "text-xs text-muted px-1";
         note.textContent = "Some nutrients are unknown.";
         grid.parentNode.insertBefore(note, grid.nextSibling);
       } else if (note) {
@@ -374,4 +377,18 @@
     bindAll(target || document);
   });
 
+})();
+
+// The ⋯ menu of a food's page (frontend_conventions.md §9.4): a tap outside
+// it or on one of its options closes it.
+(function () {
+  if (window.__dbDetailMenuReady) return;
+  window.__dbDetailMenuReady = true;
+  document.addEventListener("click", function (event) {
+    document.querySelectorAll("details[data-detail-menu][open]").forEach(function (menu) {
+      var inside = menu.contains(event.target);
+      var onSummary = inside && event.target.closest("summary");
+      if (!inside || (!onSummary && event.target.closest("button"))) menu.open = false;
+    });
+  });
 })();

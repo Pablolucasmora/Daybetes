@@ -40,6 +40,7 @@ from DayBetes_food.domain.portion_detail import (
     PortionDetailCreate,
     PortionDetailRead,
     check_cooked_weight,
+    missing_recipe_preparation_fields,
     portion_defaults,
 )
 from DayBetes_food.domain.recipe import (
@@ -50,6 +51,7 @@ from DayBetes_food.domain.recipe import (
 )
 from DayBetes_food.errors import ConflictError, NotFoundError, ValidationError
 from DayBetes_food.time_utils import utc_now
+from DayBetes_food.services.intake_event import cart_preparation_to_confirm
 
 
 def _portions_to_recipe_plate(
@@ -396,3 +398,9 @@ def _new_dish(user_id: int, dish: NewDishDraft) -> ManualIntakeCreate:
         default_amount_method=None,
         serving_method=None,
     )
+
+
+def recipe_preparation_to_confirm(connection, user_id: int, portions) -> dict[int, dict[str, tuple[str, ...]]]:
+    """Per ingredient of a recipe that still lacks cooking or conservation, the
+    values offered for each missing field, as in the cart (frontend §9.7)."""
+    return cart_preparation_to_confirm(connection, user_id, portions, missing_recipe_preparation_fields)

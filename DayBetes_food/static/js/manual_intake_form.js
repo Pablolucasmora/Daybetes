@@ -55,6 +55,8 @@
       if (value === null) continue;
       var converted = nextMode === PORTION_TOTAL ? (value * weight) / 100 : (value * 100) / weight;
       fields[i].value = String(converted);
+      // The nutrition label writes its text from its values (nutrition_label.js).
+      fields[i].dispatchEvent(new Event("input", { bubbles: true }));
     }
   }
 

@@ -681,6 +681,17 @@ dentro de la misma transacción que confirma el evento, no antes de abrirla:
 leerla fuera dejaba una ventana en la que otra petición podía añadir una
 porción que se escalaría sin haber contado en `total_amount` (hallazgo 46).
 
+**Excepción: la comida sin detalle** (`is_rough = TRUE`, decisión del usuario
+del 2026-11-28, `study_conventions.md` §6.3). Nace ya `consumed`, sin tandas
+ni porciones, con un solo `INSERT` y sin pasar por `confirm`. Su
+`ingested_amount` y su `amount_confidence` quedan `NULL`: no hay peso, y no se
+inventa. La base lo garantiza con dos `CHECK`: una comida sin detalle está
+siempre `consumed`, y sus campos `rough_*` son `NULL` en cualquier otra comida.
+Que no tenga porciones lo garantiza el código: ninguna ruta añade porciones a
+una comida sin detalle. Toda lectura que sume nutrientes de comidas lo hace
+desde sus porciones, así que sus hidratos aproximados no entran nunca en los
+totales.
+
 Un `0.0` en las métricas de un evento **histórico** sigue significando "no
 calculable", no "confianza cero" ni "cobertura cero": son las filas
 anteriores a esta decisión (40 eventos `consumed` con `amount_confidence = 0`),
@@ -899,6 +910,7 @@ Relación entre `insulin_dose` e `insulin_injections` (decisiones del 2026-09-06
 - Confirmar un `intake_event` con `insulin_dose = TRUE` registra **siempre** una fila en `insulin_injections` asociada a ese evento. Confirmar sin registrar la inyección no es un resultado válido.
 - Si el usuario no ha seleccionado zona, la fila se guarda con `injection_zone = NULL`, que significa "zona no registrada" y no "no hubo inyección". Por eso `injection_zone` es nullable. Una zona presente pero fuera del enum es un error de validación explícito, nunca un `NULL` silencioso.
 - Un `intake_event` puede tener **varias** inyecciones asociadas (comida larga partida en dos, corrección post-comida). No existe unicidad por evento: la confirmación crea una única inyección automática, y su no duplicación se apoya en que la transición `planned -> consumed` es condicional.
+- Una comida sin detalle (`study_conventions.md` §6.3) con `insulin_dose = TRUE` crea su inyección automática al crearse, no al confirmar, con el mismo contrato: rápida, con el boli de rápida de siempre (§8.4), sin dosis ni zona. Sin boli de rápida abierto no se puede guardar (`422`).
 - `intake_event_id` es opcional en la inyección: una inyección sin evento es un registro manual válido, y borrar el evento no elimina la inyección (`ON DELETE SET NULL`).
 - `intake_event.injection_zone` solo tiene significado mientras el evento está en `planned`: guarda la zona elegida en el carrito hasta que exista la inyección. Al confirmar, su valor se copia a la inyección automática y a partir de ahí la única fuente de verdad de la zona es `insulin_injections.injection_zone`. En eventos `consumed` la columna no se limpia, pero ningún código debe leerla ni mostrarla: puede no coincidir con la inyección (si se editó después) y no puede representar varias inyecciones con zonas distintas.
 

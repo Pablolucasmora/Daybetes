@@ -113,6 +113,17 @@
         return a.name.localeCompare(b.name);
       });
 
+      // What was typed shows in bold inside each option that contains it.
+      function markMatch(text, typed) {
+        var at = typed ? text.toLowerCase().indexOf(typed.toLowerCase()) : -1;
+        if (at < 0) return escapeHtml(text);
+        return (
+          escapeHtml(text.slice(0, at)) +
+          "<b class='font-bold text-ink'>" + escapeHtml(text.slice(at, at + typed.length)) + "</b>" +
+          escapeHtml(text.slice(at + typed.length))
+        );
+      }
+
       var rows = [];
       var exactExists = options.some(function (x) {
         return normalize(x).toLowerCase() === qLower;
@@ -121,10 +132,10 @@
       // Add goes first: what was just typed is the likeliest choice (frontend §9.1).
       if (allowAdd && q && !exactExists) {
         rows.push(
-          "<li class='border-b border-gray-200'>" +
-          "<button type='button' data-searchable-add='true' class='w-full text-left px-3 py-2 bg-white hover:bg-gray-200 text-sm font-semibold text-gray-800 transition-colors'>Add: '" +
-          escapeHtml(q) +
-          "'</button></li>"
+          "<li class='border-b border-line-soft mb-0.5'>" +
+          "<button type='button' data-searchable-add='true' class='w-full flex items-center gap-2 text-left px-2.5 py-2 rounded-lg hover:bg-control text-sm font-semibold text-ink transition-colors'>" +
+          "<span aria-hidden='true' class='inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md bg-ink text-white text-xs'>+</span>" +
+          "Add: '" + escapeHtml(q) + "'</button></li>"
         );
       }
 
@@ -132,11 +143,11 @@
         var label = matches[j].name;
         var safe = escapeHtml(label);
         rows.push(
-          "<li class='border-b border-gray-200'>" +
+          "<li>" +
           "<button type='button' data-searchable-pick='" +
           safe +
-          "' class='w-full text-left px-3 py-2 bg-white hover:bg-gray-200 text-sm text-gray-800 transition-colors'>" +
-          safe +
+          "' class='w-full text-left px-2.5 py-2 rounded-lg hover:bg-control text-sm text-gray-800 transition-colors'>" +
+          markMatch(label, q) +
           "</button></li>"
         );
       }
@@ -147,8 +158,6 @@
           "style='-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;'>" +
           "<ul>" + rows.join("") + "</ul></div>"
         );
-        var items = box.querySelectorAll("li");
-        if (items.length > 0) items[items.length - 1].classList.remove("border-b", "border-gray-200");
         var scrollArea = box.querySelector("[data-searchable-scroll='true']");
         if (scrollArea) {
           scrollArea.addEventListener("wheel", function (ev) { ev.stopPropagation(); }, { passive: true });

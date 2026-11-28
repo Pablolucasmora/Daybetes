@@ -27,6 +27,7 @@ from DayBetes_food.domain.constants import (
     MealType,
     MenuSection,
     HistoryChart,
+    LabelMode,
     Nutriscore,
     PenCloseReason,
     PenFormat,
@@ -298,6 +299,9 @@ class DBSchema:
         -- Chart of the history's day the user chose; kept until changed (frontend 9.14).
         history_chart VARCHAR(20) NOT NULL DEFAULT '{HistoryChart.BARS.value}'
             CONSTRAINT ck_users_history_chart CHECK (history_chart IN ({sql_in_list(HistoryChart)})),
+        -- How the user fills the food forms' nutrition label; the last used (frontend 9.1).
+        label_mode VARCHAR(10) NOT NULL DEFAULT '{LabelMode.FIELDS.value}'
+            CONSTRAINT ck_users_label_mode CHECK (label_mode IN ({sql_in_list(LabelMode)})),
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
@@ -1021,6 +1025,16 @@ class DBSchema:
         -- portions (measurement_conventions.md §6.9.4).
 
         ended_at TIMESTAMPTZ, -- When the meal was finished, typed or set with `Now`; NULL = not recorded. After meal_time and not in the future, checked when written (study_conventions.md 6.3)
+        is_rough BOOLEAN NOT NULL DEFAULT FALSE, -- Meal without detail: no plates or portions, only the rough fields below. Born consumed, never through confirm (study_conventions.md 6.3, measurement_conventions.md 6.8)
+        rough_carbs REAL
+            CONSTRAINT ck_intake_event_rough_carbs
+            CHECK (rough_carbs IS NULL OR (rough_carbs >= 0 AND rough_carbs <= 1000)), -- Rough guess of the meal's carbs in g; NULL = no idea. 1000 g is a sanity ceiling, not a clinical one
+        rough_high_fat BOOLEAN, -- The rough meal was fatty; NULL = not given (study_conventions.md 6.3)
+        rough_high_protein BOOLEAN, -- The rough meal was rich in protein; NULL = not given (study_conventions.md 6.3)
+        CONSTRAINT ck_intake_event_rough_consumed CHECK (NOT is_rough OR state = 'consumed'),
+        CONSTRAINT ck_intake_event_rough_fields CHECK (
+            is_rough OR (rough_carbs IS NULL AND rough_high_fat IS NULL AND rough_high_protein IS NULL)
+        ),
         notes TEXT, -- Free-text note about the meal, edited from the cart card (input above "Confirm meal"). No physical limit: the 500-character cap is a domain rule (INTAKE_EVENT_NOTES_MAX_LENGTH in domain/intake_event.py), enforced at the boundary with 422 and never truncated (decision 2026-09-10, §7.3)
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,

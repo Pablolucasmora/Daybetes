@@ -468,3 +468,11 @@ def missing_preparation_fields(portion) -> tuple[str, ...]:
     if portion.destination is not PortionDestination.INTAKE_EVENT or portion.source.is_quick_add:
         return ()
     return tuple(name for name in PREPARATION_TO_CONFIRM_FIELDS if getattr(portion, name) is None)
+
+
+def missing_recipe_preparation_fields(portion) -> tuple[str, ...]:
+    """The same fields an ingredient of a recipe still lacks, so its page offers
+    them too (frontend_conventions.md §9.7)."""
+    if portion.destination is not PortionDestination.RECIPE or portion.source.is_quick_add:
+        return ()
+    return tuple(name for name in PREPARATION_TO_CONFIRM_FIELDS if getattr(portion, name) is None)

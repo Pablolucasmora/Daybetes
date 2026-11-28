@@ -76,7 +76,16 @@ def meal_name(meal) -> str:
         return event.name
     if event.meal_type and not is_flagged_meal_type(event.meal_type):
         return MEAL_TYPE_LABELS.get(event.meal_type.value, event.meal_type.value)
+    if event.is_rough:
+        return "Rough meal"
     return derive_plate_name([p.source.name or "" for p in meal.portions])
+
+
+def rough_carbs_text(event) -> str:
+    """Carbs pill of a meal without detail: the rough guess, never summed (§9.14)."""
+    if event.rough_carbs is None:
+        return "≈ ?"
+    return f"≈ {grams(event.rough_carbs)}"
 
 
 def _day_swap_attrs(day: date) -> dict:
@@ -363,8 +372,30 @@ def _offset_text(minutes: int | None) -> str:
     return f"{minutes:+d}"
 
 
+def RoughMealRow(meal):
+    """A meal without detail (study §6.3): its time, name, the `Rough` pill and
+    its rough carbs. It opens no detail yet (pending, study §6.3)."""
+    event = meal.event
+    local_time = event_local_time(event)
+    return Div(
+        Div(
+            Span(local_time.strftime("%H:%M"), cls="w-10 shrink-0 text-xs text-muted tabular-nums text-left"),
+            Span(
+                Span(meal_name(meal), cls="truncate"),
+                Span("Rough", cls=f"{_PILL_CLS} text-gray-700"),
+                cls="flex-1 min-w-0 flex items-center gap-1.5 text-sm text-gray-900",
+            ),
+            Span(rough_carbs_text(event), cls=_PILL_CLS),
+            cls="w-full flex items-center gap-2",
+        ),
+        cls="food_entry w-full! px-3 py-2.5 flex flex-col gap-1",
+    )
+
+
 def MealRow(meal):
     event = meal.event
+    if event.is_rough:
+        return RoughMealRow(meal)
     local_time = event_local_time(event)
     flag = None
     if is_flagged_meal_type(event.meal_type):
@@ -562,6 +593,9 @@ def history_meal_page(card, day: date, plate_id: int | None):
         if plate_id
         else None,
         Script(src=asset_busted("/js/cart_units.js"), defer="defer"),
+        # The unit, `From`, the meal type and the pen written as text (frontend §9.5).
+        Script(src=asset_busted("/js/inline_fields.js"), defer="defer"),
+        Script(src=asset_busted("/js/cart_offset.js"), defer="defer"),
         data_hide_cart="true",
         cls="""
             mx-auto

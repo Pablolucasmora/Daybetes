@@ -1739,7 +1739,12 @@ def _draft_recipe(ctx: ToolContext, tool_input: dict) -> dict:
 
 def _find_usual_meals(ctx: ToolContext, tool_input: dict) -> dict:
     """The meals eaten again and again around now (§8.12, "Lo de siempre")."""
-    events = list_consumed_intake_events_since(ctx.connection, ctx.user_id, USUAL_MEAL_DAYS)
+    # A meal without detail has no foods to repeat (study_conventions.md §6.3).
+    events = [
+        event
+        for event in list_consumed_intake_events_since(ctx.connection, ctx.user_id, USUAL_MEAL_DAYS)
+        if not event.is_rough
+    ]
     portions: dict[int, list] = {}
     for portion in list_portions_by_events(ctx.connection, ctx.user_id, [event.id for event in events]):
         portions.setdefault(portion.destination_id, []).append(portion)

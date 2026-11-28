@@ -2,24 +2,13 @@
 
 import json
 from fasthtml.common import *
+from fasthtml.svg import Path, Svg  # not pathlib.Path, which the star import brings
 from DayBetes_food.components.injection_zone import asset_busted
 from DayBetes_food.components.cart.cart_shared import CHECKBOX_CLS
 from DayBetes_food.components.navigation import back_js
 from DayBetes_food.components.guide import GuideHelpButton
-from DayBetes_food.components.food.food_shared import (
-    AMOUNT_METHOD_LABELS,
-    FORM_FIELD_CLS,
-    MACROS_SOURCE_LABELS,
-    SERVING_METHOD_LABELS,
-)
-from DayBetes_food.domain.constants import (
-    AmountMethod,
-    GlycemicIndex,
-    MacrosSource,
-    ServingMethod,
-    NutrientEntryMode,
-)
-from DayBetes_food.domain.nutrition import SMART_MACROS_MAX_LENGTH
+from DayBetes_food.components.food.food_shared import FORM_FIELD_CLS
+from DayBetes_food.domain.constants import GlycemicIndex
 
 
 # Presentation labels of the manual dish fields (§3.6: labels live in components).
@@ -102,85 +91,6 @@ def _food_back_button(label: str = "Back"):
     )
 
 
-def _labeled_input(
-    label: str,
-    name: str,
-    typ: str = "text",
-    placeholder: str = "",
-    help_text: str = "",
-    step: str = "",
-    value: str | None = None,
-    select_on_click: bool = True,
-    input_style: str = "",
-    inputmode: str | None = None,
-    min_value=None,
-    max_value=None,
-    maxlength=None,
-    pattern: str | None = None,
-    label_attrs: dict | None = None,
-    input_attrs: dict | None = None,
-):
-    help_value = help_text or f"What to enter in {label}"
-    input_id = f"field_{name}"
-    attrs = {}
-    if select_on_click:
-        attrs["onclick"] = "this.select()"
-    if step:
-        attrs["step"] = step
-    if value is not None:
-        attrs["value"] = value
-    if inputmode:
-        attrs["inputmode"] = inputmode
-    if min_value is not None:
-        attrs["min"] = str(min_value)
-    if max_value is not None:
-        attrs["max"] = str(max_value)
-    if maxlength is not None:
-        attrs["maxlength"] = str(maxlength)
-    if pattern:
-        attrs["pattern"] = pattern
-    attrs.update(input_attrs or {})
-    return Div(
-        _label_with_help(label, help_value, for_id=input_id, label_attrs=label_attrs),
-        Input(
-            type=typ,
-            id=input_id,
-            name=name,
-            placeholder=placeholder,
-            cls=FORM_FIELD_CLS,
-            style=input_style,
-            **attrs,
-        ),
-        cls="flex flex-col gap-1",
-    )
-
-
-
-def _decimal_input(
-    label: str,
-    name: str,
-    *,
-    help_text: str = "",
-    value: str | None = None,
-    label_attrs: dict | None = None,
-    input_attrs: dict | None = None,
-):
-    """A field that admits decimals (frontend_conventions.md §4): a text field
-    with the decimal keypad, never type="number", which rejects the comma the
-    keypad types in Spanish. It takes no step, min or max: they only apply to
-    type="number", and the server checks the range."""
-    return _labeled_input(
-        label,
-        name,
-        "text",
-        help_text=help_text,
-        value=value,
-        inputmode="decimal",
-        label_attrs=label_attrs,
-        input_attrs=input_attrs,
-    )
-
-
 def _searchable_autocomplete_input(
     label: str,
     name: str,
@@ -217,13 +127,8 @@ def _searchable_autocomplete_input(
             ),
             Div(
                 data_searchable_suggestions="true",
-                cls="""
-                    absolute left-0 right-0 top-full mt-1 z-[70]
-                    rounded-md border border-gray-200
-                    bg-white opacity-100 shadow-lg
-                    overflow-hidden
-                """,
-                style="display:none;background:#fff;backdrop-filter:none;z-index:70;",
+                cls="searchable_suggestions absolute left-0 right-0 top-full mt-1 z-[70]",
+                style="display:none;backdrop-filter:none;z-index:70;",
             ),
             data_searchable_autocomplete="true",
             data_searchable_options=options_json,
@@ -271,13 +176,8 @@ def _searchable_compact_input(
         ),
         Div(
             data_searchable_suggestions="true",
-            cls="""
-                absolute left-0 right-0 top-full mt-1 z-[200]
-                rounded-md border border-gray-200
-                bg-white opacity-100 shadow-lg
-                overflow-hidden
-            """,
-            style="display:none;background:#fff;backdrop-filter:none;z-index:200;",
+            cls="searchable_suggestions absolute left-0 right-0 top-full mt-1 z-[200]",
+                style="display:none;backdrop-filter:none;z-index:200;",
         ),
         data_searchable_autocomplete="true",
         data_searchable_options=options_json,
@@ -286,153 +186,10 @@ def _searchable_compact_input(
     )
 
 
-def _brand_autocomplete_input(brand_options: list[str] | None = None, value: str | None = None, added: bool = False):
-    return _searchable_autocomplete_input(
-        label="Brand",
-        name="brand",
-        options=brand_options,
-        help_text="Brand or manufacturer name.",
-        placeholder="Type brand",
-        allow_add=True,
-        value=value,
-        case_mode="title",
-        added=added,
-    )
-
-
 def _searchable_autocomplete_bootstrap_script():
     """The script of the searchable inputs (static/js/searchable_autocomplete.js).
     It guards against a second run, so a page can include it more than once."""
     return Script(src=asset_busted("/js/searchable_autocomplete.js"))
-
-
-def _labeled_select(
-    label: str,
-    name: str,
-    options: list[str],
-    help_text: str = "",
-    selected_value: str = "",
-    labels: dict | None = None,
-    guide_topic: str | None = None,
-):
-    """With `labels`, the visible text comes from the map and the `value` stays
-    the code. The first option "-" is selected when nothing is chosen (§7.14:
-    an explicit "not chosen" state)."""
-    help_value = help_text or f"What to select in {label}"
-    select_id = f"field_{name}"
-    return Div(
-        _label_with_help(label, help_value, for_id=select_id, guide_topic=guide_topic),
-        Select(
-            Option("-", value="", selected=(selected_value == "")),
-            *[
-                Option((labels or {}).get(opt, opt), value=opt, selected=(opt == selected_value))
-                for opt in options
-            ],
-            id=select_id,
-            name=name,
-            cls=FORM_FIELD_CLS,
-        ),
-        cls="flex flex-col gap-1",
-    )
-
-
-def _confidence_select(label: str, name: str, selected: int | None, help_text: str):
-    """Declared confidence 0-2 as three options plus "not declared" (measurement §6.10)."""
-    return _labeled_select(
-        label,
-        name,
-        [str(value) for value in CONFIDENCE_LABELS],
-        help_text=help_text,
-        selected_value="" if selected is None else str(selected),
-        labels={str(value): text for value, text in CONFIDENCE_LABELS.items()},
-    )
-
-
-def _macros_source_select(selected: str | None):
-    """U1 (study §6.3): where the food's macros come from. Portions read it live
-    (measurement §6.11)."""
-    return _labeled_select(
-        "Macros from",
-        "macros_source",
-        [member.value for member in MacrosSource],
-        help_text="Where these macros come from: the label, the menu, a table, an estimate...",
-        selected_value=selected or "",
-        labels={member.value: text for member, text in MACROS_SOURCE_LABELS.items()},
-        guide_topic="macros_source",
-    )
-
-
-def _amount_method_default_select(selected: str | None):
-    """U2 (study §6.3): copied to every new portion; each portion can change it
-    (measurement §6.11)."""
-    return _labeled_select(
-        "Amount usually from",
-        "default_amount_method",
-        [member.value for member in AmountMethod],
-        help_text="Copied to every new portion: how you usually get its amount (e.g. the 60 g of a can).",
-        selected_value=selected or "",
-        labels={member.value: text for member, text in AMOUNT_METHOD_LABELS.items()},
-        guide_topic="amount_method",
-    )
-
-
-def _serving_method_select(selected: str | None):
-    """What the serving is (study §6.3, decision 2026-11-21): the amount method the
-    + of the food's row gives its portion. Empty is `Usual amount`
-    (measurement §6.11)."""
-    return _labeled_select(
-        "Serving is",
-        "serving_method",
-        [member.value for member in ServingMethod],
-        help_text="Package weight: printed on the pack or the unit. Usual amount: what you usually take, known but not weighed.",
-        selected_value=selected or "",
-        labels={member.value: text for member, text in SERVING_METHOD_LABELS.items()},
-        guide_topic="amount_method",
-    )
-
-
-def _macros_confidence_select(selected: int | None):
-    return _confidence_select(
-        "Macros confidence",
-        "macros_confidence",
-        selected,
-        "How sure you are about the macros you typed.",
-    )
-
-
-def _glycemic_index_select(selected: str | None):
-    return _labeled_select(
-        "Glycemic index",
-        "glycemic_index",
-        [member.value for member in GlycemicIndex],
-        help_text="Absorption speed you expect from this dish (measurement §5.5). Not a measured GI.",
-        selected_value=selected or "",
-        labels={member.value: text for member, text in GLYCEMIC_INDEX_LABELS.items()},
-    )
-
-
-def _nutrient_mode_select(prefix: str):
-    """Per 100 g (default, measurement §5.4) or total of one serving. Transport
-    only: the mode is never stored; the server converts the totals."""
-    select_id = f"{prefix}_nutrient_mode"
-    return Div(
-        _label_with_help(
-            "Nutrients entered",
-            "Per 100 g, or as the total of one serving. With totals, the serving weight is required.",
-            for_id=select_id,
-        ),
-        Select(
-            Option("Per 100 g", value=NutrientEntryMode.PER_100G.value, selected=True),
-            Option("Total of one serving", value=NutrientEntryMode.PORTION_TOTAL.value),
-            id=select_id,
-            name="nutrient_mode",
-            data_manual_mode="true",
-            onchange="dbManualModeChange(this)",
-            cls=FORM_FIELD_CLS,
-        ),
-        P("", data_manual_mode_hint="true", cls="text-[11px] text-amber-700 min-h-0"),
-        cls="flex flex-col gap-1",
-    )
 
 
 def _favorite_checkbox(name: str = "favorite", checked: bool = True, centered: bool = False):
@@ -476,80 +233,4 @@ def _favorite_checkbox(name: str = "favorite", checked: bool = True, centered: b
             if centered
             else "flex items-center justify-end gap-2 col-span-1 md:col-span-2"
         ),
-    )
-
-
-def _smart_macros_block(
-    prefix: str,
-    prefill: dict | None = None,
-    *,
-    label: str = "Smart macros (per 100 g)",
-    label_total: str | None = None,
-):
-    """With `label_total`, the label follows the nutrient mode select of the
-    form (static/js/manual_intake_form.js)."""
-    prefill = prefill or {}
-    def _smart_prefill_text():
-        calories = prefill.get("calories_100g")
-        carbs = prefill.get("carbs_100g")
-        sugars = prefill.get("sugars_100g")
-        proteins = prefill.get("proteins_100g")
-        fats = prefill.get("fats_100g")
-        saturated = prefill.get("saturated_100g")
-        fiber = prefill.get("fiber_100g")
-        parts = []
-        if calories not in (None, ""):
-            parts.append(f"{calories}kcal")
-        if carbs not in (None, ""):
-            parts.append(f"{carbs}hc")
-        if sugars not in (None, ""):
-            parts.append(f"{sugars}az")
-        if proteins not in (None, ""):
-            parts.append(f"{proteins}prot")
-        if fats not in (None, ""):
-            parts.append(f"{fats}grasas")
-        if saturated not in (None, ""):
-            parts.append(f"{saturated}sat")
-        if fiber not in (None, ""):
-            parts.append(f"{fiber}fibra")
-        return " ".join(parts)
-    input_id = f"{prefix}_smart_macros_input"
-    output_id = f"{prefix}_smart_macros_output"
-    mode_attrs = (
-        {"data_mode_label": "true", "data_label_per100": label, "data_label_total": label_total}
-        if label_total
-        else {}
-    )
-    return Div(
-        _label_with_help(
-            label,
-            (
-                "Write each value as a number followed by its macro. Examples: "
-                "'120kcal 30hc 12az 20prot 10 grasas 3 sat 5 fibra', '30g carbs 20g proteins'. "
-                "Synonyms accepted: hc/ch/hidratos/carbs, prot/proteina/proteins, grasas/gr/fats, "
-                "sat/saturadas/st/gs, fibra/fb/fiber, az/azucar/sugars, kcal/cal/calorias."
-            ),
-            for_id=input_id,
-            label_attrs=mode_attrs,
-        ),
-        Input(
-            type="text",
-            id=input_id,
-            name=f"{prefix}_smart_macros_raw",
-            placeholder="e.g. 120kcal 30hc 12az 20prot 10 grasas 3 sat 5 fibra",
-            maxlength=SMART_MACROS_MAX_LENGTH,
-            data_smart_macros="true",
-            data_smart_macros_output=f"#{output_id}",
-            data_smart_macros_prefix=prefix,
-            oninput="dbSmartMacrosSync(this)",
-            onchange="dbSmartMacrosSync(this)",
-            cls=FORM_FIELD_CLS,
-            value=_smart_prefill_text(),
-        ),
-        Div(
-            "Imported from barcode data." if _smart_prefill_text() else "Type macros to preview what is detected.",
-            id=output_id,
-            cls="text-xs text-gray-700 min-h-5",
-        ),
-        cls="flex flex-col gap-1 col-span-1 md:col-span-2",
     )

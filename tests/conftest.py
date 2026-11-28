@@ -1,6 +1,7 @@
 """Shared builders for the tests of domain/ (code_conventions.md, preamble):
 pure logic only, no database and no network."""
 
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -35,3 +36,15 @@ def portion():
         )
 
     return build
+
+
+@pytest.fixture
+def app_config(monkeypatch):
+    """components/ read the configuration on import: placeholders where it is
+    missing (CI), never a connection."""
+    if not os.getenv("DATABASE_URL"):
+        monkeypatch.setenv("DATABASE_URL", "postgresql://unused@localhost/unused")
+        monkeypatch.setenv("DB_INIT_ON_STARTUP", "false")
+    for name in ("AUTH_TOKEN_PEPPER", "PASSWORD_PEPPER"):
+        if not os.getenv(name):
+            monkeypatch.setenv(name, "unused-in-this-test")

@@ -50,6 +50,11 @@ INTAKE_EVENT_INGESTED_AMOUNT_MAX_G = MASS_SANITY_MAX_G
 # (finding 47 of audit/audit_intake_event.md).
 INTAKE_EVENT_INGESTED_UNITS = (AmountInputUnit.GRAMS, AmountInputUnit.PERCENT)
 
+# Sanity ceiling of the rough carbs of a meal without detail, in g. Not a
+# clinical limit: it only keeps a typo from being stored as plausible. Equal to
+# the CHECK ck_intake_event_rough_carbs (study_conventions.md §6.3).
+ROUGH_CARBS_MAX_G = 1000.0
+
 
 @dataclass(frozen=True)
 class IntakeEventRead:
@@ -93,6 +98,11 @@ class IntakeEventRead:
     insulin_units: float | None = None
     # When the meal was finished; None = not recorded (study §6.3).
     ended_at: datetime | None = None
+    # Meal without detail and its rough fields; None = not given (study §6.3).
+    is_rough: bool = False
+    rough_carbs: float | None = None
+    rough_high_fat: bool | None = None
+    rough_high_protein: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +113,24 @@ class IntakeEventCreate:
     meal_type: MealType | None = None
     name: str | None = None
     meal_time: datetime | None = None
+
+
+@dataclass(frozen=True)
+class RoughMealCreate:
+    """Payload of a meal without detail (study_conventions.md §6.3). It is born
+    consumed, with no plates or portions. None = not given."""
+    user_id: int
+    meal_time: datetime
+    meal_type: MealType | None
+    rough_carbs: float | None
+    rough_high_fat: bool | None
+    rough_high_protein: bool | None
+    insulin: bool
+
+    def __post_init__(self):
+        carbs = self.rough_carbs
+        if carbs is not None and not (0 <= carbs <= ROUGH_CARBS_MAX_G):
+            raise ValidationError("rough_carbs_out_of_range")
 
 
 @dataclass(frozen=True)

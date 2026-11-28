@@ -426,6 +426,243 @@ html.composer-focused #floating_island * {
     background-image: none;
 }
 
+/* Ruler of the rough carbs (frontend_conventions.md §9.6): a kitchen-scale
+   rule from 0 to 150 g with a long tick every 50 and a short one every 10,
+   and a carbs-coloured needle. The range input lies on top, invisible, so
+   the whole rule is the slider; static/js/rescue.js moves the needle. */
+.rough_ruler {
+    position: relative;
+    height: 2.5rem;
+    margin: 0 0.25rem;
+}
+.rough_ruler_ticks {
+    position: absolute;
+    inset: 0.25rem 0 auto 0;
+    height: 1rem;
+    background:
+        linear-gradient(90deg, var(--color-muted) 0 1.5px, transparent 1.5px) 0 0 / calc((100% - 1.5px) / 3) 1rem repeat-x,
+        linear-gradient(90deg, var(--color-line) 0 1px, transparent 1px) 0 0.4rem / calc((100% - 1px) / 15) 0.6rem repeat-x;
+    opacity: 0.8;
+}
+.rough_ruler_needle {
+    position: absolute;
+    top: 0;
+    width: 3px;
+    height: 1.4rem;
+    margin-left: -1px;
+    border-radius: 2px;
+    background: var(--color-macro-carbs);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-macro-carbs) 25%, transparent);
+    transition: left 120ms ease;
+}
+.rough_ruler_marks {
+    position: absolute;
+    inset: 1.5rem 0 auto 0;
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+}
+.rough_ruler input[type="range"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+    touch-action: pan-y;
+}
+
+/* The create pages as a nutrition label (frontend_conventions.md §9.1). What
+   is written has no box, not even while it is edited: a dashed line under it
+   says it can be filled, and turns ink while it is being edited. */
+.label_value {
+    padding: 0.3rem 0.5rem;
+    border: 1px solid transparent;
+    border-radius: 0.6rem;
+    background: linear-gradient(90deg, var(--color-line) 50%, transparent 50%) 0.5rem calc(100% - 0.2rem) / 6px 1.5px repeat-x;
+    color: var(--color-ink);
+    outline: none;
+    transition: background-color 120ms ease, border-color 120ms ease;
+}
+.label_value[data-lead] {
+    font-size: 1.0625rem;
+}
+.label_value::placeholder {
+    color: var(--color-muted);
+    opacity: 0.5;
+    font-weight: 400;
+}
+/* Being edited, it stays transparent: only its line turns ink. */
+.label_value:focus {
+    background-image: linear-gradient(90deg, var(--color-ink) 50%, transparent 50%);
+}
+/* Typed at once, the values only read what was understood. */
+.label_value[readonly] {
+    background: transparent;
+    pointer-events: none;
+}
+.inline_field {
+    min-width: 5rem;
+    max-width: 100%;
+    field-sizing: content;
+    padding: 0.1rem 0;
+    border: 0;
+    border-bottom: 1.5px dashed var(--color-line);
+    border-radius: 0;
+    background: transparent;
+    outline: none;
+}
+.inline_field:focus {
+    border-bottom-color: var(--color-ink);
+}
+/* A longer text (notes, a description): the same line, the full width. */
+.inline_note {
+    width: 100%;
+    min-height: 2.25rem;
+    field-sizing: content;
+    padding: 0.35rem 0;
+    border: 0;
+    border-bottom: 1.5px dashed var(--color-line);
+    border-radius: 0;
+    background: transparent;
+    outline: none;
+    resize: none;
+}
+.inline_note:focus {
+    border-bottom-color: var(--color-ink);
+}
+.inline_note::placeholder,
+.inline_field::placeholder {
+    color: var(--color-muted);
+    opacity: 0.7;
+    font-weight: 400;
+}
+.inline_pick {
+    padding-bottom: 0.1rem;
+    border-bottom: 1.5px dashed var(--color-line);
+}
+.inline_pick:focus-within {
+    border-bottom-color: var(--color-ink);
+}
+/* A quieter choice, inside a row (the cart's unit and "Amount from"): only the
+   text and a small chevron, no line under it (frontend §9.5). */
+.quiet_pick {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 100%;
+    min-width: 0;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.quiet_pick > [data-inline-select-text] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.quiet_pick > svg {
+    width: 0.75rem;
+    height: 0.75rem;
+    flex-shrink: 0;
+    color: var(--color-muted);
+}
+.quiet_pick:focus-within > [data-inline-select-text] {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+/* A number written in a row (an amount, an offset, the dose): no box, a faint
+   dashed line that turns ink while it is edited. */
+.quiet_number {
+    min-width: 0;
+    padding: 0 0 0.05rem;
+    border: 0;
+    border-bottom: 1.5px dashed var(--color-line);
+    border-radius: 0;
+    background: transparent;
+    color: var(--color-ink);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    outline: none;
+}
+.quiet_number:focus {
+    border-bottom: 1.5px solid var(--color-ink);
+}
+/* The bolus dose still to write (cart, §9.5): a blank that asks to be filled. */
+.quiet_number.bolus_blank {
+    border-bottom: 1.5px dashed var(--color-warning);
+}
+.quiet_number.bolus_blank::placeholder {
+    color: var(--color-ink);
+    opacity: 0.28;
+}
+.quiet_number::placeholder {
+    color: var(--color-ink);
+    font-weight: 700;
+    opacity: 0.85;
+}
+/* A time or a date written as text over its native field (the cart's head). */
+.quiet_time {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+/* A word that is on or off (a recipe's other meal types): muted with the
+   dashed line when off, ink and bold when on. */
+.inline_toggle span {
+    cursor: pointer;
+    color: var(--color-muted);
+    border-bottom: 1.5px dashed var(--color-line);
+    transition: color 120ms ease, border-color 120ms ease;
+}
+.inline_toggle input:checked + span {
+    color: var(--color-ink);
+    font-weight: 600;
+    border-bottom-color: var(--color-ink);
+}
+.inline_toggle input:focus-visible + span {
+    border-bottom-style: solid;
+}
+/* The meal and plate selectors written inline in the head ("into Lunch ⌄
+   Plate 1 ⌄"): the same selectors as Food, without their box. */
+.form_into > div {
+    width: auto;
+    margin: 0;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+}
+.form_into label {
+    display: none;
+}
+.form_into select {
+    width: auto;
+    field-sizing: content;
+    padding: 0.1rem 1rem 0.1rem 0;
+    border: 0;
+    border-bottom: 1.5px dashed var(--color-line);
+    border-radius: 0;
+    background: transparent;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--color-ink);
+    appearance: none;
+}
+/* The list of an autocomplete (static/js/searchable_autocomplete.js): a solid
+   panel, as every dropdown (§8), with the options as soft rows. */
+.searchable_suggestions {
+    overflow: hidden;
+    padding: 0.25rem;
+    border: 1px solid var(--color-line);
+    border-radius: 0.9rem;
+    background: var(--color-surface);
+    box-shadow: 0 12px 28px color-mix(in srgb, var(--color-ink) 14%, transparent);
+}
+
 /* The To review banner of the Food header (frontend_conventions.md §9.3), while
    its list is the one shown: an amber rim instead of a selected pill. */
 #food_review_banner.food_review_active {

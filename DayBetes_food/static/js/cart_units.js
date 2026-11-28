@@ -90,6 +90,8 @@
       var saved = window.localStorage ? window.localStorage.getItem(persistKey) : null;
       if (saved && hasOption(selectEl, saved)) {
         selectEl.value = saved;
+        // A unit written as text follows its select (static/js/inline_fields.js).
+        if (typeof window.dbInlineSelectSync === "function") window.dbInlineSelectSync(selectEl);
       }
     }
 

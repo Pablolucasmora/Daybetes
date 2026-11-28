@@ -100,7 +100,8 @@ def setup_history_routes(rt):
         plate_id = int(plate) if plate.isdigit() else None
         with get_connection() as connection:
             event = get_intake_event(connection, int(user_id), event_id)
-            if event is None or event.state is not IntakeEventState.CONSUMED:
+            # A meal without detail has no detail page yet (study §6.3).
+            if event is None or event.state is not IntakeEventState.CONSUMED or event.is_rough:
                 return app_error_response(request, NotFoundError, "That meal is not in your history.")
             portions = list_portions_by_event(connection, int(user_id), event_id)
             card = CartCard(

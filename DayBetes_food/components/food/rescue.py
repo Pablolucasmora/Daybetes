@@ -1,4 +1,4 @@
-"""Quick log pop-up: rescue and exercise (frontend_conventions.md §9.6).
+"""Quick log pop-up: rescue, exercise and rough meal (frontend_conventions.md §9.6).
 
 The pop-up is one `ModalLayer` whose body is requested from the server each
 time it opens, so the date and time are those of that moment and the form
@@ -6,6 +6,8 @@ starts empty. Its lines are painted by the server too: the browser only
 shows, hides and removes them, and moves the amount with the − / + buttons
 (static/js/rescue.js).
 """
+
+import json
 
 from fasthtml.common import *
 
@@ -18,12 +20,16 @@ from DayBetes_food.components.modal import (
     modal_secondary_button,
 )
 from DayBetes_food.components.food.tags import SYSTEM_TAG_LABELS
+from DayBetes_food.components.cart.cart_shared import CHECKBOX_CLS, check_icon
 from DayBetes_food.components.guide import GuideHelpButton
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.domain.constants import AmountInputUnit, MealType, Ripeness, SystemTag
 from DayBetes_food.domain.tag import SYSTEM_TAG_MEAL_TYPE
 
 RESCUE_MODAL_ID = "rescue_modal"
+# Tab of the meal without detail (study_conventions.md §6.3). Not a system tag:
+# it offers no foods, so it lives beside SystemTag instead of inside it.
+ROUGH_TAB = "rough"
 
 # Solid controls: the pop-up card is a solid panel (frontend_conventions.md §8).
 _FIELD_CLS = "web_input w-full rounded-lg border border-line px-2 py-1.5 text-sm"
@@ -47,12 +53,13 @@ _SEARCH_ICON = NotStr(
 )
 
 
-def rescue_open_attrs() -> dict:
+def rescue_open_attrs(rough: bool = False) -> dict:
     """Attributes of any button that opens the rescue pop-up: it asks the
     server for a fresh form, and static/js/rescue.js opens the layer once the
-    form is in, so the pop-up appears complete in a single animation (§9.6)."""
+    form is in, so the pop-up appears complete in a single animation (§9.6).
+    `rough` opens it on the Rough tab."""
     return {
-        "hx_get": "/food/rescue/form",
+        "hx_get": "/food/rescue/form" + (f"?kind={ROUGH_TAB}" if rough else ""),
         "hx_target": "#rescue_modal_body",
         "hx_swap": "innerHTML",
         "hx_push_url": "false",
@@ -88,41 +95,76 @@ def _submit_label(meal_type: MealType) -> str:
     return "Log rescue" if meal_type is MealType.RESCUE else "Log meal"
 
 
-def _kind_tabs(kind: SystemTag):
-    """One tab per system tag; each offers the foods with its tag and selects its
-    meal type below (static/js/rescue.js). Rescue is the default (§9.6)."""
+def _tab_button(label: str, value: str, active: bool, meal_type: MealType | None):
+    return Button(
+        label,
+        type="button",
+        role="tab",
+        aria_selected="true" if active else "false",
+        data_rescue_tab=value,
+        data_meal_type=meal_type.value if meal_type else "",
+        data_active_cls=_TAB_ACTIVE_CLS,
+        data_idle_cls=_TAB_IDLE_CLS,
+        cls=f"{_TAB_CLS} {_TAB_ACTIVE_CLS if active else _TAB_IDLE_CLS}",
+    )
+
+
+def _kind_tabs(kind: SystemTag, rough: bool):
+    """One tab per system tag, which offers the foods with its tag and selects its
+    meal type below, and the Rough tab, which shows the form of a meal without
+    detail instead (static/js/rescue.js). Rescue is the default (§9.6)."""
     return Div(
         *[
-            Button(
-                SYSTEM_TAG_LABELS[tab],
-                type="button",
-                role="tab",
-                aria_selected="true" if tab is kind else "false",
-                data_rescue_tab=tab.value,
-                data_meal_type=SYSTEM_TAG_MEAL_TYPE[tab].value,
-                data_active_cls=_TAB_ACTIVE_CLS,
-                data_idle_cls=_TAB_IDLE_CLS,
-                cls=f"{_TAB_CLS} {_TAB_ACTIVE_CLS if tab is kind else _TAB_IDLE_CLS}",
-            )
+            _tab_button(SYSTEM_TAG_LABELS[tab], tab.value, not rough and tab is kind, SYSTEM_TAG_MEAL_TYPE[tab])
             for tab in SystemTag
         ],
+        _tab_button("Rough", ROUGH_TAB, rough, None),
         role="tablist",
         aria_label="What it is for",
         cls="inline-flex rounded-lg bg-control border border-line p-0.5 gap-0.5",
     )
 
 
-def RescueForm(date_value: str, time_value: str, options: list[dict], kind: SystemTag = SystemTag.RESCUE):
-    """Body of the pop-up: tabs, food picker, lines, time and actions. Compact:
-    it has to fit a phone screen with the keyboard closed. It arrives with the
-    initial food list inside, so it is painted in one go (§9.6)."""
-    meal_type = SYSTEM_TAG_MEAL_TYPE[kind]
-    return Form(
+def _date_time_row(date_value: str, time_value: str):
+    return Div(
+        Input(type="date", name="meal_date", value=date_value, required=True,
+              aria_label="Date", cls=_NATIVE_FIELD_CLS),
+        Input(type="time", name="meal_hour", value=time_value, required=True,
+              aria_label="Time", cls=_NATIVE_FIELD_CLS),
+        cls="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 w-full",
+    )
+
+
+def RescueBody(
+    date_value: str,
+    time_value: str,
+    options: list[dict],
+    kind: SystemTag = SystemTag.RESCUE,
+    rough: bool = False,
+):
+    """Body of the pop-up: the tabs and, under them, the rescue form and the
+    rough meal form, one of them hidden. Switching tabs only swaps which one
+    shows, so what was typed in either stays (§9.6)."""
+    return Div(
         Div(
-            _kind_tabs(kind),
+            _kind_tabs(kind, rough),
             modal_icon_button("×", aria_label="Close", onclick=close_modal_js(RESCUE_MODAL_ID)),
             cls="flex items-center justify-between gap-3",
         ),
+        RescueForm(date_value, time_value, options, kind, hidden=rough),
+        RoughForm(date_value, time_value, hidden=not rough),
+        cls="flex flex-col gap-3",
+    )
+
+
+def RescueForm(
+    date_value: str, time_value: str, options: list[dict], kind: SystemTag = SystemTag.RESCUE, hidden: bool = False
+):
+    """Rescue and Exercise: food picker, lines, meal type, time and actions.
+    Compact: it has to fit a phone screen with the keyboard closed. It arrives
+    with the initial food list inside, so it is painted in one go (§9.6)."""
+    meal_type = SYSTEM_TAG_MEAL_TYPE[kind]
+    return Form(
         # The tab the food list follows; not stored: the meal type below is what counts.
         Input(type="hidden", id="rescue_kind_input", name="kind", value=kind.value),
         Div(
@@ -182,13 +224,7 @@ def RescueForm(date_value: str, time_value: str, options: list[dict], kind: Syst
             ),
             cls=_FIELD_CLS,
         ),
-        Div(
-            Input(type="date", name="meal_date", value=date_value, required=True,
-                  aria_label="Date", cls=_NATIVE_FIELD_CLS),
-            Input(type="time", name="meal_hour", value=time_value, required=True,
-                  aria_label="Time", cls=_NATIVE_FIELD_CLS),
-            cls="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2 w-full",
-        ),
+        _date_time_row(date_value, time_value),
         Div(id="rescue_form_error", cls="empty:hidden"),
         Div(
             modal_secondary_button("Cancel", onclick=close_modal_js(RESCUE_MODAL_ID), cls="w-full"),
@@ -208,7 +244,182 @@ def RescueForm(date_value: str, time_value: str, options: list[dict], kind: Syst
         hx_swap="innerHTML",
         data_skip_page_loading="true",
         id="rescue_form",
-        cls="flex flex-col gap-3",
+        cls=f"flex flex-col gap-3{' hidden' if hidden else ''}",
+    )
+
+
+# Tri-state selector of the Rough tab (frontend_conventions.md §6): three radio
+# buttons, "—" (not given), "No" and "Yes", in a white box with the line border
+# of the cart's fields. "Yes" takes the colour of its macro as in the history
+# charts (§8, §9.14). Radios need no script: the browser keeps the choice.
+_SEGMENT_CLS = (
+    "block rounded-lg px-3 py-1 text-[13px] font-semibold text-gray-500 cursor-pointer transition-colors "
+    "peer-checked:text-gray-900 peer-focus-visible:ring-2 peer-focus-visible:ring-ink/30"
+)
+_SEGMENT_ON_CLS = {
+    "": "peer-checked:bg-control",
+    "false": "peer-checked:bg-control",
+    "true:fats": "peer-checked:bg-macro-fats/35",
+    "true:proteins": "peer-checked:bg-macro-proteins/35",
+}
+_MACRO_DOT_CLS = {"fats": "bg-macro-fats", "proteins": "bg-macro-proteins"}
+
+
+def TriStateSegment(name: str, label: str, macro: str, value: bool | None = None):
+    """A nullable flag of the Rough tab: its label with the dot of its macro,
+    and the selector "—" / "No" / "Yes" on the right. "—" is "not given",
+    never "no" (frontend_conventions.md §6). Each option is a radio button,
+    so the form sends "", "false" or "true"."""
+    state = "" if value is None else ("true" if value else "false")
+    options = (("", "—", "Not given"), ("false", "No", "No"), ("true", "Yes", "Yes"))
+    return Div(
+        Span(
+            Span(cls=f"h-2 w-2 shrink-0 rounded-full {_MACRO_DOT_CLS[macro]}", aria_hidden="true"),
+            Span(label),
+            cls="flex items-center gap-2 text-sm font-medium text-gray-900",
+        ),
+        Div(
+            *[
+                Label(
+                    Input(
+                        type="radio",
+                        name=name,
+                        value=option,
+                        checked=option == state,
+                        aria_label=f"{label}: {spoken}",
+                        cls="peer sr-only",
+                    ),
+                    Span(
+                        text,
+                        cls=f"{_SEGMENT_CLS} {_SEGMENT_ON_CLS[f'true:{macro}' if option == 'true' else option]}",
+                    ),
+                )
+                for option, text, spoken in options
+            ],
+            role="radiogroup",
+            aria_label=label,
+            cls="inline-flex rounded-xl border border-line bg-surface p-0.5 gap-0.5",
+        ),
+        cls="flex items-center justify-between gap-3",
+    )
+
+
+# Ruler of the rough carbs (study_conventions.md §6.3), like a kitchen scale:
+# dragging it writes the number in steps of ROUGH_RULER_STEP_G. Above its end
+# the number is typed. It only writes the field: the range has no name.
+ROUGH_RULER_MAX_G = 150
+ROUGH_RULER_STEP_G = 5
+# A native date or time control spread over its text and invisible: the text
+# is what shows, the control is what a tap opens.
+_HIDDEN_PICKER_CLS = "absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
+
+
+def RoughForm(date_value: str, time_value: str, hidden: bool = True, date_label: str = "Today"):
+    """Rough tab: a meal without detail (study_conventions.md §6.3). The carbs
+    guess is the big number in the middle, with a ruler under it; then
+    whether it was fatty or rich in protein, and a bar with insulin and the
+    time. It has to be filled in seconds, so there is nothing else (§9.6)."""
+    return Form(
+        Div(
+            Label(
+                Input(
+                    type="text",
+                    name="rough_carbs",
+                    id="rough_carbs_input",
+                    inputmode="decimal",
+                    placeholder="?",
+                    autocomplete="off",
+                    enterkeyhint="done",
+                    aria_label="Carbs in grams, rough guess",
+                    # Enter closes the keyboard instead of logging the meal.
+                    onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}",
+                    # The whole number is selected, so typing replaces it.
+                    onfocus="this.select();",
+                    # As wide as what is typed, so the number and "g carbs"
+                    # stay centred together (static/js/rescue.js sizes it).
+                    style="width:1.3ch",
+                    cls=(
+                        "min-w-0 bg-transparent text-center text-5xl font-bold leading-none text-ink tabular-nums "
+                        "placeholder:text-line focus:outline-none"
+                    ),
+                ),
+                Span("g carbs", cls="text-lg font-semibold text-muted"),
+                cls="flex items-baseline justify-center gap-2 cursor-text",
+            ),
+            cls="pt-2",
+        ),
+        Div(
+            Div(cls="rough_ruler_ticks", aria_hidden="true"),
+            Div(id="rough_needle", cls="rough_ruler_needle hidden", aria_hidden="true"),
+            Div(
+                *[Span(str(mark)) for mark in range(0, ROUGH_RULER_MAX_G + 1, 50)],
+                cls="rough_ruler_marks",
+                aria_hidden="true",
+            ),
+            Input(
+                type="range",
+                id="rough_carbs_range",
+                # Empty name: never sent (FastHTML would copy the id into it).
+                name="",
+                min="0",
+                max=str(ROUGH_RULER_MAX_G),
+                step=str(ROUGH_RULER_STEP_G),
+                value="0",
+                aria_label="Carbs ruler",
+            ),
+            cls="rough_ruler",
+        ),
+        Div(
+            TriStateSegment("rough_high_fat", "High fat", "fats"),
+            TriStateSegment("rough_high_protein", "High protein", "proteins"),
+            cls="flex flex-col gap-2.5",
+        ),
+        # Insulin and the time share one bar: a white box with the line border
+        # of the cart's fields, the cart's own checkbox and the time as text.
+        Div(
+            Label(
+                Span(
+                    Input(type="checkbox", name="insulin", value="true", aria_label="Insulin", cls=CHECKBOX_CLS),
+                    check_icon(),
+                    cls="relative flex h-5 w-5 items-center",
+                ),
+                Span("Insulin", cls="text-sm font-medium text-gray-900"),
+                cls="flex items-center gap-2 cursor-pointer",
+            ),
+            # The date and the time read as text; each lies over its native
+            # control, invisible, so a tap opens the phone's own picker
+            # (static/js/rescue.js rewrites the text when it changes).
+            Div(
+                Label(
+                    Span(date_label, id="rough_date_text"),
+                    Input(type="date", name="meal_date", value=date_value, required=True, aria_label="Date",
+                          id="rough_date_input", cls=_HIDDEN_PICKER_CLS),
+                    cls="relative cursor-pointer",
+                ),
+                Span(",", aria_hidden="true"),
+                Label(
+                    Span(time_value, id="rough_time_text", cls="ml-1 tabular-nums"),
+                    Input(type="time", name="meal_hour", value=time_value, required=True, aria_label="Time",
+                          id="rough_time_input", cls=_HIDDEN_PICKER_CLS),
+                    cls="relative cursor-pointer",
+                ),
+                Span("›", aria_hidden="true", cls="ml-1.5 text-muted"),
+                cls="flex items-center text-sm font-semibold text-gray-900",
+            ),
+            cls="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3 py-2.5",
+        ),
+        Div(id="rough_form_error", cls="empty:hidden"),
+        Div(
+            modal_secondary_button("Cancel", onclick=close_modal_js(RESCUE_MODAL_ID), cls="w-full"),
+            modal_confirm_button("Log rough meal", onclick="this.form.requestSubmit();", cls="w-full"),
+            cls="grid grid-cols-2 gap-2",
+        ),
+        hx_post="/food/rescue/rough",
+        hx_target="#rough_form_error",
+        hx_swap="innerHTML",
+        data_skip_page_loading="true",
+        id="rough_form",
+        cls=f"flex flex-col gap-3.5{' hidden' if hidden else ''}",
     )
 
 

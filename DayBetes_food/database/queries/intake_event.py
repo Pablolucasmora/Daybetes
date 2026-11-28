@@ -24,7 +24,7 @@ from DayBetes_food.database.queries.crud import (
 from DayBetes_food.database.queries.insulin_injections import create_insulin_injection
 from DayBetes_food.database.queries.insulin_pen import DEFAULT_RAPID_PEN_SQL
 from DayBetes_food.domain.constants import IntakeEventState, InsulinType, InjectionZone
-from DayBetes_food.domain.intake_event import IntakeEventCreate, IntakeEventRead, IntakeEventUpdate
+from DayBetes_food.domain.intake_event import IntakeEventCreate, IntakeEventRead, IntakeEventUpdate, RoughMealCreate
 from DayBetes_food.domain.insulin import InsulinInjectionCreate, validate_insulin_dose
 from DayBetes_food.errors import ConflictError, InfrastructureError, NotFoundError, ValidationError
 from DayBetes_food.time_utils import current_timezone, local_today, utc_now
@@ -49,7 +49,11 @@ _INTAKE_EVENT_COLUMNS = """
     deleted_at,
     insulin_pen_id,
     insulin_units,
-    ended_at
+    ended_at,
+    is_rough,
+    rough_carbs,
+    rough_high_fat,
+    rough_high_protein
 """
 
 
@@ -57,11 +61,11 @@ def set_injection_zone(
     connection,
     user_id: int,
     intake_event_id: int,
-    zone: InjectionZone,
+    zone: InjectionZone | None,
     *,
     commit: bool = True,
 ) -> bool:
-    """Record the injection zone of an event (draft).
+    """Record the injection zone of an event (draft), or clear it with None.
 
     Filters by user_id, event_id and insulin_dose=TRUE.
     Raises NotFoundError if the event does not exist or is not the user's.
@@ -98,7 +102,7 @@ def set_injection_zone(
                 {
                     "intake_event_id": intake_event_id,
                     "user_id": user_id,
-                    "zone": zone.value,
+                    "zone": zone.value if zone is not None else None,
                 },
             )
             row = cursor.fetchone()
@@ -452,6 +456,53 @@ def create_intake_event(connection, payload: IntakeEventCreate, *, commit: bool 
             row = cursor.fetchone()
         if row is None:
             raise InfrastructureError("Could not create intake event")
+        if commit:
+            connection.commit()
+        return int(row["id"])
+    except Exception:
+        if commit:
+            connection.rollback()
+        raise
+
+
+def create_rough_intake_event(connection, payload: RoughMealCreate, *, commit: bool = True) -> int:
+    """Create a meal without detail, already consumed, and return its id
+    (study_conventions.md §6.3, measurement_conventions.md §6.8).
+
+    It never goes through confirm: it has no portions. The default rapid pen
+    is written with the row as in any meal (measurement §8.4); the automatic
+    injection is the caller's, with `create_injection_for_event`.
+
+    Raises:
+        InfrastructureError: if the INSERT returns no row.
+    """
+    query = f"""
+        INSERT INTO intake_event
+            (users_id, state, meal_type, meal_time, timezone_at_event, insulin_dose, insulin_pen_id,
+             is_rough, rough_carbs, rough_high_fat, rough_high_protein)
+        VALUES
+            (%(user_id)s, %(state)s, %(meal_type)s, %(meal_time)s, %(timezone_at_event)s, %(insulin)s,
+             {DEFAULT_RAPID_PEN_SQL}, TRUE, %(rough_carbs)s, %(rough_high_fat)s, %(rough_high_protein)s)
+        RETURNING id;
+    """
+    params = {
+        "exclude_pen_id": None,
+        "user_id": payload.user_id,
+        "state": IntakeEventState.CONSUMED.value,
+        "meal_type": payload.meal_type.value if payload.meal_type else None,
+        "meal_time": payload.meal_time,
+        "timezone_at_event": current_timezone().key,
+        "insulin": payload.insulin,
+        "rough_carbs": payload.rough_carbs,
+        "rough_high_fat": payload.rough_high_fat,
+        "rough_high_protein": payload.rough_high_protein,
+    }
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(query, params)
+            row = cursor.fetchone()
+        if row is None:
+            raise InfrastructureError("Could not create rough intake event")
         if commit:
             connection.commit()
         return int(row["id"])
@@ -912,10 +963,12 @@ def restore_intake_event(connection, user_id: int, event_id: int, *, commit: boo
 def lock_intake_event_state(connection, user_id: int, event_id: int) -> IntakeEventState:
     """Lock an active event of the user, planned or consumed, until the caller's
     transaction ends (§6.8), and return its state: the history edits a consumed
-    meal with the cart's writes (measurement_conventions.md §6.9.3).
+    meal with the cart's writes (measurement_conventions.md §6.9.3). A meal
+    without detail is left out: it never gets plates or portions (§6.8).
 
     Raises:
-        NotFoundError: it does not exist, is not the user's or is archived.
+        NotFoundError: it does not exist, is not the user's, is archived or is
+            a meal without detail.
     """
     with connection.cursor() as cursor:
         cursor.execute(
@@ -925,6 +978,7 @@ def lock_intake_event_state(connection, user_id: int, event_id: int) -> IntakeEv
             WHERE ie.id = %(event_id)s
               AND ie.users_id = %(user_id)s
               AND ie.deleted_at IS NULL
+              AND NOT ie.is_rough
             FOR NO KEY UPDATE
             """,
             {"event_id": event_id, "user_id": user_id},
