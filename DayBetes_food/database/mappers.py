@@ -472,6 +472,8 @@ def portion_detail_read_from_row(row: dict) -> PortionDetailRead:
             saturated_100g=row.get("source_saturated_100g"),
             proteins_100g=row.get("source_proteins_100g"),
             fiber_100g=row.get("source_fiber_100g"),
+            caffeine=row.get("source_caffeine"),
+            alcohol=row.get("source_alcohol"),
         )
         return PortionDetailRead(
             id=int(row["id"]),

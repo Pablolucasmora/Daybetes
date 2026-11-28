@@ -492,7 +492,7 @@ Decisión 2026-10-09. Lo que se guarda es siempre por 100 g (§5.1). Lo que camb
 - El formulario de plato reutilizable tiene un selector con dos modos:
   - **Por 100 g**: los valores se guardan tal cual y el peso (`default_portion`) es opcional.
   - **Total de la porción**: el peso es obligatorio. El servidor convierte cada nutriente con `nutriente_100g = total * 100 / peso`, sin redondear (§3), y guarda el peso como `default_portion`.
-- El añadido rápido usa siempre el modo "total de la porción", con el peso obligatorio (`code_conventions.md` §11.2.3).
+- El añadido rápido usa siempre el modo "total de la porción", con el peso obligatorio (`code_conventions.md` §11.2.3). También la cafeína (mg en total) y el alcohol (g de etanol en total), que se convierten igual (decisión del usuario del 2026-11-28).
 - La conversión la hace el servidor, que es la autoridad. El JavaScript solo puede mostrar una vista previa (`code_conventions.md` §7.13 y §7.15).
 - Los límites de §5.3 se comprueban sobre el valor ya convertido. Si se sale del rango (por ejemplo, 80 g de hidratos en 60 g de peso dan 133 g por 100 g), se rechaza con `validation_error` (`422`). Nunca se recorta.
 - No se guardan ni el modo de entrada ni los totales originales, igual que el texto de las smart macros.

@@ -425,6 +425,11 @@ TOOL_DEFINITIONS = [
             "proteins_g": _NULLABLE_NUMBER,
             "fiber_g": _NULLABLE_NUMBER,
             "calories_kcal": _NULLABLE_NUMBER,
+            "caffeine_mg": _NULLABLE_NUMBER,
+            "alcohol_g": {
+                "type": ["number", "null"],
+                "description": "Grams of alcohol (ethanol) in total, not ml of drink.",
+            },
             "note": {"type": ["string", "null"], "description": "How you estimated it, in a few words."},
             "origin": {"type": ["string", "null"], "description": "Who or where made it, when the user says it (a bar, mum)."},
             "homemade": {"type": ["boolean", "null"], "description": "True when the user cooked it; false when someone else did."},
@@ -1285,6 +1290,8 @@ _ESTIMATE_TOTALS = {
     "saturated_100g": "saturated_g",
     "proteins_100g": "proteins_g",
     "fiber_100g": "fiber_g",
+    "caffeine": "caffeine_mg",
+    "alcohol": "alcohol_g",
 }
 
 
@@ -1360,8 +1367,10 @@ def _show_meal(ctx: ToolContext, tool_input: dict) -> dict:
     for plate in list_intake_plates(ctx.connection, ctx.user_id, ctx.event_id):
         foods = []
         for portion in (p for p in portions if p.plate_id == plate.id):
+            grams = portion_macro_amount(portion)
             carbs_100g = portion.source.carbs_100g
-            carbs = carbs_100g * portion_macro_amount(portion) / 100 if carbs_100g is not None else None
+            carbs = carbs_100g * grams / 100 if carbs_100g is not None else None
+            caffeine, alcohol = portion.source.caffeine, portion.source.alcohol
             foods.append(
                 _compact(
                     {
@@ -1369,6 +1378,9 @@ def _show_meal(ctx: ToolContext, tool_input: dict) -> dict:
                         "name": portion.source.name,
                         "grams": _round(portion.amount),
                         "carbs_g": _round(carbs),
+                        # Only when the food has them (§8.12): None is dropped.
+                        "caffeine_mg": _round(caffeine * grams / 100) if caffeine is not None else None,
+                        "alcohol_g": _round(alcohol * grams / 100) if alcohol is not None else None,
                         "amount_method": portion.amount_method.value if portion.amount_method else None,
                         "offset_minutes": portion.offset_minutes,
                         "eaten_time": f"{to_local(portion.eaten_at):%H:%M}" if portion.eaten_at else None,
