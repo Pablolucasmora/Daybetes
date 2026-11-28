@@ -1,7 +1,8 @@
 // Preparation to confirm (frontend_conventions.md §7.1, §9.4): picking a value
 // is local; the tick saves the chosen fields (cart) or copies them to the food
 // page's `Preparation` fields, and the block folds away (§10). `Dismiss`
-// removes it without saving; in the cart the browser remembers it.
+// removes it without saving; in the cart the browser remembers it, and also a
+// tick that left a field with no pill, so that field is not asked again.
 (function () {
   if (window.dbPreparationConfirm) return;
   window.dbPreparationConfirm = true;
@@ -21,6 +22,10 @@
 
   function remember(key) {
     try { if (key) window.localStorage.setItem(key, "1"); } catch (e) { /* not remembered */ }
+  }
+
+  function forget(key) {
+    try { if (key) window.localStorage.removeItem(key); } catch (e) { /* nothing to forget */ }
   }
 
   function setChosen(pill, chosen) {
@@ -132,6 +137,11 @@
     if (!tick) return;
     var tickBlock = tick.closest("[data-prep-confirm]");
     if (tick.dataset.prepTick === "save") {
+      // A field left with no pill is saved empty: the tick means "none of
+      // these", so the repainted card must not ask for it again.
+      var tickValues = chosenValues(tickBlock);
+      var leftEmpty = Object.keys(tickValues).some(function (name) { return !tickValues[name]; });
+      if (leftEmpty) remember(tickBlock.dataset.prepKey);
       // htmx sends the request on this same click; its swap waits for the fold.
       tick.setAttribute("hx-swap", reduced() ? "outerHTML" : "outerHTML swap:" + FOLD_MS + "ms");
       fold(tickBlock);
@@ -178,7 +188,9 @@
       var source = event.detail && event.detail.elt;
       if (!source || !source.matches || !source.matches("[data-prep-tick]")) return;
       var block = source.closest("[data-prep-confirm]");
-      if (block) unfold(block);
+      if (!block) return;
+      forget(block.dataset.prepKey);
+      unfold(block);
     });
   });
 })();

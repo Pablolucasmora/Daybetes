@@ -1,5 +1,8 @@
 """Queries for the `users` table."""
 
+from DayBetes_food.domain.constants import HistoryChart
+from DayBetes_food.errors import NotFoundError
+
 
 def update_password_hash(connection, user_id: int, new_hash: str, commit: bool = True) -> None:
     try:
@@ -8,6 +11,34 @@ def update_password_hash(connection, user_id: int, new_hash: str, commit: bool =
                 "UPDATE users SET password_hash = %s, updated_at = NOW() WHERE id = %s",
                 (new_hash, user_id),
             )
+        if commit:
+            connection.commit()
+    except Exception:
+        if commit:
+            connection.rollback()
+        raise
+
+
+def get_history_chart(connection, user_id: int) -> HistoryChart:
+    """The chart of the history's day the user chose (frontend_conventions.md §9.14)."""
+    with connection.cursor() as cur:
+        cur.execute("SELECT u.history_chart FROM users u WHERE u.id = %(user_id)s;", {"user_id": user_id})
+        row = cur.fetchone()
+    if row is None:
+        raise NotFoundError("user_not_found")
+    return HistoryChart(row["history_chart"])
+
+
+def set_history_chart(connection, user_id: int, chart: HistoryChart, commit: bool = True) -> None:
+    """Keep the chart the user chose until they change it (§9.14)."""
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                "UPDATE users SET history_chart = %(chart)s, updated_at = NOW() WHERE users.id = %(user_id)s;",
+                {"chart": chart.value, "user_id": user_id},
+            )
+            if cur.rowcount == 0:
+                raise NotFoundError("user_not_found")
         if commit:
             connection.commit()
     except Exception:

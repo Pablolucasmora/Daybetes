@@ -5,6 +5,7 @@ from psycopg import sql
 from DayBetes_food.auth.models import USER_EMAIL_MAX_LENGTH, USER_USERNAME_MAX_LENGTH
 from DayBetes_food.auth.security import hash_password, normalize_identifier, sanitize_text
 from DayBetes_food import config
+from DayBetes_food.domain.constants import HistoryChart, sql_in_list
 from DayBetes_food.database.bootstrap.helpers import (
     _column_data_type,
     _has_column,
@@ -31,6 +32,13 @@ def _ensure_users_schema(cursor):
 
     if not _has_column(cursor, "users", "last_login_at"):
         cursor.execute("ALTER TABLE users ADD COLUMN last_login_at TIMESTAMPTZ;")
+
+    if not _has_column(cursor, "users", "history_chart"):
+        # The chart of the history's day (frontend_conventions.md §9.14).
+        cursor.execute(
+            f"ALTER TABLE users ADD COLUMN history_chart VARCHAR(20) NOT NULL DEFAULT '{HistoryChart.BARS.value}' "
+            f"CONSTRAINT ck_users_history_chart CHECK (history_chart IN ({sql_in_list(HistoryChart)}));"
+        )
 
     if not _has_column(cursor, "users", "created_at"):
         cursor.execute("ALTER TABLE users ADD COLUMN created_at TIMESTAMPTZ;")

@@ -1034,7 +1034,7 @@ Acordado con el usuario el 2026-11-12. Un chat en el que el usuario cuenta lo qu
   5. **Picoteo**: una línea por cada cosa que se pueda separar (el pan, las aceitunas, las bravas), cada una por su rama. Nunca un único añadido rápido para todo.
 
   Cuando la elección no es obvia, el asistente la dice en su respuesta ("como añadido rápido, porque es de un bar").
-- Un añadido rápido estimado lleva `macros_source = ai_estimate` y la porción `amount_method = ai_estimate`. Los hidratos y el peso son obligatorios; un macro que no estima queda vacío, nunca a cero (§8.9).
+- Un añadido rápido estimado lleva `macros_source = ai_estimate` y la porción `amount_method = ai_estimate`. Los hidratos y el peso son obligatorios; un macro que no estima queda vacío, nunca a cero (§8.9). También acepta `caffeine_mg` y `alcohol_g`, en total como los macros, que quedan vacíos si no los estima (decisión del usuario del 2026-11-28).
 - Las porciones de alimentos de la base llevan el `amount_method` de las reglas de U2, aunque el alimento tenga otro por defecto.
 - **Preparación** (decisiones del usuario del 2026-11-12, solo lo que dice, y del 2026-11-13). Al añadir un alimento a una comida o a un borrador de receta, o al corregirlo, el asistente rellena `cooking`, `final_state`, `conservation`, `ripeness` (solo fruta, solo en comidas) y `is_cooked_weight` únicamente cuando el texto lo dice ("hervido", "a la plancha", "crudo", "pesado cocinado", "de la nevera"). Lo que no se dice queda vacío, como en "no se adivina" (§7.15), y si lo dicho no encaja con ningún valor de la lista, también. Tres reglas lo concretan:
   - Una preparación dicha para varios alimentos a la vez ("en una sartén con aceite: zanahoria, tomate y pechuga") se aplica a todos ellos.
@@ -1204,7 +1204,7 @@ Su resultado se guarda como cualquier otro: `stored` (nombre, sitio y gramos) da
   - `add_food`: un alimento o plato, en gramos o en raciones, con su `amount_method`;
   - `add_recipe`;
   - `add_estimate`: un añadido rápido con `ai_estimate` en U1 y U2;
-  - `show_meal`: la comida con sus platos y alimentos, con sus ids y los campos que se pueden cambiar, el borrador de su insulina y las plumas rápidas abiertas;
+  - `show_meal`: la comida con sus platos y alimentos, con sus ids y los campos que se pueden cambiar, el borrador de su insulina y las plumas rápidas abiertas. Cada alimento lleva su cafeína (`caffeine_mg`) y su alcohol (`alcohol_g`) de la cantidad comida, solo cuando el alimento tiene ese dato (decisión del usuario del 2026-11-28);
   - `draft_new_food`: `ciqual`, `open_food_facts`, `label` o `estimate`, con los campos de **Alimentos nuevos**;
   - `draft_manual_intake`: el borrador de **Platos manuales**;
   - `add_new_food` y `add_new_dish`: crean un alimento o un plato provisional y lo añaden a la comida (**Alimentos provisionales**), con la cantidad, `amount_method`, el plato y la preparación de `add_food`;
@@ -1657,6 +1657,7 @@ Decisiones 2026-10-09 (`conventions/decisions.md`). Las unidades, la entrada de 
 - **Añadido rápido**:
   - Se abre desde el botón "Quick add" de la página principal y desde la opción equivalente del `+` de la página de Food.
   - El formulario lleva arriba el selector de comida y tanda (el mismo que hay bajo el buscador de Food y en la ficha de un alimento). Debajo: nombre, peso estimado, macros del total (smart macros), de dónde salen los macros (`Macros from`, U1) y cómo se obtuvo el peso (`Weight from`, U2), los dos opcionales y vacíos al abrir (decisión 2026-11-12, `study_conventions.md` §6.3), y notas, que se guardan en `description`. Son obligatorios el nombre, el peso y los hidratos.
+  - **Cafeína y alcohol** (decisión del usuario del 2026-11-28): `Caffeine (mg in total)` y `Alcohol (g in total)`, opcionales y vacíos al abrir, en la sección plegada `More details` (frontend §9.1), con dos subgrupos: `Other nutrients` (los dos campos) y `Notes`. Son el total de lo comido, como las smart macros: el servidor los convierte a mg/100 g y g/100 g con el peso (`measurement_conventions.md` §5.4). Vacío es `NULL` (sin dato), nunca `0`. El alcohol se escribe en gramos de etanol, no en ml con `% vol` ni en unidades de bebida estándar. No se muestran en ninguna vista: se guardan para el estudio (`study_conventions.md` §H y §I) y DiaBot los ve en `show_meal` (§8.12).
   - Pide `origin` (dónde o quién lo preparó), opcional y con el mismo autocompletado que el del plato (decisión del usuario del 2026-11-21): con él se reconocen las **Repeticiones** (§8.12). No pide `subtype`, índice glucémico ni confianzas, que se quedan en `NULL`.
   - No puede ser provisional: `CHECK (NOT (is_quick_add AND needs_review))`.
   - Al guardar, en una sola transacción, se crea la fila (`default_portion` = peso, nutrientes convertidos a 100 g según §5.4, `macros_source` y `default_amount_method` los elegidos, o `NULL`) y su porción en la tanda elegida, con `amount` = peso.

@@ -54,7 +54,7 @@ from DayBetes_food.routes import (
     setup_insulin_routes,
     setup_main_routes,
     setup_cart_routes,
-    setup_stats_routes,
+    setup_history_routes,
     setup_settings_routes,
 )
 from DayBetes_food.routes.http_methods import check_single_method_routes, single_method_rt
@@ -360,7 +360,7 @@ setup_insulin_routes(rt)
 
 setup_cart_routes(rt)
 
-setup_stats_routes(rt)
+setup_history_routes(rt)
 
 setup_settings_routes(rt)
 

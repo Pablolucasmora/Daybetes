@@ -1,33 +1,21 @@
 // Searchable autocomplete inputs of the Food forms (brand, subtype, origin):
 // suggestions as you type and the value kept while the form is open
 // (components/food/food_widgets.py). Moved out of a Python string (audit H-11).
+// What is typed is kept by the form's draft (form_drafts.js), which ends when
+// the form is saved; this file keeps no copy of its own (frontend §9.1).
 (function () {
   if (window.__dbSearchableAutocompleteBootstrapped) return;
   window.__dbSearchableAutocompleteBootstrapped = true;
 
   function normalize(v) { return String(v || "").trim(); }
-  function storageKeyFor(input) {
-    if (!input) return "";
-    var form = input.form;
-    var action = form && form.getAttribute ? (form.getAttribute("hx-post") || form.getAttribute("action") || "") : "";
-    return "dbSearchableValue::" + window.location.pathname + window.location.search + "::" + (input.name || "") + "::" + action;
-  }
-  function persistValue(input) {
-    if (!input || !window.localStorage) return;
-    var key = storageKeyFor(input);
-    if (!key) return;
-    window.localStorage.setItem(key, String(input.value || ""));
-  }
-  function restoreValue(input) {
-    if (!input || !window.localStorage) return;
-    var key = storageKeyFor(input);
-    if (!key) return;
-    var saved = window.localStorage.getItem(key);
-    if (saved == null) return;
-    if (!normalize(input.value)) {
-      input.value = saved;
+  // The copies an older version kept per field, never cleared: they filled the
+  // next form with the last food's brand or subtype.
+  try {
+    for (var k = window.localStorage.length - 1; k >= 0; k -= 1) {
+      var storedKey = window.localStorage.key(k);
+      if (storedKey && storedKey.indexOf("dbSearchableValue::") === 0) window.localStorage.removeItem(storedKey);
     }
-  }
+  } catch (_) {}
   function escapeHtml(v) {
     return String(v || "")
       .replace(/&/g, "&amp;")
@@ -56,7 +44,10 @@
     catch (_) { options = []; }
     var allowAdd = root.dataset.searchableAllowAdd === "1";
     var caseMode = root.dataset.searchableCaseMode || "lower";
-    restoreValue(input);
+    // The new value this field adds: the one chosen with Add, or the one a
+    // prefill brought (scanner, Ciqual, DiaBot), which the server marks as
+    // added. Editing the text keeps the mark only while it is still that value.
+    var addedValue = addedFlag && addedFlag.value === "1" ? normalize(input.value) : "";
 
     function formatByCaseMode(v) {
       var text = normalize(v);
@@ -82,6 +73,12 @@
     function setAddedFlag(value) {
       if (!addedFlag) return;
       addedFlag.value = value ? "1" : "0";
+    }
+
+    function isAddedValue() {
+      // A draft restored after this ran (form_drafts.js) brings its own mark.
+      if (!addedValue && addedFlag && addedFlag.value === "1") addedValue = normalize(input.value);
+      return !!addedValue && normalize(input.value).toLowerCase() === addedValue.toLowerCase();
     }
 
     function similarityScore(nameLower, qLower) {
@@ -117,6 +114,20 @@
       });
 
       var rows = [];
+      var exactExists = options.some(function (x) {
+        return normalize(x).toLowerCase() === qLower;
+      });
+
+      // Add goes first: what was just typed is the likeliest choice (frontend §9.1).
+      if (allowAdd && q && !exactExists) {
+        rows.push(
+          "<li class='border-b border-gray-200'>" +
+          "<button type='button' data-searchable-add='true' class='w-full text-left px-3 py-2 bg-white hover:bg-gray-200 text-sm font-semibold text-gray-800 transition-colors'>Add: '" +
+          escapeHtml(q) +
+          "'</button></li>"
+        );
+      }
+
       for (var j = 0; j < matches.length; j += 1) {
         var label = matches[j].name;
         var safe = escapeHtml(label);
@@ -127,19 +138,6 @@
           "' class='w-full text-left px-3 py-2 bg-white hover:bg-gray-200 text-sm text-gray-800 transition-colors'>" +
           safe +
           "</button></li>"
-        );
-      }
-
-      var exactExists = options.some(function (x) {
-        return normalize(x).toLowerCase() === qLower;
-      });
-
-      if (allowAdd && q && !exactExists) {
-        rows.push(
-          "<li class='border-b border-gray-200'>" +
-          "<button type='button' data-searchable-add='true' class='w-full text-left px-3 py-2 bg-white hover:bg-gray-200 text-sm font-semibold text-gray-800 transition-colors'>Add: '" +
-          escapeHtml(q) +
-          "'</button></li>"
         );
       }
 
@@ -175,8 +173,8 @@
         var formatted = formatByCaseMode(q);
         if (!exists) options.push(formatted);
         input.value = formatted;
+        addedValue = formatted;
         setAddedFlag(true);
-        persistValue(input);
         input.dispatchEvent(new Event("input", { bubbles: true }));
         input.dispatchEvent(new Event("change", { bubbles: true }));
         input.dispatchEvent(new CustomEvent("db-searchable-commit", { bubbles: true }));
@@ -187,8 +185,8 @@
       var pick = target.dataset ? target.dataset.searchablePick : "";
       if (pick) {
         input.value = pick;
+        addedValue = "";
         setAddedFlag(false);
-        persistValue(input);
         input.dispatchEvent(new Event("input", { bubbles: true }));
         input.dispatchEvent(new Event("change", { bubbles: true }));
         input.dispatchEvent(new CustomEvent("db-searchable-commit", { bubbles: true }));
@@ -198,11 +196,9 @@
 
     input.addEventListener("focus", render);
     input.addEventListener("input", function () {
-      setAddedFlag(false);
-      persistValue(input);
+      setAddedFlag(isAddedValue());
       render();
     });
-    input.addEventListener("change", function () { persistValue(input); });
     input.addEventListener("keydown", function (ev) {
       if (ev.key === "Escape") closeBox();
     });

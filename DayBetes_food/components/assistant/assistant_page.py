@@ -1327,12 +1327,14 @@ def AssistantPage(
         _thinking(),
         # At the bottom of the screen, flush on the island's highest point
         # (--island-reach, measured by island_indicator.js); on desktop 12px
-        # above it. In the flow (sticky, not fixed) so a phone
-        # keyboard scrolls it into view.
+        # above it. In the flow (sticky, not fixed). With the phone keyboard
+        # open it stands just above the keyboard instead (static/js/assistant.js,
+        # input.css, §9.11).
         Div(
             UsualRow(usual or []) if not turns and not without_meal else None,
             PlusRow(plus_buttons or [], conversation_id),
             _composer(),
+            id="assistant_composer_dock",
             cls="sticky bottom-[var(--island-reach,119px)] md:bottom-[calc(var(--island-reach,147px)+12px)] w-full mt-auto flex flex-col gap-2",
         ),
         chats,

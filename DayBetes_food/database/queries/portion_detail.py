@@ -91,7 +91,9 @@ _PORTION_COLUMNS = """
     COALESCE(c.fats_100g, im.fats_100g) AS source_fats_100g,
     COALESCE(c.saturated_100g, im.saturated_100g) AS source_saturated_100g,
     COALESCE(c.proteins_100g, im.proteins_100g) AS source_proteins_100g,
-    COALESCE(c.fiber_100g, im.fiber_100g) AS source_fiber_100g
+    COALESCE(c.fiber_100g, im.fiber_100g) AS source_fiber_100g,
+    COALESCE(c.caffeine, im.caffeine) AS source_caffeine,
+    COALESCE(c.alcohol, im.alcohol) AS source_alcohol
 """
 _PORTION_FROM = """
     FROM portion_detail pd

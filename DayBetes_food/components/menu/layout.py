@@ -149,7 +149,7 @@ def FloatingIsland():
                 """,
             ),
             BlockIsland("Menu", icon="/images/ui/menu.svg", value="menu", hx_get="/menu", data_preload="true", hx_target="#main_content", hx_swap="innerHTML", hx_push_url="true", **{"hx-on:click": show_cart_js}),
-            BlockIsland("Stats", icon="/images/ui/stats.svg", value="stats", hx_get="/stats", data_preload="true", hx_target="#main_content", hx_push_url="true", **{"hx-on:click": scroll_top_js}),
+            BlockIsland("History", icon="/images/ui/stats.svg", value="history", hx_get="/history", data_preload="true", hx_target="#main_content", hx_push_url="true", **{"hx-on:click": scroll_top_js}),
             DiaBotIsland() if ASSISTANT_ENABLED else "",
             Div(
                 BlockIsland("Food", icon="/images/ui/food.svg", value="food", hx_get="/food", data_preload="true", hx_target="#main_content", hx_push_url="true", **{"hx-on:click": show_cart_js}),

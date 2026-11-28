@@ -531,6 +531,32 @@ def list_consumed_intake_events_for_day(
     return [intake_event_read_from_row(row) for row in rows]
 
 
+def list_consumed_intake_events_between(
+    connection, user_id: int, start: datetime, end: datetime
+) -> list[IntakeEventRead]:
+    """The user's consumed, not archived events with `start <= meal_time < end`
+    (aware instants), the earliest first. The history widens the range and
+    keeps the ones of each day by the zone they were logged in
+    (frontend_conventions.md §9.14)."""
+    query = f"""
+        SELECT {_INTAKE_EVENT_COLUMNS}
+        FROM intake_event
+        WHERE intake_event.users_id = %(user_id)s
+          AND intake_event.state = %(state)s
+          AND intake_event.deleted_at IS NULL
+          AND intake_event.meal_time >= %(start)s
+          AND intake_event.meal_time < %(end)s
+        ORDER BY intake_event.meal_time ASC, intake_event.id ASC;
+    """
+    rows = _execute_query_many(
+        connection,
+        query,
+        {"user_id": user_id, "state": IntakeEventState.CONSUMED.value, "start": start, "end": end},
+        commit=False,
+    )
+    return [intake_event_read_from_row(row) for row in rows]
+
+
 def list_consumed_intake_events(connection, user_id: int) -> list[IntakeEventRead]:
     """All the user's consumed events, in a stable order (§11.9)."""
     query = f"""
@@ -881,6 +907,32 @@ def restore_intake_event(connection, user_id: int, event_id: int, *, commit: boo
         if commit:
             connection.rollback()
         raise
+
+
+def lock_intake_event_state(connection, user_id: int, event_id: int) -> IntakeEventState:
+    """Lock an active event of the user, planned or consumed, until the caller's
+    transaction ends (§6.8), and return its state: the history edits a consumed
+    meal with the cart's writes (measurement_conventions.md §6.9.3).
+
+    Raises:
+        NotFoundError: it does not exist, is not the user's or is archived.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT ie.state
+            FROM intake_event ie
+            WHERE ie.id = %(event_id)s
+              AND ie.users_id = %(user_id)s
+              AND ie.deleted_at IS NULL
+            FOR NO KEY UPDATE
+            """,
+            {"event_id": event_id, "user_id": user_id},
+        )
+        row = cursor.fetchone()
+    if row is None:
+        raise NotFoundError(f"Intake event {event_id} not found or not owned by user {user_id}")
+    return IntakeEventState(row["state"])
 
 
 def get_planned_intake_event(connection, user_id: int, event_id: int, *, lock: bool = False) -> int:

@@ -19,7 +19,7 @@ from DayBetes_food.components.modal import (
     modal_secondary_button,
 )
 from DayBetes_food.components.food.recipe_add import recipe_add_open_attrs
-from DayBetes_food.components.stats.stats_shared import MEAL_TYPE_LABELS
+from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.domain.recipe import RECIPE_MEAL_TYPES
 from DayBetes_food.domain.constants import FoodEntryType
 from DayBetes_food.time_utils import to_local

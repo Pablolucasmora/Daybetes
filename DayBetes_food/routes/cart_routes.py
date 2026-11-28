@@ -43,6 +43,8 @@ from DayBetes_food.database.queries import (
     restore_intake_event,
     get_intake_event,
     get_planned_intake_event,
+    lock_intake_event_state,
+    list_insulin_injections_for_event,
     list_planned_intake_events,
     update_intake_event_name,
     update_intake_event_notes,
@@ -99,9 +101,11 @@ from DayBetes_food.services.intake_event import (
     confirm_planned_event,
     plates_with_leftovers,
     delete_planned_event,
-    delete_planned_portion,
+    delete_meal_portion,
     plate_event_id,
+    lock_meal_portion,
     lock_planned_portion,
+    resync_consumed_snapshot,
     portion_event_id,
     OFFSET_MODE_MINUTES,
     resolve_offset_input,
@@ -211,7 +215,13 @@ def _card_response(request: Request, connection, user_id: int, event_id: int):
     plates = list_intake_plates(connection, user_id, event_id)
     rapid_pens = list_open_insulin_pens(connection, user_id, InsulinType.RAPID)
     preparation = cart_preparation_to_confirm(connection, user_id, portions)
-    return render_fragment(CartCard(event, portions, plates, rapid_pens, preparation))
+    # An eaten meal, edited from the history, shows its injections (frontend §9.14).
+    injections = (
+        list_insulin_injections_for_event(connection, user_id, event_id)
+        if event.state is IntakeEventState.CONSUMED
+        else ()
+    )
+    return render_fragment(CartCard(event, portions, plates, rapid_pens, preparation, injections))
 
 
 def _removal_response(connection, user_id: int):
@@ -464,6 +474,10 @@ def setup_cart_routes(rt):
                 return _error(request, ConflictError, _EVENT_NOT_PLANNED)
             except ValidationError:
                 return _error(request, ValidationError, "The meal time is not valid.")
+            event = get_intake_event(connection, int(user_id), event_id)
+            # Only the cart's list reorders; an eaten meal is a card of its own (§9.14).
+            if event is not None and event.state is IntakeEventState.CONSUMED:
+                return _card_response(request, connection, int(user_id), event_id)
             return _events_list_response(connection, int(user_id))
 
     @rt("/cart/event/{event_id}/end")
@@ -629,7 +643,9 @@ def setup_cart_routes(rt):
                 )
             except ValidationError:
                 return _error(request, ValidationError)
-            return _cart_response(connection)
+            # Deleted from its detail in the history, which goes back to its day
+            # itself (DeleteMealModal, frontend §9.14).
+            return render_fragment("")
 
     @rt("/cart/event/{event_id}/restore")
     def post(request: Request, event_id: PathId):
@@ -810,12 +826,13 @@ def setup_cart_routes(rt):
         with get_connection() as connection:
             try:
                 with connection.transaction():
-                    portion, event_id = lock_planned_portion(connection, int(user_id), portion_id)
+                    portion, event_id, _ = lock_meal_portion(connection, int(user_id), portion_id)
                     grams = amount_to_grams(value, unit, portion.source.unit_g)
                     # update_portion_amount validates finiteness, > 0 and the upper
                     # bound (T2.7): a 0 or invalid amount is a 422 and deletes
                     # nothing (T0.7: deletion has its own route).
                     update_portion_amount(connection, int(user_id), portion_id, grams, commit=False)
+                    resync_consumed_snapshot(connection, int(user_id), event_id)
             except NotFoundError:
                 return _error(request, NotFoundError, _INGREDIENT_GONE)
             except ConflictError:
@@ -841,7 +858,7 @@ def setup_cart_routes(rt):
         with get_connection() as connection:
             try:
                 with connection.transaction():
-                    portion, event_id = lock_planned_portion(connection, int(user_id), portion_id)
+                    portion, event_id, _ = lock_meal_portion(connection, int(user_id), portion_id)
                     event = get_intake_event(connection, int(user_id), event_id)
                     if event is None:
                         raise NotFoundError("intake_event_not_found")
@@ -867,8 +884,9 @@ def setup_cart_routes(rt):
         with get_connection() as connection:
             try:
                 with connection.transaction():
-                    portion, event_id = lock_planned_portion(connection, int(user_id), portion_id)
-                    delete_planned_portion(connection, int(user_id), portion)
+                    portion, event_id, state = lock_meal_portion(connection, int(user_id), portion_id)
+                    delete_meal_portion(connection, int(user_id), portion, state)
+                    resync_consumed_snapshot(connection, int(user_id), event_id)
             except NotFoundError:
                 return _error(request, NotFoundError, _INGREDIENT_GONE)
             except ConflictError:
@@ -946,11 +964,9 @@ def setup_cart_routes(rt):
             try:
                 with connection.transaction():
                     try:
-                        portion, event_id = lock_planned_portion(connection, int(user_id), portion_id)
+                        portion, event_id, _ = lock_meal_portion(connection, int(user_id), portion_id)
                     except NotFoundError:
                         return _error(request, NotFoundError, _INGREDIENT_GONE)
-                    except ConflictError:
-                        return _error(request, ConflictError, _EVENT_NOT_PLANNED)
                     if not target_id:
                         target_id = create_intake_plate(
                             connection,
@@ -962,6 +978,8 @@ def setup_cart_routes(rt):
                             commit=False,
                         )
                     move_portion_to_plate(connection, int(user_id), portion_id, target_id, commit=False)
+                    # A merge into a sibling can mix amount methods (measurement §4.6.4).
+                    resync_consumed_snapshot(connection, int(user_id), event_id)
             except NotFoundError:
                 return _error(request, NotFoundError, _PLATE_GONE)
             except ValidationError:
@@ -1091,7 +1109,7 @@ def setup_cart_routes(rt):
         with get_connection() as connection:
             try:
                 with connection.transaction():
-                    portion, event_id = lock_planned_portion(connection, int(user_id), portion_id)
+                    portion, event_id, _ = lock_meal_portion(connection, int(user_id), portion_id)
                     # Only a fruit of a meal shows the field; elsewhere its absence touches nothing.
                     fruit = ripeness_applies(portion.destination, portion.source.category)
                     update_portion_detail_fields(
@@ -1108,6 +1126,7 @@ def setup_cart_routes(rt):
                         ),
                         commit=False,
                     )
+                    resync_consumed_snapshot(connection, int(user_id), event_id)
             except NotFoundError:
                 return _error(request, NotFoundError, _INGREDIENT_GONE)
             except ConflictError:
@@ -1145,8 +1164,9 @@ def setup_cart_routes(rt):
         with get_connection() as connection:
             try:
                 with connection.transaction():
-                    portion, event_id = lock_planned_portion(connection, int(user_id), portion_id)
+                    portion, event_id, _ = lock_meal_portion(connection, int(user_id), portion_id)
                     update_portion_detail_fields(connection, int(user_id), portion_id, update, commit=False)
+                    resync_consumed_snapshot(connection, int(user_id), event_id)
             except NotFoundError:
                 return _error(request, NotFoundError, _INGREDIENT_GONE)
             except ConflictError:
@@ -1173,7 +1193,7 @@ def setup_cart_routes(rt):
         with get_connection() as connection:
             try:
                 with connection.transaction():
-                    get_planned_intake_event(connection, int(user_id), event_id, lock=True)
+                    lock_intake_event_state(connection, int(user_id), event_id)
                     create_intake_plate(connection, IntakePlateCreate(intake_event_id=event_id), commit=False)
             except NotFoundError:
                 return _error(request, NotFoundError, _EVENT_GONE)

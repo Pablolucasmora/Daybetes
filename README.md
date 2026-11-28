@@ -131,7 +131,7 @@ En cifras: unas 48 500 líneas de Python y 6 100 de JavaScript; 28 tablas; 159 r
 
 ## 5. Funcionalidades
 
-La interfaz se organiza en cuatro secciones, accesibles desde una barra de navegación flotante (**Menu, Stats, Food, Settings**), más un **carrito** siempre accesible con las comidas en curso y el asistente **DiaBot**, en el centro de la barra.
+La interfaz se organiza en cuatro secciones, accesibles desde una barra de navegación flotante (**Menu, History, Food, Settings**), más un **carrito** siempre accesible con las comidas en curso y el asistente **DiaBot**, en el centro de la barra.
 
 Se puede **instalar como app** en el móvil (sin modo sin conexión: nada privado se guarda en el dispositivo), la sesión se mantiene al cerrarla, y se cambia de sección o se vuelve atrás **deslizando** el dedo, con la página siguiente ya preparada.
 
@@ -177,12 +177,12 @@ El usuario escribe lo que ha comido, o adjunta hasta cuatro fotos, y DiaBot lo d
 
 Sus límites son estructurales, no instrucciones del prompt: tiene un conjunto fijo de herramientas y **ninguna confirma comidas ni calcula dosis**. Puede proponer quitar algo, pero solo el toque del usuario lo borra. La insulina de la comida solo la anota cuando el usuario la indica expresamente. Cada conversación se guarda para medir sus errores, y **las fotos también**, tal como las recibió el modelo (JPEG reducido, sin metadatos), para medir su error frente a las comidas pesadas. Usa la API de Claude (por defecto, Claude Haiku con esfuerzo alto).
 
-### 5.5 Insulina, ajustes y estadísticas
+### 5.5 Insulina, ajustes e histórico
 
 - **Inyecciones** rápidas y basales con dosis, hora, zona y boli. Mientras no se ha puesto la basal del día, se propone primero su boli. Cada cambio o borrado guarda la versión anterior.
 - **Bolis**: marcas, apertura, caducidad, capacidad y motivo de retirada.
 - **Ajustes**: horario de los tipos de comida, etiquetas, bolis e inyecciones, y una **guía de criterios** que define cada valor de los campos de calidad del dato; un botón ? junto a cada selector la abre, para que los criterios sean siempre los mismos.
-- **Estadísticas**: totales y promedios diarios de macronutrientes y su reparto por tipo de comida.
+- **Histórico**: día a día, con flechas y un calendario; los hidratos, la proteína y las grasas frente a la media de los 90 días anteriores, en barras, anillo o barra apilada (la elegida se guarda en la cuenta), el resto de nutrientes, la insulina y lo pesado; y las comidas por franjas, con sus tandas. Cada comida se abre y se corrige con la misma tarjeta del carrito.
 
 ---
 

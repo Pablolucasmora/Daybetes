@@ -27,6 +27,7 @@ from DayBetes_food.database.queries import (
     list_event_exact_times,
     list_intake_plates,
     list_portions_by_event,
+    lock_intake_event_state,
     scale_plate_portion_amounts,
     set_intake_plate_eaten_fraction,
     set_exact_time,
@@ -262,6 +263,53 @@ def lock_planned_portion(connection, user_id: int, portion_id: int) -> tuple[Por
     portion = get_portion_detail(connection, user_id, portion_id)
     event_id = portion_event_id(connection, user_id, portion)
     return get_portion_detail(connection, user_id, portion_id), event_id
+
+
+def lock_meal_portion(connection, user_id: int, portion_id: int) -> tuple[PortionDetailRead, int, IntakeEventState]:
+    """A portion of an active meal, planned or consumed, to change it: its event is
+    locked first and the portion read again after it, as `lock_planned_portion`.
+    Returns the portion, its event and the event's state; a write on a consumed
+    one ends with `resync_consumed_snapshot` (measurement_conventions.md §6.9.3).
+
+    Raises:
+        NotFoundError: the portion or its event does not exist, is not the
+        user's, is not in a meal or the meal is archived.
+    """
+    portion = get_portion_detail(connection, user_id, portion_id)
+    if portion.destination is not PortionDestination.INTAKE_EVENT:
+        raise NotFoundError("portion_not_in_event")
+    state = lock_intake_event_state(connection, user_id, portion.destination_id)
+    return get_portion_detail(connection, user_id, portion_id), portion.destination_id, state
+
+
+def delete_meal_portion(connection, user_id: int, portion: PortionDetailRead, state: IntakeEventState) -> None:
+    """Delete an ingredient of a meal. Only a planned one gives it back to its
+    container: what a confirmed meal took was eaten (measurement §4.8.6)."""
+    if state is IntakeEventState.PLANNED:
+        delete_planned_portion(connection, user_id, portion)
+    else:
+        delete_portion_detail(connection, user_id, portion.id, commit=False)
+
+
+def resync_consumed_snapshot(connection, user_id: int, event_id: int) -> None:
+    """Rewrite what a consumed meal stored at confirm from its portions as they
+    are now: `amount_confidence` and `ingested_amount` (measurement §6.9.3).
+    Inside the caller's transaction; nothing to do on a planned meal."""
+    event = get_intake_event(connection, user_id, event_id)
+    if event is None or event.state is not IntakeEventState.CONSUMED:
+        return
+    portions = list_portions_by_event(connection, user_id, event_id)
+    metrics = calculate_macro_summary_metrics(portions)
+    update_intake_event(
+        connection,
+        user_id=user_id,
+        event_id=event_id,
+        data=IntakeEventUpdate(
+            amount_confidence=metrics["amount_confidence"],
+            ingested_amount=sum(float(portion.amount) for portion in portions),
+        ),
+        commit=False,
+    )
 
 
 def plate_event_id(connection, user_id: int, plate_id: int, *, require_planned: bool = True) -> int:

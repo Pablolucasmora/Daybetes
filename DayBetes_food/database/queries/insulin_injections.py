@@ -3,6 +3,8 @@
 Public functions:
 - create_insulin_injection: inserts and returns the id
 - list_insulin_injections: paginated list
+- list_insulin_injections_between: the ones of a range of instants
+- list_insulin_injections_for_event: the ones of one meal
 - get_insulin_injection: fetches one injection
 - get_injection_shot_time_at_offset: helper for backwards pagination
 - update_insulin_injection: update by user_id + injection_id
@@ -138,6 +140,46 @@ def list_insulin_injections(
             query,
             {"user_id": user_id, "limit": limit, "offset": offset},
         )
+        rows = cursor.fetchall()
+    return [insulin_injection_read_from_row(row) for row in rows]
+
+
+def list_insulin_injections_for_event(connection, user_id: int, intake_event_id: int) -> list[InsulinInjectionRead]:
+    """The user's injections linked to one meal, the earliest first."""
+    query = """
+        SELECT
+            ii.id, ii.users_id, ii.intake_event_id, ii.shot_time, ii.insulin_type, ii.units,
+            ii.injection_zone, ii.notes, ii.needle_leak, ii.skin_pinch, ii.timezone_at_event,
+            ii.created_at, ii.updated_at, ii.insulin_pen_id
+        FROM insulin_injections ii
+        WHERE ii.users_id = %(user_id)s
+          AND ii.intake_event_id = %(intake_event_id)s
+        ORDER BY ii.shot_time ASC, ii.id ASC;
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(query, {"user_id": user_id, "intake_event_id": intake_event_id})
+        rows = cursor.fetchall()
+    return [insulin_injection_read_from_row(row) for row in rows]
+
+
+def list_insulin_injections_between(
+    connection, user_id: int, start: datetime, end: datetime
+) -> list[InsulinInjectionRead]:
+    """The user's injections with `start <= shot_time < end` (aware instants),
+    the earliest first (index: idx_insulin_injections_users_id_shot_time)."""
+    query = """
+        SELECT
+            ii.id, ii.users_id, ii.intake_event_id, ii.shot_time, ii.insulin_type, ii.units,
+            ii.injection_zone, ii.notes, ii.needle_leak, ii.skin_pinch, ii.timezone_at_event,
+            ii.created_at, ii.updated_at, ii.insulin_pen_id
+        FROM insulin_injections ii
+        WHERE ii.users_id = %(user_id)s
+          AND ii.shot_time >= %(start)s
+          AND ii.shot_time < %(end)s
+        ORDER BY ii.shot_time ASC, ii.id ASC;
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(query, {"user_id": user_id, "start": start, "end": end})
         rows = cursor.fetchall()
     return [insulin_injection_read_from_row(row) for row in rows]
 

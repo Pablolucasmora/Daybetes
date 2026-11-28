@@ -174,7 +174,7 @@ from DayBetes_food.domain.recipe import (
 )
 from DayBetes_food.services.recipe import recipe_draft_foods
 from DayBetes_food.domain.portion_detail import portion_macro_amount
-from DayBetes_food.components.stats.stats_shared import MEAL_TYPE_LABELS
+from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.errors import ConflictError, NotFoundError, ValidationError
 
 logger = logging.getLogger(__name__)
@@ -580,14 +580,26 @@ def _manual_intake_update(req: ManualIntakeRequest, subtype) -> ManualIntakeUpda
 
 
 def _parse_quick_add_request(
-    *, name, weight_g, smart_raw, notes, macros_source="", amount_method="", origin=""
+    *,
+    name,
+    weight_g,
+    smart_raw,
+    notes,
+    macros_source="",
+    amount_method="",
+    origin="",
+    caffeine="",
+    alcohol="",
 ) -> QuickAddRequest:
-    """Quick-add form (§11.2.3): the smart-macros text is always the total of
-    what was eaten (measurement §5.4); name, estimated weight and carbs are
-    required."""
+    """Quick-add form (§11.2.3): the smart-macros text, the caffeine (mg) and
+    the alcohol (g) are always the total of what was eaten (measurement §5.4);
+    name, estimated weight and carbs are required."""
     weight = parse_quick_add_weight(weight_g)
     nutrients = parse_nutrient_input(
-        NutrientEntryMode.PORTION_TOTAL, weight_g=weight, fields={}, smart_text=smart_raw
+        NutrientEntryMode.PORTION_TOTAL,
+        weight_g=weight,
+        fields={"caffeine": caffeine, "alcohol": alcohol},
+        smart_text=smart_raw,
     )
     require_carbs(nutrients)
     return QuickAddRequest(

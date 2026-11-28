@@ -13,7 +13,7 @@ from DayBetes_food.components.navigation import back_js
 from DayBetes_food.components.food.food_shared import AMOUNT_METHOD_LABELS, FORM_FIELD_CLS, MACROS_SOURCE_LABELS
 from DayBetes_food.domain.catalog import CATALOG_BARCODE_MAX_LENGTH, CATALOG_NAME_MAX_LENGTH
 from DayBetes_food.domain.food import FOOD_SUBTYPE_MAX_LENGTH
-from DayBetes_food.components.stats.stats_shared import MEAL_TYPE_LABELS
+from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.domain.recipe import (
     RECIPE_MEAL_TYPES,
     RECIPE_NAME_MAX_LENGTH,
@@ -67,6 +67,8 @@ def _form_page_shell(content, result_id: str, *scripts):
         _searchable_autocomplete_bootstrap_script(),
         *scripts,
         data_hide_cart="true",
+        # A create or edit page always opens at its top (navigation.js, frontend §5).
+        data_form_page="true",
         cls="""
             flex flex-col items-center
             gap-4
@@ -596,18 +598,28 @@ def QuickAddPage(
             ),
         ),
         _optional_section(
-            "Notes",
-            "Anything worth remembering about it",
-            Div(
-                Label("Notes", cls="sr-only", **{"for": "quick_add_notes"}),
-                Textarea(
-                    "",
-                    id="quick_add_notes",
-                    name="description",
-                    rows="3",
-                    maxlength=str(MANUAL_INTAKE_DESCRIPTION_MAX_LENGTH),
-                    cls=FORM_FIELD_CLS,
+            "More details",
+            "Caffeine, alcohol, notes",
+            # Totals of what was eaten, like the macros (§11.2.3, measurement §5.4).
+            _form_subgroup(
+                "Other nutrients",
+                _decimal_input("Caffeine (mg in total)", "caffeine", help_text="Optional. Empty = unknown, not 0."),
+                _decimal_input("Alcohol (g in total)", "alcohol", help_text="Grams of alcohol, not ml. Optional."),
+            ),
+            _form_subgroup(
+                "Notes",
+                Div(
+                    Label("Notes", cls="sr-only", **{"for": "quick_add_notes"}),
+                    Textarea(
+                        "",
+                        id="quick_add_notes",
+                        name="description",
+                        rows="3",
+                        maxlength=str(MANUAL_INTAKE_DESCRIPTION_MAX_LENGTH),
+                        cls=FORM_FIELD_CLS,
+                    ),
                 ),
+                cols=1,
             ),
         ),
         _form_submit("Add to meal", **{"hx-disabled-elt": "this"}),

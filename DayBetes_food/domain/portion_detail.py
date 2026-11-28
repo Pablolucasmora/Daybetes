@@ -142,6 +142,8 @@ class PortionSourceRead:
     saturated_100g: float | None
     proteins_100g: float | None
     fiber_100g: float | None
+    caffeine: float | None = None  # mg/100 g
+    alcohol: float | None = None  # g/100 g
 
 
 @dataclass(frozen=True)

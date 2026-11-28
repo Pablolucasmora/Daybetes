@@ -1022,4 +1022,89 @@
   document.addEventListener("contextmenu", function (event) {
     if (event.target.closest && event.target.closest("[data-plus-url]")) event.preventDefault();
   });
+
+  // The phone keyboard (§9.11). Browsers make room for it in one of two ways.
+  // iOS, and Chrome on Android by default, lay it over the page without
+  // shrinking the layout viewport, so the composer, sticky to that viewport's
+  // bottom, ended up behind it. Others shrink the layout viewport, and the
+  // island then rose above the keyboard with the composer on it. So the
+  // keyboard is measured against the page's full height, taken while no field
+  // has the focus: while a field has it and the visual viewport is shorter than
+  // that by a keyboard, html gets .keyboard-open and --keyboard-inset, the
+  // distance from the layout viewport's bottom to the keyboard's top (0 when the
+  // layout shrank, or when iOS pans the view down to its bottom). input.css
+  // lifts the composer by it and hides the island. Losing the focus drops both
+  // at once, so the composer is back on the island while the keyboard slides away.
+  var KEYBOARD_MIN_PX = 120; // shorter differences are browser bars, not a keyboard
+  var viewportProbe = null;
+  var keyboardFrame = 0;
+  var fullHeight = 0; // the layout viewport's height without a keyboard
+
+  // The bottom of the layout viewport, where `fixed` and `sticky` bottoms are
+  // measured from. Measured with an empty fixed box rather than read from
+  // innerHeight, which browsers report differently while the keyboard is open.
+  function layoutBottom() {
+    if (!viewportProbe || !viewportProbe.isConnected) {
+      viewportProbe = document.createElement("div");
+      viewportProbe.setAttribute("aria-hidden", "true");
+      viewportProbe.style.cssText =
+        "position:fixed;left:0;bottom:0;width:0;height:0;visibility:hidden;pointer-events:none";
+      document.body.appendChild(viewportProbe);
+    }
+    return viewportProbe.getBoundingClientRect().top;
+  }
+
+  function isTyping() {
+    var el = document.activeElement;
+    if (!el || el === document.body) return false;
+    if (el.isContentEditable || el.tagName === "TEXTAREA") return true;
+    return el.tagName === "INPUT" && !/^(button|checkbox|radio|file|submit|reset|range|color|image)$/i.test(el.type);
+  }
+
+  function syncKeyboard() {
+    keyboardFrame = 0;
+    var root = document.documentElement;
+    var vv = window.visualViewport;
+    var open = false;
+    var typing = isTyping();
+    var bottom = layoutBottom();
+    // With no field focused there is no keyboard: this is the full height (also
+    // after a rotation). With one, a layout shrunk by the keyboard never lowers it.
+    fullHeight = typing ? Math.max(fullHeight, bottom) : bottom;
+    if (vv && byId("assistant_composer_dock") && typing && Math.abs(vv.scale - 1) < 0.01) {
+      if (fullHeight - vv.height >= KEYBOARD_MIN_PX) {
+        open = true;
+        var inset = Math.max(0, bottom - (vv.offsetTop + vv.height));
+        root.style.setProperty("--keyboard-inset", Math.round(inset) + "px");
+      }
+    }
+    root.classList.toggle("keyboard-open", open);
+    if (!open) root.style.removeProperty("--keyboard-inset");
+    // The island goes as soon as a field of the chat takes the focus on a touch
+    // screen, not once the keyboard is measured: that only happens when it has
+    // finished rising, and the island lingered for half a second until then.
+    var touch = !(POINTER_FINE && POINTER_FINE.matches);
+    root.classList.toggle("composer-focused", !!(typing && touch && byId("assistant_composer_dock")));
+  }
+
+  function scheduleKeyboardSync() {
+    if (!keyboardFrame) keyboardFrame = requestAnimationFrame(syncKeyboard);
+  }
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", scheduleKeyboardSync);
+    window.visualViewport.addEventListener("scroll", scheduleKeyboardSync);
+  }
+  // At once, not on the next frame: the island hides with the tap.
+  document.addEventListener("focusin", syncKeyboard);
+  // After the event, once a field taking the focus over has it: moving from one
+  // field to another keeps the keyboard open.
+  document.addEventListener("focusout", function () {
+    setTimeout(syncKeyboard, 0);
+  });
+  document.addEventListener("htmx:afterSwap", scheduleKeyboardSync);
+  window.addEventListener("resize", scheduleKeyboardSync);
+  // The full height, before any field takes the focus.
+  if (document.body) scheduleKeyboardSync();
+  else document.addEventListener("DOMContentLoaded", scheduleKeyboardSync);
 })();

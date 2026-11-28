@@ -1,7 +1,7 @@
 (function () {
   function routeToNavValue(path) {
     if (path.startsWith("/menu")) return "menu";
-    if (path.startsWith("/stats")) return "stats";
+    if (path.startsWith("/history")) return "history";
     if (path.startsWith("/food")) return "food";
     if (path.startsWith("/settings")) return "settings";
     if (path.startsWith("/assistant")) return "assistant";

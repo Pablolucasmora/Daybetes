@@ -42,7 +42,7 @@
   var ISLAND_ROOTS = {
     "/": "menu",
     "/menu": "menu",
-    "/stats": "stats",
+    "/history": "history",
     "/assistant": "assistant",
     "/food": "food",
     "/settings": "settings",

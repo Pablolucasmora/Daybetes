@@ -996,6 +996,8 @@ def setup_entries_routes(rt):
         name: str = "",
         default_portion: str = "",
         quick_smart_macros_raw: str = "",
+        caffeine: str = "",
+        alcohol: str = "",
         description: str = "",
         macros_source: str = "",
         amount_method: str = "",
@@ -1022,6 +1024,8 @@ def setup_entries_routes(rt):
                 macros_source=macros_source,
                 amount_method=amount_method,
                 origin=source_origin,
+                caffeine=caffeine,
+                alcohol=alcohol,
             )
         except ValidationError as error:
             return _error_msg(str(error))
