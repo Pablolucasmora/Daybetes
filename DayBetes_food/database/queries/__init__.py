@@ -39,6 +39,8 @@ from DayBetes_food.database.queries.assistant import (
 from DayBetes_food.database.queries.users import (
     get_history_chart,
     set_history_chart,
+    get_label_mode,
+    set_label_mode,
     update_password_hash,
 )
 from DayBetes_food.database.queries.food_brands import (
@@ -146,6 +148,7 @@ from DayBetes_food.database.queries.entries import (
 )
 from DayBetes_food.database.queries.intake_event import (
     create_intake_event,
+    create_rough_intake_event,
     get_intake_event,
     list_planned_intake_events,
     list_consumed_intake_events_for_day,
@@ -289,6 +292,8 @@ __all__ = [
     "start_assistant_turn",
     "get_history_chart",
     "set_history_chart",
+    "get_label_mode",
+    "set_label_mode",
     "update_password_hash",
     "clean_brand_label",
     "brand_code",
@@ -356,6 +361,7 @@ __all__ = [
     "delete_provisional_entry",
     "count_needs_review",
     "create_intake_event",
+    "create_rough_intake_event",
     "get_intake_event",
     "list_planned_intake_events",
     "list_consumed_intake_events_for_day",

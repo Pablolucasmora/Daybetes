@@ -5,7 +5,7 @@ from psycopg import sql
 from DayBetes_food.auth.models import USER_EMAIL_MAX_LENGTH, USER_USERNAME_MAX_LENGTH
 from DayBetes_food.auth.security import hash_password, normalize_identifier, sanitize_text
 from DayBetes_food import config
-from DayBetes_food.domain.constants import HistoryChart, sql_in_list
+from DayBetes_food.domain.constants import HistoryChart, LabelMode, sql_in_list
 from DayBetes_food.database.bootstrap.helpers import (
     _column_data_type,
     _has_column,
@@ -38,6 +38,13 @@ def _ensure_users_schema(cursor):
         cursor.execute(
             f"ALTER TABLE users ADD COLUMN history_chart VARCHAR(20) NOT NULL DEFAULT '{HistoryChart.BARS.value}' "
             f"CONSTRAINT ck_users_history_chart CHECK (history_chart IN ({sql_in_list(HistoryChart)}));"
+        )
+
+    if not _has_column(cursor, "users", "label_mode"):
+        # How the user fills the nutrition label of the food forms (frontend_conventions.md §9.1).
+        cursor.execute(
+            f"ALTER TABLE users ADD COLUMN label_mode VARCHAR(10) NOT NULL DEFAULT '{LabelMode.FIELDS.value}' "
+            f"CONSTRAINT ck_users_label_mode CHECK (label_mode IN ({sql_in_list(LabelMode)}));"
         )
 
     if not _has_column(cursor, "users", "created_at"):

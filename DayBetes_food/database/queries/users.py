@@ -1,6 +1,6 @@
 """Queries for the `users` table."""
 
-from DayBetes_food.domain.constants import HistoryChart
+from DayBetes_food.domain.constants import HistoryChart, LabelMode
 from DayBetes_food.errors import NotFoundError
 
 
@@ -36,6 +36,34 @@ def set_history_chart(connection, user_id: int, chart: HistoryChart, commit: boo
             cur.execute(
                 "UPDATE users SET history_chart = %(chart)s, updated_at = NOW() WHERE users.id = %(user_id)s;",
                 {"chart": chart.value, "user_id": user_id},
+            )
+            if cur.rowcount == 0:
+                raise NotFoundError("user_not_found")
+        if commit:
+            connection.commit()
+    except Exception:
+        if commit:
+            connection.rollback()
+        raise
+
+
+def get_label_mode(connection, user_id: int) -> LabelMode:
+    """How the user fills the nutrition label by default (frontend_conventions.md §9.1)."""
+    with connection.cursor() as cur:
+        cur.execute("SELECT u.label_mode FROM users u WHERE u.id = %(user_id)s;", {"user_id": user_id})
+        row = cur.fetchone()
+    if row is None:
+        raise NotFoundError("user_not_found")
+    return LabelMode(row["label_mode"])
+
+
+def set_label_mode(connection, user_id: int, mode: LabelMode, commit: bool = True) -> None:
+    """Keep the way the user last filled the label as their default (§9.1)."""
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                "UPDATE users SET label_mode = %(mode)s, updated_at = NOW() WHERE users.id = %(user_id)s;",
+                {"mode": mode.value, "user_id": user_id},
             )
             if cur.rowcount == 0:
                 raise NotFoundError("user_not_found")

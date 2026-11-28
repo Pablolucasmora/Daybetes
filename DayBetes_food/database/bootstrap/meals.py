@@ -294,6 +294,25 @@ def _ensure_intake_event_schema(cursor):
     # NULL in every existing row: past ends were not recorded.
     cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS ended_at TIMESTAMPTZ;")
 
+    # ---- Meal without detail (study §6.3, decision 2026-11-28) ----
+    # FALSE / NULL in every existing row: no meal was rough before.
+    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS is_rough BOOLEAN NOT NULL DEFAULT FALSE;")
+    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS rough_carbs REAL;")
+    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS rough_high_fat BOOLEAN;")
+    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS rough_high_protein BOOLEAN;")
+    for name, check in (
+        ("ck_intake_event_rough_carbs", "rough_carbs IS NULL OR (rough_carbs >= 0 AND rough_carbs <= 1000)"),
+        ("ck_intake_event_rough_consumed", "NOT is_rough OR state = 'consumed'"),
+        (
+            "ck_intake_event_rough_fields",
+            "is_rough OR (rough_carbs IS NULL AND rough_high_fat IS NULL AND rough_high_protein IS NULL)",
+        ),
+    ):
+        cursor.execute(sql.SQL("ALTER TABLE intake_event DROP CONSTRAINT IF EXISTS {};").format(sql.Identifier(name)))
+        cursor.execute(
+            sql.SQL("ALTER TABLE intake_event ADD CONSTRAINT {} CHECK (" + check + ");").format(sql.Identifier(name))
+        )
+
 
 def _ensure_portion_detail_schema(cursor):
     """portion_detail: evolutionary table hook (§12.1).

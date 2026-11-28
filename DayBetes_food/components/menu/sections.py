@@ -281,6 +281,13 @@ def quick_actions(
                 cls="web_button w-full py-3 text-sm",
                 **rescue_open_attrs(),
             ),
+            # Same pop-up, on its Rough tab: a meal without detail (study §6.3).
+            Button(
+                "Log rough meal",
+                type="button",
+                cls="web_button w-full py-3 text-sm",
+                **rescue_open_attrs(rough=True),
+            ),
             cls="web_container w-full p-4 flex flex-col gap-3",
         ),
         cls="w-xs md:w-md flex flex-col gap-5",

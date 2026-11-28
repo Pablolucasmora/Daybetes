@@ -1,9 +1,10 @@
-// Quick log pop-up, Rescue and Exercise tabs (frontend_conventions.md §9.6).
+// Quick log pop-up: Rescue, Exercise and Rough tabs (frontend_conventions.md §9.6).
 // Presentation only: the lines are painted by the server and the server
 // converts every amount. This switches the tab (its food list and the meal
-// type below), shows the picker or the "+ Add another food" button, removes
-// lines, moves an amount with − / +, adds a repeated food to its line and
-// closes the pop-up when the meal is registered. Nothing is stored in localStorage
+// type below, or the rough meal form), links the carbs number of the Rough
+// tab to its ruler and writes its date and time as text, shows the picker or the
+// "+ Add another food" button, removes lines, moves an amount with − / +, adds
+// a repeated food to its line and closes the pop-up when the meal is registered. Nothing is stored in localStorage
 // and no field takes the focus on its own (it would open a phone keyboard).
 //
 // Motion (frontend_conventions.md §10) uses the helpers every pop-up shares
@@ -92,13 +93,37 @@
     return mealType === "rescue" ? "Log rescue" : "Log meal";
   }
 
-  // A tab selects its meal type below (it can still be changed) and asks the
-  // server for its food list, keeping what is typed in the search.
+  // The Rough tab shows its own form in place of the rescue one; what was
+  // typed in either stays. A food tab selects its meal type below (it can
+  // still be changed) and asks the server for its food list, keeping what is
+  // typed in the search.
   function chooseTab(tab) {
     var kind = tab.getAttribute("data-rescue-tab");
+    if (!kind || tab.getAttribute("aria-selected") === "true") return;
+    markTab(tab);
+    var rough = kind === "rough";
+    var rescueForm = byId("rescue_form");
+    var roughForm = byId("rough_form");
+    if (rescueForm && roughForm && rescueForm.classList.contains("hidden") !== rough) {
+      animateCardHeight(function () {
+        rescueForm.classList.toggle("hidden", rough);
+        roughForm.classList.toggle("hidden", !rough);
+      });
+    }
+    if (rough) return;
     var input = byId("rescue_kind_input");
-    if (!kind || !input || input.value === kind) return;
+    if (!input || input.value === kind) return;
     input.value = kind;
+    var mealType = tab.getAttribute("data-meal-type");
+    var select = byId("rescue_meal_type");
+    if (select && mealType) select.value = mealType;
+    var submit = byId("rescue_submit");
+    if (submit && select) submit.textContent = submitLabel(select.value);
+    var results = byId("rescue_picker_results");
+    if (results && window.htmx) window.htmx.trigger(results, "rescueKind");
+  }
+
+  function markTab(tab) {
     var tabs = tab.parentNode ? tab.parentNode.querySelectorAll("[data-rescue-tab]") : [];
     tabs.forEach(function (el) {
       var active = el === tab;
@@ -110,14 +135,62 @@
         if (c) el.classList.toggle(c, !active);
       });
     });
-    var mealType = tab.getAttribute("data-meal-type");
-    var select = byId("rescue_meal_type");
-    if (select && mealType) select.value = mealType;
-    var submit = byId("rescue_submit");
-    if (submit && select) submit.textContent = submitLabel(select.value);
-    var results = byId("rescue_picker_results");
-    if (results && window.htmx) window.htmx.trigger(results, "rescueKind");
   }
+
+  // Date and time of the Rough tab read as text over their invisible native
+  // controls: "Today", "Yesterday" or a short date, and the time.
+  function pad(value) {
+    return value < 10 ? "0" + value : String(value);
+  }
+
+  function dayKey(date) {
+    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+  }
+
+  function syncRoughWhen() {
+    var dateInput = byId("rough_date_input");
+    var timeInput = byId("rough_time_input");
+    var dateText = byId("rough_date_text");
+    var timeText = byId("rough_time_text");
+    if (dateInput && dateText && dateInput.value) {
+      var today = new Date();
+      var yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+      var picked = new Date(dateInput.value + "T00:00");
+      if (dateInput.value === dayKey(today)) dateText.textContent = "Today";
+      else if (dateInput.value === dayKey(yesterday)) dateText.textContent = "Yesterday";
+      else dateText.textContent = picked.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+    }
+    if (timeInput && timeText && timeInput.value) timeText.textContent = timeInput.value;
+  }
+
+  document.addEventListener("change", function (event) {
+    var id = event.target ? event.target.id : "";
+    if (id === "rough_date_input" || id === "rough_time_input") syncRoughWhen();
+  });
+
+  // Carbs of the Rough tab: the big number and the ruler under it write each
+  // other. The number is as wide as what is typed (or its "?"), so it stays
+  // centred with its unit; above the end of the ruler the needle stays there.
+  function syncRoughCarbs(fromRuler) {
+    var input = byId("rough_carbs_input");
+    var range = byId("rough_carbs_range");
+    var needle = byId("rough_needle");
+    if (!input || !range) return;
+    if (fromRuler) input.value = range.value;
+    input.style.width = Math.max(1, String(input.value || "").length) + 0.3 + "ch";
+    var value = parseFloat(String(input.value || "").replace(",", "."));
+    var max = Number(range.max) || 150;
+    if (!fromRuler && Number.isFinite(value)) range.value = String(Math.min(max, Math.max(0, value)));
+    if (!needle) return;
+    needle.classList.toggle("hidden", !Number.isFinite(value));
+    if (Number.isFinite(value)) needle.style.left = (Math.min(max, Math.max(0, value)) / max) * 100 + "%";
+  }
+
+  document.addEventListener("input", function (event) {
+    var id = event.target ? event.target.id : "";
+    if (id === "rough_carbs_input") syncRoughCarbs(false);
+    else if (id === "rough_carbs_range") syncRoughCarbs(true);
+  });
 
   function formatAmount(value) {
     return String(Math.round(value * 100) / 100);
@@ -171,7 +244,7 @@
   // (components/modal.py), so a listener on document would never see them.
   document.addEventListener("click", function (event) {
     var target = event.target;
-    if (!target || !target.closest || !target.closest("#rescue_form")) return;
+    if (!target || !target.closest || !target.closest("#rescue_modal_body")) return;
 
     var tab = target.closest("[data-rescue-tab]");
     if (tab) {
@@ -249,7 +322,7 @@
         motion.riseIn(line);
         refresh();
       }, motion.reduced() ? 0 : wait);
-    } else if (heightBeforeSwap != null && (target.id === "rescue_picker_results" || target.id === "rescue_form_error")) {
+    } else if (heightBeforeSwap != null && (target.id === "rescue_picker_results" || target.id === "rescue_form_error" || target.id === "rough_form_error")) {
       // New search results or a validation message: the card follows.
       var from = heightBeforeSwap;
       heightBeforeSwap = null;
@@ -264,7 +337,7 @@
 
   document.body.addEventListener("htmx:beforeSwap", function (event) {
     var target = event && event.detail ? event.detail.target : null;
-    if (!target || (target.id !== "rescue_picker_results" && target.id !== "rescue_form_error")) return;
+    if (!target || ["rescue_picker_results", "rescue_form_error", "rough_form_error"].indexOf(target.id) < 0) return;
     var el = card();
     heightBeforeSwap = el ? el.offsetHeight : null;
   });
@@ -278,12 +351,13 @@
     }
   });
 
-  // Success of POST /food/rescue/log (HX-Trigger).
-  // The pop-up also logs other meal types without insulin (§9.6).
+  // Success of POST /food/rescue/log or /food/rescue/rough (HX-Trigger).
+  // The pop-up also logs other meal types, and meals without detail (§9.6).
   document.body.addEventListener("rescueRegistered", function (event) {
     var detail = event && event.detail ? event.detail : null;
     var isRescue = !detail || !detail.meal_type || detail.meal_type === "rescue";
+    var notice = detail && detail.rough ? "Rough meal registered" : isRescue ? "Rescue registered" : "Meal registered";
     if (window.dbCloseModal) window.dbCloseModal(MODAL_ID);
-    if (window.dbShowAppNotice) window.dbShowAppNotice(isRescue ? "Rescue registered" : "Meal registered");
+    if (window.dbShowAppNotice) window.dbShowAppNotice(notice);
   });
 })();

@@ -18,6 +18,8 @@ from DayBetes_food.services.fridge import (
 from DayBetes_food.services.intake_event import (
     confirm_planned_event,
     default_meal_type_now,
+    log_rough_meal,
+    meal_type_for_time,
     new_plate_offset_minutes,
     resolve_event_plate,
     resolve_target_event,
@@ -60,10 +62,10 @@ from DayBetes_food.domain.portion_detail import (
 )
 from DayBetes_food.components.food.fridge import FridgeListOob
 from DayBetes_food.components.modal import ModalFormError
-from DayBetes_food.components.food.rescue import RescueForm, RescueLine, RescueOptions
+from DayBetes_food.components.food.rescue import ROUGH_TAB, RescueBody, RescueLine, RescueOptions
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.domain.constants import IntakeEventState, MealType, SystemTag
-from DayBetes_food.domain.intake_event import IntakeEventCreate, IntakeEventUpdate
+from DayBetes_food.domain.intake_event import ROUGH_CARBS_MAX_G, IntakeEventCreate, IntakeEventUpdate, RoughMealCreate
 from DayBetes_food.domain.intake_plate import IntakePlateCreate
 from DayBetes_food.services.recipe import add_recipe_to_meal
 from DayBetes_food.domain.fridge import FridgeContent, FridgeStoreCommand
@@ -81,10 +83,12 @@ from DayBetes_food.routes.food.helpers import (
     _meal_created_event,
     _parse_food_entry_type,
     _parse_hhmm,
+    _parse_optional_flag,
     _parse_recipe_add_request,
     _parse_strict_bool,
     _parse_typed_amount,
     _rescue_error,
+    _rough_error,
     _store_error,
     _to_float,
     _to_int,
@@ -100,8 +104,11 @@ def setup_adding_routes(rt):
         user_id = get_current_user_id()
         if not user_id:
             return app_error_response(request, AuthenticationError, "Your session has expired.")
+        # The Rough tab opens on its own form; the rescue one behind it still
+        # starts on Rescue (§9.6).
+        rough = kind == ROUGH_TAB
         try:
-            tab = parse_enum(SystemTag, kind, field="kind") or SystemTag.RESCUE
+            tab = (None if rough else parse_enum(SystemTag, kind, field="kind")) or SystemTag.RESCUE
         except ValidationError as error:
             return app_error_response(request, error, str(error))
         # The initial food list travels with the form: a single response,
@@ -109,7 +116,7 @@ def setup_adding_routes(rt):
         with get_connection() as connection:
             rows = get_rescue_entries_suggestions(connection, int(user_id), tab, search="", limit=30)
         now = local_now()
-        return render_fragment(RescueForm(now.strftime("%Y-%m-%d"), now.strftime("%H:%M"), rows, tab))
+        return render_fragment(RescueBody(now.strftime("%Y-%m-%d"), now.strftime("%H:%M"), rows, tab, rough=rough))
 
     @rt("/food/rescue/options")
     def get(request: Request, q: str = "", kind: str = ""):
@@ -278,6 +285,59 @@ def setup_adding_routes(rt):
             except ValidationError:
                 return _rescue_error("The total amount must be at most 100000 g.")
         return HTMLResponse("", headers={"HX-Trigger": json.dumps({"rescueRegistered": {"meal_type": meal_type.value}})})
+
+    @rt("/food/rescue/rough")
+    async def post(request: Request):
+        """A meal without detail from the Rough tab (study_conventions.md §6.3)."""
+        if request.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        form = await request.form()
+        raw_carbs = str(form.get("rough_carbs") or "").strip()
+        carbs = None
+        if raw_carbs:
+            carbs = _to_float(raw_carbs)
+            if carbs is None or not (0 <= carbs <= ROUGH_CARBS_MAX_G):
+                return _rough_error(f"Carbs must be a number from 0 to {ROUGH_CARBS_MAX_G:.0f} g.")
+        try:
+            high_fat = _parse_optional_flag(form.get("rough_high_fat"))
+            high_protein = _parse_optional_flag(form.get("rough_high_protein"))
+            insulin = _parse_optional_flag(form.get("insulin")) is True
+        except ValidationError:
+            return _rough_error("A field of the rough meal is not valid.")
+        meal_t = _parse_hhmm(str(form.get("meal_hour") or ""))
+        try:
+            meal_d = date.fromisoformat(str(form.get("meal_date") or "").strip())
+        except ValueError:
+            meal_d = None
+        if meal_t is None or meal_d is None:
+            return _rough_error("Choose a valid date and time.")
+        # Any moment is accepted, as in the other tabs (§9.6, decision 2026-09-06).
+        meal_time = local_naive_to_utc_aware(datetime.combine(meal_d, meal_t))
+
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(request, AuthenticationError, "Your session has expired.")
+        with get_connection() as connection:
+            try:
+                with connection.transaction():
+                    log_rough_meal(
+                        connection,
+                        RoughMealCreate(
+                            user_id=int(user_id),
+                            meal_time=meal_time,
+                            # The automatic type of that hour, as any meal (decision 2026-09-11).
+                            meal_type=meal_type_for_time(connection, int(user_id), meal_t),
+                            rough_carbs=carbs,
+                            rough_high_fat=high_fat,
+                            rough_high_protein=high_protein,
+                            insulin=insulin,
+                        ),
+                    )
+            except ValidationError as error:
+                if error.fields.get("insulin_pen_id"):
+                    return _rough_error("Open a rapid pen first.")
+                return _rough_error("The rough meal is not valid.")
+        return HTMLResponse("", headers={"HX-Trigger": json.dumps({"rescueRegistered": {"rough": True}})})
 
     @rt("/food/log/{entry_type}/{entry_id}")
     def post(
