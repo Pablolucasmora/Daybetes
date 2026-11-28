@@ -35,6 +35,8 @@ from DayBetes_food.database.queries import (
     get_food_brand_suggestions,
     get_subtype_suggestions,
     get_manual_origin_suggestions,
+    get_label_mode,
+    set_label_mode,
     list_planned_intake_events,
 )
 from DayBetes_food.domain.constants import (
@@ -68,7 +70,7 @@ from DayBetes_food.components.food.food_forms import (
     QuickAddPage,
 )
 from DayBetes_food.database.connection import get_connection
-from DayBetes_food.domain.constants import AssistantDraftSource
+from DayBetes_food.domain.constants import AssistantDraftSource, LabelMode
 from DayBetes_food.services.recipe import copy_recipe
 from DayBetes_food.services.provisional import convert_provisional, make_quick_add
 from DayBetes_food.errors import (
@@ -184,6 +186,7 @@ def setup_entries_routes(rt):
             # Autocomplete only; validation is SQL (F4.1).
             brands = get_food_brand_suggestions(connection, search="", limit=500)
             subtypes = get_subtype_suggestions(connection, search="", limit=500)
+            label_mode = get_label_mode(connection, int(user_id)) if user_id else LabelMode.FIELDS
         if valid_barcode and prefill is None and off_notice is None and not existing_item_id:
             off_notice = "Product not found. You can fill the form by hand."
         prefill_view = _prefill_view(prefill, valid_barcode, prefill_source_id) if prefill else {"barcode": clean}
@@ -226,6 +229,7 @@ def setup_entries_routes(rt):
                 # Its own browser draft, so the form does not bring back what was
                 # typed in another create form (frontend §9.11).
                 draft_key=f"assistant_{draft_message_id}_{assistant_tool}" if food_draft else None,
+                label_mode=label_mode,
             ),
             show_cart=False,
         )
@@ -246,6 +250,7 @@ def setup_entries_routes(rt):
             )
             subtypes = get_subtype_suggestions(connection, search="", limit=500)
             origins = get_manual_origin_suggestions(connection, int(user_id), limit=500)
+            label_mode = get_label_mode(connection, int(user_id))
         if prefill and prefill.get("subtype"):
             prefill["subtype"] = _closest_option(prefill["subtype"], subtypes)
             prefill["subtype_is_new"] = prefill["subtype"] not in subtypes
@@ -257,6 +262,7 @@ def setup_entries_routes(rt):
                 prefill=prefill,
                 return_to_assistant=conversation_id,
                 draft_key=f"assistant_{draft_message_id}_{assistant_tool}" if prefill else None,
+                label_mode=label_mode,
             ),
             show_cart=False,
         )
@@ -461,6 +467,7 @@ def setup_entries_routes(rt):
                         brand_options=brands,
                         subtype_options=subtypes,
                         return_to=parse_edit_return(return_to),
+                        label_mode=get_label_mode(connection, int(user_id)),
                     ),
                     show_cart=False,
                 )
@@ -482,6 +489,7 @@ def setup_entries_routes(rt):
                         subtype_options=subtypes,
                         origin_options=origins,
                         return_to=parse_edit_return(return_to),
+                        label_mode=get_label_mode(connection, int(user_id)),
                     ),
                     show_cart=False,
                 )
@@ -971,6 +979,23 @@ def setup_entries_routes(rt):
             )
         return HTMLResponse("", headers=hx_location("/food"))
 
+    @rt("/food/label_mode")
+    def post(request: Request, mode: str = ""):
+        """Keep the way the user just filled a nutrition label as their default
+        (users.label_mode, frontend §9.1). Nothing to repaint: the label already shows it."""
+        if request.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(request, AuthenticationError, "Your session has expired.")
+        try:
+            picked = LabelMode(mode)
+        except ValueError:
+            return app_error_response(request, ValidationError, "That way of filling the label does not exist.")
+        with get_connection() as connection:
+            set_label_mode(connection, int(user_id), picked)
+        return HTMLResponse("", status_code=204)
+
     @rt("/food/quick_add/form")
     def get(request: Request):
         """Quick add (§11.2.3): meal and plate selector on top, then name,
@@ -984,9 +1009,10 @@ def setup_entries_routes(rt):
                 plate_selector_options(connection, int(user_id), events[0].id) if events else ([], None)
             )
             origins = get_manual_origin_suggestions(connection, int(user_id), limit=500)
+            label_mode = get_label_mode(connection, int(user_id))
         return render_page(
             request,
-            QuickAddPage(events, plate_options, selected_plate_id, origins),
+            QuickAddPage(events, plate_options, selected_plate_id, origins, label_mode=label_mode),
             show_cart=False,
         )
 

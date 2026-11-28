@@ -10,7 +10,11 @@ from DayBetes_food.components.data_sources import ciqual_attribution, off_attrib
 from DayBetes_food.components.injection_zone import asset_busted
 from DayBetes_food.components.modal import ConfirmActionModal, close_modal_js, modal_confirm_button, open_modal_js
 from DayBetes_food.components.navigation import back_js
-from DayBetes_food.components.food.food_shared import AMOUNT_METHOD_LABELS, FORM_FIELD_CLS, MACROS_SOURCE_LABELS
+from DayBetes_food.components.food.food_shared import (
+    AMOUNT_METHOD_LABELS,
+    MACROS_SOURCE_LABELS,
+    SERVING_METHOD_LABELS,
+)
 from DayBetes_food.domain.catalog import CATALOG_BARCODE_MAX_LENGTH, CATALOG_NAME_MAX_LENGTH
 from DayBetes_food.domain.food import FOOD_SUBTYPE_MAX_LENGTH
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
@@ -31,31 +35,32 @@ from DayBetes_food.domain.constants import (
     YUKA_MIN,
     FoodCategory,
     FoodPhysicalState,
-    AmountMethod,
+    LabelMode,
     MacrosSource,
+    NutrientEntryMode,
     Nutriscore,
 )
 from DayBetes_food.components.food.food_widgets import (
-    _amount_method_default_select,
-    _serving_method_select,
-    _brand_autocomplete_input,
-    _confidence_select,
-    _decimal_input,
+    CONFIDENCE_LABELS,
+    GLYCEMIC_INDEX_LABELS,
     _favorite_checkbox,
-    _glycemic_index_select,
-    _label_with_help,
-    _labeled_input,
-    _labeled_select,
-    _macros_confidence_select,
-    _macros_source_select,
-    _nutrient_mode_select,
     _searchable_autocomplete_bootstrap_script,
     _searchable_autocomplete_input,
-    _smart_macros_block,
 )
-from DayBetes_food.components.food.food_list import (
-    MealSelector,
-    _meal_type_pill,
+from DayBetes_food.components.food.food_list import MealSelector
+from DayBetes_food.components.food.food_label import (
+    DetailGroup,
+    DetailRow,
+    FormHead,
+    HeadLine,
+    InlineNote,
+    InlineAutocomplete,
+    InlineSelect,
+    LabelFooter,
+    LabelLine,
+    LabelValueInput,
+    NutritionLabel,
+    _value_text,
 )
 
 
@@ -114,53 +119,6 @@ def _name_title_input(value: str, placeholder: str, maxlength: int | None = None
     )
 
 
-def _form_header(kind: str, title, back_path: str | None = None):
-    """Back link and what is being created or edited, over the name as title."""
-    return Div(
-        Div(
-            _form_back_button(back_path),
-            Span(kind, cls="web_section_label"),
-            cls="flex items-center justify-between",
-        ),
-        title,
-        cls="w-full px-1 flex flex-col gap-1",
-    )
-
-
-def _form_grid_cls(cols: int) -> str:
-    if cols == 3:
-        return "grid grid-cols-2 md:grid-cols-3 gap-3"
-    if cols == 2:
-        return "grid grid-cols-1 md:grid-cols-2 gap-3"
-    return "flex flex-col gap-3"
-
-
-def _form_section(title: str, *fields, cols: int = 2, hint: str = "", step: int | None = None):
-    """A group of related fields under one title, instead of one card per field."""
-    return Div(
-        Div(
-            Span(
-                str(step),
-                cls="w-5 h-5 rounded-full bg-ink text-white text-[11px] font-semibold flex items-center justify-center",
-            ) if step else "",
-            P(title, cls="web_section_label"),
-            cls="flex items-center gap-2",
-        ),
-        P(hint, cls="text-xs text-gray-500 -mt-1") if hint else "",
-        Div(*[field for field in fields if field], cls=_form_grid_cls(cols)),
-        cls="web_container relative w-full p-4 flex flex-col gap-3",
-    )
-
-
-def _form_subgroup(title: str, *fields, cols: int = 2):
-    """A smaller group inside a section, for the folded optional fields."""
-    return Div(
-        P(title, cls="text-xs font-semibold text-gray-700"),
-        Div(*[field for field in fields if field], cls=_form_grid_cls(cols)),
-        cls="flex flex-col gap-2",
-    )
-
-
 def _optional_section(title: str, summary: str, *groups, open_: bool = False):
     """Fields that are rarely needed, folded so they do not overwhelm the form."""
     return Details(
@@ -195,6 +153,329 @@ def _form_submit(label: str, **attrs):
     )
 
 
+def _label_scripts():
+    """smart_macros.js parses the text; nutrition_label.js runs the label;
+    inline_fields.js, the inline choices and the still tap."""
+    return (
+        Script(src=asset_busted("/js/inline_fields.js"), defer="defer"),
+        Script(src=asset_busted("/js/smart_macros.js"), defer="defer"),
+        Script(src=asset_busted("/js/nutrition_label.js"), defer="defer"),
+    )
+
+
+def _lower_first(text: str) -> str:
+    """`By eye` reads `by eye` inside a sentence; `AI estimate` keeps its AI."""
+    if len(text) > 1 and text[1].isupper():
+        return text
+    return text[:1].lower() + text[1:]
+
+
+def _sentence_options(labels: dict) -> list[tuple[str, str]]:
+    return [(member.value, _lower_first(text)) for member, text in labels.items()]
+
+
+def _values_from_footer(selected: str | None, confidence: str | None = None):
+    """U1 (study §6.3) at the foot of the label: where its values come from
+    and, where the entry keeps it (food, dish), how sure they are (measurement
+    §6.10). Quick add has no confidence: `confidence` None leaves it out."""
+    return Div(
+        LabelFooter(
+            Span("Values from"),
+            InlineSelect(
+                "macros_source",
+                [(member.value, text) for member, text in MACROS_SOURCE_LABELS.items()],
+                selected or "",
+                empty="Not said",
+                aria_label="Values from",
+            ),
+        ),
+        LabelFooter(
+            Span("How sure"),
+            InlineSelect("macros_confidence", _confidence_options(), confidence, empty="Not said", aria_label="Macros confidence"),
+        ) if confidence is not None else None,
+    )
+
+
+def _caffeine_alcohol(caffeine: str = "", alcohol: str = ""):
+    """Caffeine and alcohol on the label, under the nutrients: at hand, and
+    each one a field of its own. Empty is unknown, not 0; alcohol in grams,
+    not ml."""
+    return (("caffeine", "Caffeine", "mg", caffeine), ("alcohol", "Alcohol", "g", alcohol))
+
+
+def _confidence_options() -> list[tuple[str, str]]:
+    """Declared confidence 0-2 (measurement §6.10); empty is "not declared"."""
+    return [(str(value), text) for value, text in CONFIDENCE_LABELS.items()]
+
+
+def _data_quality_group(default_amount_method: str):
+    # U2 (study §6.3): copied to every new portion (measurement §6.11).
+    return DetailGroup(
+        "Data quality",
+        DetailRow(
+            "Amount usually from",
+            InlineSelect(
+                "default_amount_method",
+                [(member.value, text) for member, text in AMOUNT_METHOD_LABELS.items()],
+                default_amount_method,
+                aria_label="Amount usually from",
+            ),
+        ),
+    )
+
+
+def _origin_line(origin_options: list[str] | None, value: str | None = None):
+    # Free text (decision 2026-10-09): no "Add"; the suggestions only help.
+    # The field is not called "origin": FastHTML resolves a route parameter
+    # from the request headers before the form body, and every browser POST
+    # carries an `Origin` header that would replace the typed value.
+    return HeadLine(
+        "from",
+        InlineAutocomplete(
+            "source_origin",
+            origin_options,
+            value=value,
+            placeholder="where or who made it",
+            allow_add=False,
+            maxlength=MANUAL_INTAKE_ORIGIN_MAX_LENGTH,
+            aria_label="Origin",
+        ),
+    )
+
+
+def _form_back_head(kind: str, title, *lines, back_path: str | None = None):
+    return FormHead(kind, title, *lines, back=_form_back_button(back_path))
+
+
+def _text(values: dict, key: str) -> str:
+    return _value_text(values.get(key))
+
+
+def _catalog_head_lines(values: dict, brand_options, subtype_options):
+    """`by` brand and `a` category · subtype, under the name (frontend §9.1)."""
+    return (
+        HeadLine(
+            "by",
+            InlineAutocomplete(
+                "brand",
+                brand_options,
+                value=_text(values, "brand"),
+                placeholder="brand, optional",
+                case_mode="title",
+                added=bool(values.get("brand_is_new")),
+                aria_label="Brand",
+            ),
+        ),
+        HeadLine(
+            "a",
+            InlineAutocomplete(
+                "category",
+                [category.value for category in FoodCategory],
+                value=_text(values, "category"),
+                placeholder="category",
+                allow_add=False,
+                aria_label="Category",
+            ),
+            Span("·", cls="text-muted"),
+            InlineAutocomplete(
+                "subtype",
+                subtype_options,
+                value=_text(values, "subtype"),
+                placeholder="subtype, e.g. yogurt",
+                maxlength=FOOD_SUBTYPE_MAX_LENGTH,
+                added=bool(values.get("subtype_is_new")),
+                aria_label="Subtype",
+            ),
+        ),
+    )
+
+
+def _catalog_label(values: dict, label_mode: LabelMode, *, named: bool = False):
+    """The food's label, per 100 g. `named`: the edit page posts each nutrient."""
+    return NutritionLabel(
+        "catalog",
+        title="Nutrition",
+        mode=label_mode.value,
+        prefill=values,
+        named=named,
+        per_line=LabelLine(
+            Span("per 100 g · serving"),
+            LabelValueInput("default_portion", _text(values, "default_portion"), width="w-14", aria_label="Default serving (g)"),
+            Span("g ·"),
+            InlineSelect(
+                "serving_method",
+                _sentence_options(SERVING_METHOD_LABELS),
+                _text(values, "serving_method"),
+                aria_label="Serving is",
+            ),
+        ),
+        footer=_values_from_footer(_text(values, "macros_source") or None, _text(values, "macros_confidence")),
+        extras=_caffeine_alcohol(_text(values, "caffeine"), _text(values, "alcohol")),
+    )
+
+
+def _catalog_details(values: dict, barcode: str, open_: bool):
+    return _optional_section(
+        "More details",
+        "Barcode, health scores, data quality",
+        DetailGroup(
+            "Product",
+            DetailRow(
+                "Barcode",
+                LabelValueInput(
+                    "barcode",
+                    barcode,
+                    width="w-40",
+                    inputmode="numeric",
+                    placeholder="optional",
+                    pattern="[0-9]*",
+                    maxlength=CATALOG_BARCODE_MAX_LENGTH,
+                    aria_label="Barcode",
+                ),
+            ),
+            DetailRow(
+                "Initial state",
+                InlineSelect(
+                    "initial_state",
+                    [(state.value, state.value) for state in FoodPhysicalState],
+                    _text(values, "initial_state"),
+                    aria_label="Initial state",
+                ),
+            ),
+            DetailRow("Cooking factor", LabelValueInput("cooking_factor", _text(values, "cooking_factor"), aria_label="Cooking factor")),
+        ),
+        DetailGroup(
+            "Health scores",
+            DetailRow(
+                "Nutri-Score",
+                InlineSelect("nutriscore", [(n.value, n.value) for n in Nutriscore], _text(values, "nutriscore"), aria_label="Nutriscore"),
+            ),
+            DetailRow(
+                "NOVA",
+                InlineSelect(
+                    "nova",
+                    [(str(level), str(level)) for level in range(NOVA_MIN, NOVA_MAX + 1)],
+                    _text(values, "nova"),
+                    aria_label="NOVA (1-4)",
+                ),
+            ),
+            DetailRow(
+                "Yuka",
+                LabelValueInput(
+                    "yuka", _text(values, "yuka"), inputmode="numeric", placeholder=f"{YUKA_MIN}-{YUKA_MAX}", aria_label="Yuka (0-100)"
+                ),
+            ),
+        ),
+        _data_quality_group(_text(values, "default_amount_method")),
+        open_=open_,
+    )
+
+
+def _manual_head_lines(values: dict, origin_options, subtype_options):
+    """`from` origin and `a` subtype, under the name (frontend §9.1)."""
+    return (
+        _origin_line(origin_options, _text(values, "origin") or None),
+        HeadLine(
+            "a",
+            InlineAutocomplete(
+                "subtype",
+                subtype_options,
+                value=_text(values, "subtype") or None,
+                placeholder="subtype, optional",
+                maxlength=FOOD_SUBTYPE_MAX_LENGTH,
+                added=bool(values.get("subtype_is_new")),
+                aria_label="Subtype",
+            ),
+        ),
+    )
+
+
+def _manual_label(values: dict, label_mode: LabelMode, *, named: bool = False, mode_id: str | None = None):
+    """The dish's label, per 100 g or per serving. On the edit page (`named`)
+    each nutrient is posted and converted on screen when the mode changes
+    (static/js/manual_intake_form.js)."""
+    return NutritionLabel(
+        "manual",
+        title="Nutrition",
+        mode=label_mode.value,
+        prefill=values,
+        named=named,
+        convert=named,
+        per_line=Div(
+            LabelLine(
+                # Per 100 g (default, measurement §5.4) or the total of one
+                # serving. Transport only: the server converts the totals.
+                InlineSelect(
+                    "nutrient_mode",
+                    [
+                        (NutrientEntryMode.PER_100G.value, "per 100 g"),
+                        (NutrientEntryMode.PORTION_TOTAL.value, "in one serving"),
+                    ],
+                    NutrientEntryMode.PER_100G.value,
+                    empty=None,
+                    aria_label="Nutrients entered",
+                    data_manual_mode="true",
+                    onchange="dbManualModeChange(this)",
+                    **({"id": mode_id} if mode_id else {}),
+                ),
+                Span("· serving"),
+                LabelValueInput(
+                    "default_portion",
+                    _text(values, "default_portion"),
+                    width="w-14",
+                    aria_label="Serving weight (g)",
+                    data_manual_weight="true",
+                ),
+                Span("g ·"),
+                InlineSelect(
+                    "serving_method",
+                    _sentence_options(SERVING_METHOD_LABELS),
+                    _text(values, "serving_method"),
+                    aria_label="Serving is",
+                ),
+            ),
+            P("", data_manual_mode_hint="true", cls="text-[11px] text-amber-700 min-h-0"),
+        ),
+        footer=_values_from_footer(_text(values, "macros_source") or None, _text(values, "macros_confidence")),
+        extras=_caffeine_alcohol(_text(values, "caffeine"), _text(values, "alcohol")),
+    )
+
+
+def _manual_details(values: dict, open_: bool, description_id: str):
+    return _optional_section(
+        "More details",
+        "Description, glycemic response, data quality",
+        DetailGroup(
+            "Description",
+            InlineNote(
+                "description",
+                _text(values, "description"),
+                placeholder="Notes about the dish, optional",
+                maxlength=MANUAL_INTAKE_DESCRIPTION_MAX_LENGTH,
+                textarea_id=description_id,
+            ),
+        ),
+        DetailGroup(
+            "Glycemic response",
+            DetailRow(
+                "Absorption",
+                InlineSelect(
+                    "glycemic_index",
+                    [(member.value, text) for member, text in GLYCEMIC_INDEX_LABELS.items()],
+                    _text(values, "glycemic_index"),
+                    aria_label="Glycemic index",
+                ),
+            ),
+            DetailRow(
+                "How sure",
+                InlineSelect("ig_confidence", _confidence_options(), _text(values, "ig_confidence"), aria_label="IG confidence"),
+            ),
+        ),
+        _data_quality_group(_text(values, "default_amount_method")),
+        open_=open_,
+    )
+
+
 def CreateCatalogPage(
     brand_options: list[str] | None = None,
     subtype_options: list[str] | None = None,
@@ -209,9 +490,11 @@ def CreateCatalogPage(
     return_to_assistant: int | None = None,
     assistant_note: str | None = None,
     draft_key: str | None = None,
+    label_mode: LabelMode = LabelMode.FIELDS,
 ):
-    """Name, what it is and its macros come first; the rest is folded under
-    "More details" and opens by itself when the scanner prefilled any of it.
+    """A food written as its package (frontend §9.1): the name, by its brand,
+    its category and subtype, then the nutrition label. The rest is folded
+    under "More details" and opens by itself when the scanner prefilled it.
 
     `return_to_assistant` is the conversation that opened the form with a draft
     (frontend §9.11): saving goes back to it, and `draft_key` gives that draft
@@ -229,8 +512,8 @@ def CreateCatalogPage(
     details_open = any(
         _pv(k, "").strip()
         for k in (
-            "initial_state", "nutriscore", "nova", "yuka", "caffeine", "alcohol", "barcode", "cooking_factor",
-            "macros_source", "macros_confidence", "default_amount_method", "serving_method",
+            "initial_state", "nutriscore", "nova", "yuka", "barcode", "cooking_factor",
+            "macros_confidence", "default_amount_method",
         )
     )
     notices = Div(
@@ -266,7 +549,11 @@ def CreateCatalogPage(
         else None
     )
     form = Form(
-        _form_header("New food", _name_title_input(_pv("name"), "Name of the food", CATALOG_NAME_MAX_LENGTH)),
+        _form_back_head(
+            "New food",
+            _name_title_input(_pv("name"), "Name of the food", CATALOG_NAME_MAX_LENGTH),
+            *_catalog_head_lines(data, brand_options, subtype_options),
+        ),
         *(
             [
                 Input(type="hidden", name="prefill_source", value=_pv("prefill_source")),
@@ -292,98 +579,9 @@ def CreateCatalogPage(
         ),
         notices,
         existing_notice,
-        _form_section(
-            "What is it?",
-            _brand_autocomplete_input(
-                brand_options=brand_options, value=_pv("brand"), added=bool(data.get("brand_is_new"))
-            ),
-            _searchable_autocomplete_input(
-                "Category*",
-                "category",
-                [category.value for category in FoodCategory],
-                help_text="Main category. Required.",
-                allow_add=False,
-                value=_pv("category"),
-            ),
-            _searchable_autocomplete_input(
-                "Subtype*",
-                "subtype",
-                subtype_options or [],
-                help_text="Specific subtype, e.g. yogurt, pasta, soda. Required.",
-                allow_add=True,
-                value=_pv("subtype"),
-                maxlength=FOOD_SUBTYPE_MAX_LENGTH,
-                added=bool(data.get("subtype_is_new")),
-            ),
-            step=1,
-        ),
-        _form_section(
-            "Nutrition",
-            _smart_macros_block("catalog", prefill=data, label="Macros per 100 g"),
-            _decimal_input(
-                "Default serving (g)",
-                "default_portion",
-                help_text="Default serving size in g. Leave empty if the food has no serving.",
-                value=_pv("default_portion"),
-            ),
-            _serving_method_select(_pv("serving_method") or None),
-            step=2,
-        ),
-        _optional_section(
-            "More details",
-            "Barcode, health scores, caffeine, data quality",
-            _form_subgroup(
-                "Product",
-                _labeled_input(
-                    "Barcode",
-                    "barcode",
-                    value=initial_barcode,
-                    help_text="Optional product barcode.",
-                    select_on_click=False,
-                    inputmode="numeric",
-                    pattern="[0-9]*",
-                    maxlength=CATALOG_BARCODE_MAX_LENGTH,
-                    input_style="transition:none; transform:none; scale:1; box-shadow:none; outline:none;",
-                ),
-                _searchable_autocomplete_input(
-                    "Initial state",
-                    "initial_state",
-                    [s.value for s in FoodPhysicalState],
-                    help_text="Physical state before preparation.",
-                    allow_add=False,
-                    value=_pv("initial_state"),
-                    guide_topic="final_state",
-                ),
-                _decimal_input("Cooking factor", "cooking_factor", help_text="Cooked/raw weight ratio. Leave empty if unknown.", value=_pv("cooking_factor")),
-            ),
-            _form_subgroup(
-                "Other nutrients per 100 g",
-                _decimal_input("Caffeine (mg)", "caffeine", help_text="Caffeine in mg per 100 g.", value=_pv("caffeine")),
-                _decimal_input("Alcohol (g)", "alcohol", help_text="Alcohol in g per 100 g.", value=_pv("alcohol")),
-                *([P(alcohol_source_note, cls="text-xs text-gray-600 md:col-span-2")] if alcohol_source_note else []),
-            ),
-            _form_subgroup(
-                "Health scores",
-                _searchable_autocomplete_input(
-                    "Nutriscore",
-                    "nutriscore",
-                    [n.value for n in Nutriscore],
-                    help_text="Nutrition quality score from A to E.",
-                    allow_add=False,
-                    value=_pv("nutriscore"),
-                ),
-                _labeled_input("NOVA (1-4)", "nova", "number", help_text="Food processing level from 1 to 4.", step="1", inputmode="numeric", min_value=NOVA_MIN, max_value=NOVA_MAX, value=_pv("nova")),
-                _labeled_input("Yuka (0-100)", "yuka", "number", help_text="Optional Yuka-style score from 0 to 100.", step="1", inputmode="numeric", min_value=YUKA_MIN, max_value=YUKA_MAX, value=_pv("yuka")),
-                cols=3,
-            ),
-            _form_subgroup(
-                "Data quality",
-                _macros_source_select(_pv("macros_source") or None),
-                _macros_confidence_select(int(_pv("macros_confidence")) if _pv("macros_confidence") else None),
-                _amount_method_default_select(_pv("default_amount_method") or None),
-            ),
-            open_=details_open,
-        ),
+        _catalog_label(data, label_mode),
+        *([P(alcohol_source_note, cls="text-xs text-gray-600 px-1 -mt-2")] if alcohol_source_note else []),
+        _catalog_details(data, initial_barcode, details_open),
         _favorite_row(data.get("favorite", True) is not False),
         _form_submit("Create food"),
         hx_post="/food/create/catalog",
@@ -393,66 +591,7 @@ def CreateCatalogPage(
         data_draft_key=f"food_form_create_catalog_page::{draft_suffix}",
         cls="flex flex-col gap-4 w-full",
     )
-    return _form_page_shell(form, result_id, Script(src=asset_busted("/js/smart_macros.js"), defer="defer"))
-
-
-def _manual_nutrient_input(label_per100: str, label_total: str, name: str, value: str | None = None):
-    """Nutrient field of the manual dish forms. Its label follows the nutrient
-    mode (static/js/manual_intake_form.js). There is no `max` on the field: a
-    total may legitimately exceed the per-100 g limit, and the server checks
-    the converted value (measurement §5.4)."""
-    return _decimal_input(
-        label_per100,
-        name,
-        value=value,
-        label_attrs={
-            "data_mode_label": "true",
-            "data_label_per100": label_per100,
-            "data_label_total": label_total,
-        },
-        input_attrs={"data_nutrient_field": "true"},
-    )
-
-
-def _manual_portion_input(value: str | None = None):
-    return _decimal_input(
-        "Serving weight (g)",
-        "default_portion",
-        help_text="Optional when you type values per 100 g; required when you type totals.",
-        value=value,
-        input_attrs={"data_manual_weight": "true"},
-    )
-
-
-def _manual_description_input(value: str = "", textarea_id: str = "manual_description"):
-    return Div(
-        _label_with_help("Description", "Optional notes about the dish.", for_id=textarea_id),
-        Textarea(
-            value,
-            id=textarea_id,
-            name="description",
-            rows="3",
-            maxlength=str(MANUAL_INTAKE_DESCRIPTION_MAX_LENGTH),
-            cls=FORM_FIELD_CLS,
-        ),
-        cls="flex flex-col gap-1 col-span-1 md:col-span-2",
-    )
-
-
-def _manual_origin_input(origin_options: list[str] | None, value: str | None = None):
-    # Free text (decision 2026-10-09): no "Add"; the suggestions only help.
-    # The field is not called "origin": FastHTML resolves a route parameter
-    # from the request headers before the form body, and every browser POST
-    # carries an `Origin` header that would replace the typed value.
-    return _searchable_autocomplete_input(
-        "Origin",
-        "source_origin",
-        origin_options or [],
-        help_text="Who or where made it (e.g. grandma Geno, Burger King). Free text.",
-        allow_add=False,
-        value=value,
-        maxlength=MANUAL_INTAKE_ORIGIN_MAX_LENGTH,
-    )
+    return _form_page_shell(form, result_id, *_label_scripts())
 
 
 def CreateManualPage(
@@ -461,8 +600,11 @@ def CreateManualPage(
     prefill: dict | None = None,
     return_to_assistant: int | None = None,
     draft_key: str | None = None,
+    label_mode: LabelMode = LabelMode.FIELDS,
 ):
     """Reusable dish (code_conventions.md §11.2.3): name and carbs required.
+    Written as a label (frontend §9.1): the name, where it comes from, its
+    subtype, and the nutrition per 100 g or per serving.
 
     With `prefill`, a dish draft of the assistant (§8.12, frontend §9.11): its
     values are shown for review, `return_to_assistant` sends the save back to the
@@ -476,75 +618,25 @@ def CreateManualPage(
 
     details_open = any(
         _pv(key) for key in (
-            "description", "glycemic_index", "ig_confidence", "caffeine", "alcohol",
-            "macros_source", "macros_confidence", "default_amount_method", "serving_method",
+            "description", "glycemic_index", "ig_confidence",
+            "macros_confidence", "default_amount_method",
         )
     )
     note = data.get("assistant_note")
     form = Form(
-        _form_header("New dish", _name_title_input(_pv("name"), "Name of the dish", MANUAL_INTAKE_NAME_MAX_LENGTH)),
+        _form_back_head(
+            "New dish",
+            _name_title_input(_pv("name"), "Name of the dish", MANUAL_INTAKE_NAME_MAX_LENGTH),
+            *_manual_head_lines(data, origin_options, subtype_options),
+        ),
         *(
             [Input(type="hidden", name="return_to_assistant", value=str(return_to_assistant))]
             if return_to_assistant
             else []
         ),
         Div(P(note, cls="text-xs text-gray-700"), cls="web_container w-full px-4 py-3") if note else None,
-        _form_section(
-            "About the dish",
-            _manual_origin_input(origin_options, _pv("origin") or None),
-            _searchable_autocomplete_input(
-                "Subtype",
-                "subtype",
-                subtype_options or [],
-                help_text="Specific subtype. Optional.",
-                allow_add=True,
-                value=_pv("subtype") or None,
-                maxlength=FOOD_SUBTYPE_MAX_LENGTH,
-                added=bool(data.get("subtype_is_new")),
-            ),
-            step=1,
-        ),
-        _form_section(
-            "Nutrition",
-            _nutrient_mode_select("manual"),
-            _manual_portion_input(_pv("default_portion") or None),
-            _serving_method_select(_pv("serving_method") or None),
-            _smart_macros_block(
-                "manual",
-                prefill=data,
-                label="Macros per 100 g",
-                label_total="Macros of one serving",
-            ),
-            P("Carbs are required: write 0hc if the dish has no carbs.", cls="text-xs text-gray-500 md:col-span-2 -mt-1"),
-            step=2,
-        ),
-        _optional_section(
-            "More details",
-            "Description, glycemic response, caffeine, data quality",
-            _form_subgroup("Description", _manual_description_input(_pv("description")), cols=1),
-            _form_subgroup(
-                "Glycemic response",
-                _glycemic_index_select(_pv("glycemic_index") or None),
-                _confidence_select(
-                    "IG confidence",
-                    "ig_confidence",
-                    data.get("ig_confidence"),
-                    "How sure you are about the glycemic index. Needs a glycemic index.",
-                ),
-            ),
-            _form_subgroup(
-                "Other nutrients",
-                _manual_nutrient_input("Caffeine (mg/100 g)", "Caffeine (mg in total)", "caffeine", _pv("caffeine") or None),
-                _manual_nutrient_input("Alcohol (g/100 g)", "Alcohol (g in total)", "alcohol", _pv("alcohol") or None),
-            ),
-            _form_subgroup(
-                "Data quality",
-                _macros_source_select(_pv("macros_source") or None),
-                _macros_confidence_select(data.get("macros_confidence")),
-                _amount_method_default_select(_pv("default_amount_method") or None),
-            ),
-            open_=details_open,
-        ),
+        _manual_label(data, label_mode),
+        _manual_details(data, details_open, "manual_description"),
         _favorite_row(data.get("favorite", True) is not False),
         _form_submit("Create dish"),
         Script(src=asset_busted("/js/manual_intake_form.js"), defer="defer"),
@@ -555,120 +647,113 @@ def CreateManualPage(
         data_draft_key=f"food_form_create_manual_page::{draft_key}" if draft_key else "food_form_create_manual_page",
         cls="flex flex-col gap-4 w-full",
     )
-    return _form_page_shell(form, result_id, Script(src=asset_busted("/js/smart_macros.js"), defer="defer"))
+    return _form_page_shell(form, result_id, *_label_scripts())
 
 
 def QuickAddPage(
-    events: list, plate_options: list, selected_plate_id: int | None, origin_options: list[str] | None = None
+    events: list,
+    plate_options: list,
+    selected_plate_id: int | None,
+    origin_options: list[str] | None = None,
+    label_mode: LabelMode = LabelMode.FIELDS,
 ):
     """Quick add (code_conventions.md §11.2.3): a one-off meal logged into a
     plate and never offered again. Name, estimated weight and carbs are
-    required; the smart-macros text is always the total eaten (measurement §5.4).
+    required; the label is the total eaten (measurement §5.4).
 
-    The meal and plate selector goes on top and outside the Form: its "New
-    Meal" input has its own hx_post and must not submit the form. Its values
-    travel with hx_include, as in AddButton (frontend §7.7)."""
+    The meal and plate selector must stay outside the Form: its "New Meal"
+    input has its own hx_post and must not submit the form. Its values travel
+    with hx_include, as in AddButton (frontend §7.7). To read in the head
+    ("into Lunch ⌄ Plate 1 ⌄") under the name, the form is `display: contents`
+    and its pieces are placed with `order`."""
     result_id = "quick_add_result"
     form = Form(
-        _form_section(
-            "What did you eat?",
-            _labeled_input(
-                "Name*",
-                "name",
-                help_text="e.g. Menu of the day. Required.",
-                maxlength=MANUAL_INTAKE_NAME_MAX_LENGTH,
-            ),
+        Div(
+            _name_title_input("", "What did you eat?", MANUAL_INTAKE_NAME_MAX_LENGTH),
             # Optional (§11.2.3, decision 2026-11-21): it finds repetitions (§8.12).
-            _manual_origin_input(origin_options),
-            _decimal_input(
-                "Estimated weight (g)*",
-                "default_portion",
-                help_text="Rough weight of everything you ate. Required.",
-            ),
-            _smart_macros_block("quick", label="Macros of everything you ate"),
-            P("Carbs are required: write 0hc if there were none.", cls="text-xs text-gray-500 md:col-span-2 -mt-1"),
-            # U1 and U2 (study §6.3): optional, empty by default; nothing is guessed.
-            _macros_source_select(None),
-            _labeled_select(
-                "Weight from",
-                "amount_method",
-                [member.value for member in AmountMethod],
-                help_text="How you got that weight: a scale, the package, by eye, an AI estimate...",
-                labels={member.value: text for member, text in AMOUNT_METHOD_LABELS.items()},
-            ),
+            _origin_line(origin_options),
+            cls="order-1 w-full px-1 flex flex-col gap-1.5 -mt-2.5",
         ),
-        _optional_section(
-            "More details",
-            "Caffeine, alcohol, notes",
-            # Totals of what was eaten, like the macros (§11.2.3, measurement §5.4).
-            _form_subgroup(
-                "Other nutrients",
-                _decimal_input("Caffeine (mg in total)", "caffeine", help_text="Optional. Empty = unknown, not 0."),
-                _decimal_input("Alcohol (g in total)", "alcohol", help_text="Grams of alcohol, not ml. Optional."),
-            ),
-            _form_subgroup(
-                "Notes",
-                Div(
-                    Label("Notes", cls="sr-only", **{"for": "quick_add_notes"}),
-                    Textarea(
+        Div(
+            NutritionLabel(
+                "quick",
+                title="Nutrition",
+                mode=label_mode.value,
+                per_line=LabelLine(
+                    Span("in all"),
+                    LabelValueInput("default_portion", "", width="w-14", aria_label="Estimated weight (g)"),
+                    Span("g ·"),
+                    # U2 (study §6.3): optional, empty by default; nothing is guessed.
+                    InlineSelect(
+                        "amount_method",
+                        _sentence_options(AMOUNT_METHOD_LABELS),
                         "",
-                        id="quick_add_notes",
-                        name="description",
-                        rows="3",
-                        maxlength=str(MANUAL_INTAKE_DESCRIPTION_MAX_LENGTH),
-                        cls=FORM_FIELD_CLS,
+                        empty="how measured?",
+                        aria_label="Weight from",
                     ),
                 ),
-                cols=1,
+                footer=_values_from_footer(None),
+                # Totals of what was eaten, like the macros (§11.2.3, measurement §5.4).
+                extras=_caffeine_alcohol(),
             ),
+            _optional_section(
+                "Notes",
+                "Anything worth remembering, optional",
+                InlineNote(
+                    "description",
+                    placeholder="e.g. shared the dessert",
+                    maxlength=MANUAL_INTAKE_DESCRIPTION_MAX_LENGTH,
+                    textarea_id="quick_add_notes",
+                ),
+            ),
+            _form_submit("Add to meal", **{"hx-disabled-elt": "this"}),
+            cls="order-3 w-full flex flex-col gap-4",
         ),
-        _form_submit("Add to meal", **{"hx-disabled-elt": "this"}),
         hx_post="/food/quick_add",
         hx_target=f"#{result_id}",
         hx_swap="innerHTML",
         hx_push_url="false",
         hx_include="#meal_selector, #plate_selector",
         data_draft_key="food_form_quick_add",
-        cls="flex flex-col gap-4 w-full",
+        cls="contents",
     )
     content = Div(
-        _form_header("Quick add", H1("Log it once", cls="text-2xl font-bold text-gray-900")),
-        Div(
-            MealSelector(
-                events or [],
-                selected_id=(events[0].id if events else None),
-                plate_options=plate_options,
-                selected_plate_id=selected_plate_id,
-            ),
-                cls="web_container relative w-full px-4 py-3",
-        ),
+        FormHead("Quick add", None, back=_form_back_button()),
         form,
+        Div(
+            HeadLine(
+                "into",
+                Div(
+                    MealSelector(
+                        events or [],
+                        selected_id=(events[0].id if events else None),
+                        plate_options=plate_options,
+                        selected_plate_id=selected_plate_id,
+                    ),
+                    cls="form_into",
+                ),
+            ),
+            cls="order-2 w-full px-1 -mt-2.5",
+        ),
         cls="flex flex-col gap-4 w-full",
     )
-    return _form_page_shell(content, result_id, Script(src=asset_busted("/js/smart_macros.js"), defer="defer"))
+    return _form_page_shell(content, result_id, *_label_scripts())
 
 
-def _recipe_servings_field(value: str):
-    """Optional. Adding a recipe to a meal then asks how many servings (measurement §4.7)."""
-    return Div(
-        _label_with_help("Servings", "How many servings the whole recipe makes. Optional.", for_id="field_servings"),
-        Input(type="text", id="field_servings", name="servings", inputmode="numeric", value=value, cls=FORM_FIELD_CLS),
-        cls="flex flex-col gap-1",
-    )
-
-
-def _recipe_extra_meal_types_field(selected):
-    """The search also finds it under these. Adding it to a new meal uses the main one."""
-    return Div(
-        _label_with_help("Also for", "Other meal types this recipe is eaten as. They only help to find it."),
-        Div(
-            *[
-                _meal_type_pill(meal, name="extra_meal_types", checked=meal.value in selected)
-                for meal in RECIPE_MEAL_TYPES
-            ],
-            cls="flex flex-wrap gap-1.5",
-        ),
-        cls="flex flex-col gap-1 md:col-span-2",
+def _recipe_also_for_line(selected):
+    """The other meal types it is eaten as, written as words that are on (ink)
+    or off (muted): the search also finds it under them. Adding it to a new
+    meal uses the main one."""
+    return HeadLine(
+        "also",
+        *[
+            Label(
+                Input(type="checkbox", name="extra_meal_types", value=meal.value, checked=meal.value in selected, cls="sr-only"),
+                Span(_lower_first(MEAL_TYPE_LABELS.get(meal.value, meal.value))),
+                cls="inline_toggle",
+            )
+            for meal in RECIPE_MEAL_TYPES
+        ],
     )
 
 
@@ -723,29 +808,74 @@ def _recipe_draft_section(draft: RecipeDraftForm):
     for index, (plate_name, lines) in enumerate(draft.plates, start=1):
         blocks.append(
             Div(
-                P(plate_name or f"Plate {index}", cls="web_section_label") if several else None,
+                P(plate_name or f"Plate {index}", cls="text-xs font-semibold text-muted") if several else None,
                 Ul(*(_recipe_draft_line(line) for line in lines), cls="flex flex-col gap-1.5"),
                 cls="flex flex-col gap-1.5",
             )
         )
-    return _form_section(
-        "Ingredients",
+    return Div(
+        P("Ingredients", cls="text-lg font-bold"),
         P(
             "Proposed by the assistant. They are added when you save; edit them afterwards in the recipe.",
-            cls="text-xs text-gray-600 md:col-span-2",
+            cls="text-xs text-muted",
         ),
-        Div(*blocks, cls="flex flex-col gap-3 md:col-span-2"),
+        Div(*blocks, cls="flex flex-col gap-3 mt-1"),
+        cls="web_container relative w-full p-4 flex flex-col gap-1",
+    )
+
+
+def _recipe_head_lines(meal_type: str, extra_meal_types, servings: str):
+    """`for` its main meal type, `also` the others, `makes` its servings (frontend §9.1)."""
+    return (
+        HeadLine(
+            "for",
+            InlineSelect(
+                "meal_type",
+                [(meal.value, _lower_first(MEAL_TYPE_LABELS.get(meal.value, meal.value))) for meal in RECIPE_MEAL_TYPES],
+                meal_type,
+                empty="which meal?",
+                aria_label="Meal type",
+            ),
+        ),
+        _recipe_also_for_line(extra_meal_types),
+        # Optional. Adding a recipe to a meal then asks how many servings (measurement §4.7).
+        HeadLine(
+            "makes",
+            LabelValueInput("servings", servings, width="w-10", inputmode="numeric", aria_label="Servings"),
+            Span("servings", cls="text-muted"),
+        ),
+    )
+
+
+def _recipe_notes_card(notes: str, textarea_id: str):
+    return Div(
+        P("Notes", cls="text-lg font-bold"),
+        InlineNote(
+            "notes",
+            notes,
+            placeholder="Steps, tips, where it comes from… optional",
+            maxlength=RECIPE_NOTES_MAX_LENGTH,
+            textarea_id=textarea_id,
+        ),
+        cls="web_container relative w-full px-4 pt-4 pb-3 flex flex-col gap-1",
     )
 
 
 def CreateRecipePage(draft: RecipeDraftForm | None = None, return_to_assistant: int | None = None):
-    """With `draft`, the form of a recipe draft of the assistant (frontend §9.11):
+    """A recipe in the language of the other create pages (frontend §9.1): the
+    name, and under it what it is eaten as and how many servings it makes;
+    then its notes. Its nutrition comes from the ingredients, added next.
+
+    With `draft`, the form of a recipe draft of the assistant (frontend §9.11):
     the fields prefilled and its ingredients below, all saved together."""
     result_id = "create_recipe_result_page"
     form = Form(
-        _form_header(
+        _form_back_head(
             "New recipe",
             _name_title_input(draft.name if draft else "", "Name of the recipe", RECIPE_NAME_MAX_LENGTH),
+            *_recipe_head_lines(
+                draft.meal_type if draft else "", draft.extra_meal_types if draft else (), draft.servings if draft else ""
+            ),
         ),
         *(
             [
@@ -756,33 +886,10 @@ def CreateRecipePage(draft: RecipeDraftForm | None = None, return_to_assistant: 
             if draft
             else []
         ),
-        _form_section(
-            "About the recipe",
-            _labeled_select(
-                "Meal type",
-                "meal_type",
-                [meal_type.value for meal_type in RECIPE_MEAL_TYPES],
-                help_text="When this recipe is usually eaten.",
-                selected_value=draft.meal_type if draft else "",
-                labels=MEAL_TYPE_LABELS,
-            ),
-            _recipe_extra_meal_types_field(draft.extra_meal_types if draft else ()),
-            _recipe_servings_field(draft.servings if draft else ""),
-            Div(
-                _label_with_help("Notes", "Optional instructions, comments, or context about this recipe.", for_id="create_recipe_notes"),
-                Textarea(
-                    draft.notes if draft else "",
-                    id="create_recipe_notes",
-                    name="notes",
-                    rows="8",
-                    maxlength=str(RECIPE_NOTES_MAX_LENGTH),
-                    cls=FORM_FIELD_CLS,
-                ),
-                cls="flex flex-col gap-1 md:col-span-2",
-            ),
-            hint="" if draft else "You add the ingredients on the next screen.",
+        _recipe_notes_card(draft.notes if draft else "", "create_recipe_notes"),
+        _recipe_draft_section(draft) if draft else P(
+            "You add the ingredients on the next screen.", cls="text-xs text-muted px-1 -mt-2"
         ),
-        _recipe_draft_section(draft) if draft else None,
         _favorite_row(draft.favorite if draft else True),
         _form_submit("Create recipe"),
         hx_post="/food/create/recipe",
@@ -797,17 +904,7 @@ def CreateRecipePage(draft: RecipeDraftForm | None = None, return_to_assistant: 
         ),
         cls="flex flex-col gap-4 w-full",
     )
-    return _form_page_shell(form, result_id)
-
-
-def _input_value(value) -> str:
-    if value is None:
-        return ""
-    return str(value)
-
-
-def _edit_header(kind: str, name: str, back_path: str, maxlength: int):
-    return _form_header(f"Edit {kind}", _name_title_input(name, "Name", maxlength), back_path)
+    return _form_page_shell(form, result_id, Script(src=asset_busted("/js/inline_fields.js"), defer="defer"))
 
 
 def _review_notice(entry: dict, return_to: str | None = None):
@@ -946,73 +1043,38 @@ def _edit_actions(back_path: str):
     )
 
 
+def _edit_head(kind: str, name: str, back_path: str, maxlength: int, *lines):
+    return _form_back_head(f"Edit {kind}", _name_title_input(name, "Name", maxlength), *lines, back_path=back_path)
+
+
 def EditCatalogPage(
     entry: dict,
     brand_options: list[str] | None = None,
     subtype_options: list[str] | None = None,
     return_to: str | None = None,
+    label_mode: LabelMode = LabelMode.FIELDS,
 ):
+    """The food's create page with its values (frontend §9.1). The label posts
+    every nutrient by its name, as the edit route reads them."""
     result_id = f"edit_catalog_result_{entry['id']}"
     # Opened from To review or the chat, Back goes there, as Save does (§9.3).
     back_path = edit_return_path(return_to) or f"/food/item/catalog/{entry['id']}"
-
-    def _num(label, name):
-        return _decimal_input(label, name, value=_input_value(entry.get(name)))
-
+    details_open = any(
+        _text(entry, key)
+        for key in ("barcode", "initial_state", "cooking_factor", "nutriscore", "nova", "yuka", "default_amount_method")
+    )
     form = Form(
-        _edit_header("food", _input_value(entry.get("name")), back_path, CATALOG_NAME_MAX_LENGTH),
+        _edit_head(
+            "food",
+            _text(entry, "name"),
+            back_path,
+            CATALOG_NAME_MAX_LENGTH,
+            *_catalog_head_lines(entry, brand_options, subtype_options),
+        ),
         _review_notice(entry, return_to),
         _edit_return_input(return_to),
-        _form_section(
-            "Basics",
-            _brand_autocomplete_input(brand_options=brand_options, value=_input_value(entry.get("brand"))),
-            _labeled_input(
-                "Barcode",
-                "barcode",
-                value=_input_value(entry.get("barcode")),
-                select_on_click=False,
-                inputmode="numeric",
-                pattern="[0-9]*",
-                maxlength=CATALOG_BARCODE_MAX_LENGTH,
-                input_style="transition:none; transform:none; scale:1; box-shadow:none; outline:none;",
-            ),
-            _decimal_input("Default serving (g)", "default_portion", value=_input_value(entry.get("default_portion"))),
-            _serving_method_select(entry.get("serving_method")),
-        ),
-        _form_section(
-            "Nutrition per 100 g",
-            _num("Calories (kcal)", "calories_100g"),
-            _num("Carbs (g)", "carbs_100g"),
-            _num("Sugars (g)", "sugars_100g"),
-            _num("Fats (g)", "fats_100g"),
-            _num("Saturated (g)", "saturated_100g"),
-            _num("Proteins (g)", "proteins_100g"),
-            _num("Fiber (g)", "fiber_100g"),
-            _num("Caffeine (mg)", "caffeine"),
-            _num("Alcohol (g)", "alcohol"),
-            cols=3,
-        ),
-        _form_section(
-            "Classification",
-            _searchable_autocomplete_input("Category*", "category", [c.value for c in FoodCategory], allow_add=False, value=_input_value(entry.get("category"))),
-            _searchable_autocomplete_input("Subtype*", "subtype", subtype_options or [], allow_add=True, value=_input_value(entry.get("subtype")), maxlength=FOOD_SUBTYPE_MAX_LENGTH),
-            _searchable_autocomplete_input("Initial state", "initial_state", [s.value for s in FoodPhysicalState], allow_add=False, value=_input_value(entry.get("initial_state")), guide_topic="final_state"),
-            _decimal_input("Cooking factor", "cooking_factor", value=_input_value(entry.get("cooking_factor"))),
-        ),
-        _form_section(
-            "Data quality",
-            _macros_source_select(entry.get("macros_source")),
-            _macros_confidence_select(entry.get("macros_confidence")),
-            _amount_method_default_select(entry.get("default_amount_method")),
-            hint="Where the macros come from and how sure you are about them.",
-        ),
-        _form_section(
-            "Health scores",
-            _searchable_autocomplete_input("Nutriscore", "nutriscore", [n.value for n in Nutriscore], allow_add=False, value=_input_value(entry.get("nutriscore"))),
-            _labeled_input("NOVA (1-4)", "nova", "number", step="1", inputmode="numeric", min_value=NOVA_MIN, max_value=NOVA_MAX, value=_input_value(entry.get("nova"))),
-            _labeled_input("Yuka (0-100)", "yuka", "number", step="1", inputmode="numeric", min_value=YUKA_MIN, max_value=YUKA_MAX, value=_input_value(entry.get("yuka"))),
-            cols=3,
-        ),
+        _catalog_label(entry, label_mode, named=True),
+        _catalog_details(entry, _text(entry, "barcode"), details_open),
         _edit_actions(back_path),
         hx_post=f"/food/edit/catalog/{entry['id']}",
         hx_target=f"#{result_id}",
@@ -1021,7 +1083,7 @@ def EditCatalogPage(
         data_draft_key=f"food_form_edit_catalog_{entry['id']}",
         cls="flex flex-col gap-4 w-full",
     )
-    return _form_page_shell(form, result_id)
+    return _form_page_shell(form, result_id, *_label_scripts())
 
 
 def EditManualPage(
@@ -1029,78 +1091,30 @@ def EditManualPage(
     subtype_options: list[str] | None = None,
     origin_options: list[str] | None = None,
     return_to: str | None = None,
+    label_mode: LabelMode = LabelMode.FIELDS,
 ):
-    """Full replacement of a reusable dish (H1). It opens in "per 100 g" mode
-    with the stored values (measurement §5.4). Publishing is the detail page's
-    action (decision 2026-10-09), and favorite is not part of the edit, as in
-    catalog."""
+    """Full replacement of a reusable dish (H1), on its create page with its
+    values (frontend §9.1). It opens in "per 100 g" mode with the stored
+    values, converted on screen if the mode changes (measurement §5.4).
+    Publishing is the detail page's action (decision 2026-10-09), and favorite
+    is not part of the edit, as in catalog."""
     result_id = f"edit_manual_result_{entry['id']}"
     back_path = edit_return_path(return_to) or f"/food/item/manual_intake/{entry['id']}"
-    nutrient_specs = (
-        ("Calories/100g", "Calories (total)", "calories_100g"),
-        ("Carbs/100g*", "Carbs (total)*", "carbs_100g"),
-        ("Sugars/100g", "Sugars (total)", "sugars_100g"),
-        ("Fats/100g", "Fats (total)", "fats_100g"),
-        ("Saturated/100g", "Saturated (total)", "saturated_100g"),
-        ("Proteins/100g", "Proteins (total)", "proteins_100g"),
-        ("Fiber/100g", "Fiber (total)", "fiber_100g"),
+    details_open = any(
+        _text(entry, key) for key in ("description", "glycemic_index", "ig_confidence", "default_amount_method")
     )
     form = Form(
-        _edit_header("dish", _input_value(entry.get("name")), back_path, MANUAL_INTAKE_NAME_MAX_LENGTH),
+        _edit_head(
+            "dish",
+            _text(entry, "name"),
+            back_path,
+            MANUAL_INTAKE_NAME_MAX_LENGTH,
+            *_manual_head_lines(entry, origin_options, subtype_options),
+        ),
         _review_notice(entry, return_to),
         _edit_return_input(return_to),
-        _form_section(
-            "Basics",
-            _manual_origin_input(origin_options, value=_input_value(entry.get("origin"))),
-            _searchable_autocomplete_input(
-                "Subtype",
-                "subtype",
-                subtype_options or [],
-                allow_add=True,
-                value=_input_value(entry.get("subtype")),
-                maxlength=FOOD_SUBTYPE_MAX_LENGTH,
-            ),
-            Div(
-                _manual_description_input(
-                    _input_value(entry.get("description")),
-                    textarea_id="edit_manual_description",
-                ),
-                cls="md:col-span-2",
-            ),
-        ),
-        _form_section(
-            "Nutrition",
-            _nutrient_mode_select(f"edit_manual_{entry['id']}"),
-            _manual_portion_input(value=_input_value(entry.get("default_portion"))),
-            _serving_method_select(entry.get("serving_method")),
-        ),
-        _form_section(
-            "Macros",
-            *[
-                _manual_nutrient_input(per100, total, name, _input_value(entry.get(name)))
-                for per100, total, name in nutrient_specs
-            ],
-            _manual_nutrient_input("Caffeine (mg/100 g)", "Caffeine (mg in total)", "caffeine", _input_value(entry.get("caffeine"))),
-            _manual_nutrient_input("Alcohol (g/100 g)", "Alcohol (g in total)", "alcohol", _input_value(entry.get("alcohol"))),
-            cols=3,
-        ),
-        _form_section(
-            "Glycemic response",
-            _glycemic_index_select(entry.get("glycemic_index")),
-            _confidence_select(
-                "IG confidence",
-                "ig_confidence",
-                entry.get("ig_confidence"),
-                "How sure you are about the glycemic index. Needs a glycemic index.",
-            ),
-        ),
-        _form_section(
-            "Data quality",
-            _macros_source_select(entry.get("macros_source")),
-            _macros_confidence_select(entry.get("macros_confidence")),
-            _amount_method_default_select(entry.get("default_amount_method")),
-            hint="Where the macros come from and how sure you are about them.",
-        ),
+        _manual_label(entry, label_mode, named=True, mode_id=f"edit_manual_{entry['id']}_nutrient_mode"),
+        _manual_details(entry, details_open, "edit_manual_description"),
         _edit_actions(back_path),
         Script(src=asset_busted("/js/manual_intake_form.js"), defer="defer"),
         hx_post=f"/food/edit/manual_intake/{entry['id']}",
@@ -1111,34 +1125,26 @@ def EditManualPage(
         data_manual_convert="true",
         cls="flex flex-col gap-4 w-full",
     )
-    return _form_page_shell(form, result_id)
+    return _form_page_shell(form, result_id, *_label_scripts())
 
 
 def EditRecipePage(
     entry: dict,
 ):
+    """The recipe's create page with its values (frontend §9.1)."""
     result_id = f"edit_recipe_result_{entry['id']}"
     back_path = f"/food/item/recipe/{entry['id']}"
     form = Form(
-        _edit_header("recipe", _input_value(entry.get("name")), back_path, RECIPE_NAME_MAX_LENGTH),
-        _form_section(
-            "Basics",
-            _labeled_select("Meal type", "meal_type", [meal_type.value for meal_type in RECIPE_MEAL_TYPES], selected_value=_input_value(entry.get("meal_type")), labels=MEAL_TYPE_LABELS),
-            _recipe_extra_meal_types_field(entry.get("extra_meal_types") or ()),
-            _recipe_servings_field(_input_value(entry.get("servings"))),
-            Div(
-                _label_with_help("Notes", "Optional instructions, comments, or context about this recipe.", for_id="edit_recipe_notes"),
-                Textarea(
-                    _input_value(entry.get("notes")),
-                    id="edit_recipe_notes",
-                    name="notes",
-                    rows="8",
-                    maxlength=str(RECIPE_NOTES_MAX_LENGTH),
-                    cls=FORM_FIELD_CLS,
-                ),
-                cls="flex flex-col gap-1 md:col-span-2",
+        _edit_head(
+            "recipe",
+            _text(entry, "name"),
+            back_path,
+            RECIPE_NAME_MAX_LENGTH,
+            *_recipe_head_lines(
+                _text(entry, "meal_type"), entry.get("extra_meal_types") or (), _text(entry, "servings")
             ),
         ),
+        _recipe_notes_card(_text(entry, "notes"), "edit_recipe_notes"),
         _edit_actions(back_path),
         hx_post=f"/food/edit/recipe/{entry['id']}",
         hx_target=f"#{result_id}",
@@ -1147,4 +1153,4 @@ def EditRecipePage(
         data_draft_key=f"food_form_edit_recipe_{entry['id']}",
         cls="flex flex-col gap-4 w-full",
     )
-    return _form_page_shell(form, result_id)
+    return _form_page_shell(form, result_id, Script(src=asset_busted("/js/inline_fields.js"), defer="defer"))

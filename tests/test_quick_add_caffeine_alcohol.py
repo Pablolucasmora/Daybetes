@@ -50,15 +50,16 @@ def test_alcohol_above_its_limit_once_converted_is_rejected(app_config):
     assert error.value.fields == {"alcohol": "out_of_range"}
 
 
-def test_the_quick_add_form_offers_caffeine_and_alcohol_folded(app_config):
+def test_the_quick_add_label_offers_caffeine_and_alcohol(app_config):
+    """On the label, under the nutrients (frontend §9.1): totals, like the macros."""
     from fasthtml.common import to_xml
 
     from DayBetes_food.components.food.food_forms import QuickAddPage
 
     html = to_xml(QuickAddPage([], [], None))
-    assert 'name="caffeine"' in html and 'name="alcohol"' in html
-    assert "Caffeine (mg in total)" in html and "Alcohol (g in total)" in html
-    assert "More details" in html
+    label = html[html.index("data-nutrition-label"): html.index("Values from")]
+    assert 'name="caffeine"' in label and 'name="alcohol"' in label
+    assert ">Caffeine</label>" in label and ">Alcohol</label>" in label
 
 
 def test_add_estimate_takes_caffeine_and_alcohol_totals(app_config, monkeypatch):

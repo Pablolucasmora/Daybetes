@@ -172,7 +172,7 @@ from DayBetes_food.domain.recipe import (
     parse_recipe_notes,
     parse_recipe_servings,
 )
-from DayBetes_food.services.recipe import recipe_draft_foods
+from DayBetes_food.services.recipe import recipe_draft_foods, recipe_preparation_to_confirm
 from DayBetes_food.domain.portion_detail import portion_macro_amount
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.errors import ConflictError, NotFoundError, ValidationError
@@ -209,6 +209,20 @@ def _parse_strict_bool(raw_value: str) -> bool:
     if normalized in ("", "false", "0"):
         return False
     raise ValidationError("Unrecognized checkbox value.")
+
+
+def _parse_optional_flag(raw_value) -> bool | None:
+    """Parser of a tri-state flag of a form (frontend_conventions.md §6): "" or
+    absent is "not given" (None), "true" and "false" their value. Anything
+    else is rejected instead of silently becoming None (§7.6)."""
+    normalized = str(raw_value or "").strip().lower()
+    if normalized == "":
+        return None
+    if normalized == "true":
+        return True
+    if normalized == "false":
+        return False
+    raise ValidationError("Unrecognized flag value.")
 
 
 _NOVA_RANGE = NumericRange(NOVA_MIN, NOVA_MAX)
@@ -670,6 +684,11 @@ def _rescue_error(message: str):
     return render_fragment(ModalFormError(message))
 
 
+def _rough_error(message: str):
+    """Validation error of the Rough tab: 200 + message inside its form (§9.5)."""
+    return render_fragment(ModalFormError(message))
+
+
 def _detail_origin(
     connection, user_id: int, kind: FoodEntryType, entry_id: int, cooked_weight: bool, unit: AmountInputUnit
 ) -> CatalogItemRead | ManualIntakeRead:
@@ -983,6 +1002,9 @@ def _catalog_detail_summary(item) -> dict:
         "saturated_100g": item.saturated_100g,
         "proteins_100g": item.proteins_100g,
         "fiber_100g": item.fiber_100g,
+        # On the label too, under the nutrients (frontend §9.4).
+        "caffeine": item.caffeine,
+        "alcohol": item.alcohol,
     }
     candidates = [
         ("Category", item.category.value),
@@ -991,8 +1013,6 @@ def _catalog_detail_summary(item) -> dict:
         ("Nutriscore", item.nutriscore.value if item.nutriscore else None),
         ("NOVA", item.nova),
         ("Yuka", item.yuka),
-        ("Caffeine", item.caffeine),
-        ("Alcohol", item.alcohol),
         ("Barcode", item.barcode),
         ("Cooking factor", item.cooking_factor),
         ("Macros from", MACROS_SOURCE_LABELS.get(item.macros_source)),
@@ -1026,6 +1046,9 @@ def _manual_intake_detail_summary(item: ManualIntakeRead) -> dict:
         "saturated_100g": item.saturated_100g,
         "proteins_100g": item.proteins_100g,
         "fiber_100g": item.fiber_100g,
+        # On the label too, under the nutrients (frontend §9.4).
+        "caffeine": item.caffeine,
+        "alcohol": item.alcohol,
     }
     candidates = [
         ("Description", item.description),
@@ -1037,8 +1060,6 @@ def _manual_intake_detail_summary(item: ManualIntakeRead) -> dict:
         ("Macros from", MACROS_SOURCE_LABELS.get(item.macros_source)),
         ("Amount usually from", AMOUNT_METHOD_LABELS.get(item.default_amount_method)),
         ("Serving is", SERVING_METHOD_LABELS.get(item.serving_method) if item.default_portion is not None else None),
-        ("Caffeine", None if item.caffeine is None else f"{fmt(item.caffeine)} mg/100 g"),
-        ("Alcohol", None if item.alcohol is None else f"{fmt(item.alcohol)} g/100 g"),
     ]
     return {
         "subtitle": item.origin or "No origin",
@@ -1334,8 +1355,12 @@ def _recipe_block_response(connection, user_id: int, recipe_id: int):
     portions = list_viewable_recipe_portions(connection, user_id, recipe_id)
     plates = list_recipe_plates(connection, user_id, recipe_id)
     summary = _recipe_summary(recipe_entry_view(recipe), portions)
+    preparation = recipe_preparation_to_confirm(connection, user_id, portions) if recipe.can_edit else None
     return render_fragment(
-        (RecipeIngredientsBlock(recipe_id, portions, plates, recipe.can_edit), *RecipeSummaryOob(recipe_id, summary))
+        (
+            RecipeIngredientsBlock(recipe_id, portions, plates, recipe.can_edit, preparation),
+            *RecipeSummaryOob(recipe_id, summary),
+        )
     )
 
 

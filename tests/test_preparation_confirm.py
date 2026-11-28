@@ -105,3 +105,72 @@ def test_the_first_value_comes_chosen_and_only_the_cart_sends_fields():
     # Both can be dismissed; only the cart remembers it.
     assert "data-prep-dismiss" in cart and "data-prep-dismiss" in page
     assert "data-prep-key" not in page
+
+
+def test_a_recipe_ingredient_asks_its_missing_fields_too(monkeypatch):
+    """The recipe page offers what its ingredients lack, as the cart (frontend §9.7)."""
+    from DayBetes_food.domain.portion_detail import missing_recipe_preparation_fields
+    from DayBetes_food.services import intake_event, recipe
+
+    recipe_row = _row(4, cooking=CookingMethod.OVEN, destination=PortionDestination.RECIPE)
+    assert missing_recipe_preparation_fields(recipe_row) == ("conservation",)
+    assert missing_recipe_preparation_fields(_row()) == ()
+    assert missing_preparation_fields(recipe_row) == ()
+    rows = [PreparationCount("category", "cereals", "conservation", "fridge", 1, OLD)]
+    monkeypatch.setattr(intake_event, "list_preparation_counts", lambda *args, **kwargs: rows)
+    assert recipe.recipe_preparation_to_confirm(None, 1, [recipe_row]) == {4: {"conservation": ("fridge",)}}
+
+
+def test_the_recipe_row_saves_its_tick_and_remembers_it_per_ingredient(app_config):
+    from DayBetes_food.components.food.food_detail import RecipeIngredientRow
+
+    source = SimpleNamespace(name="Pasta", unit_g=80.0, category="cereals", subtype="pasta", cooking_factor=None, carbs_100g=70.0)
+    portion = SimpleNamespace(
+        id=9, amount=160.0, origin=PortionOrigin.CATALOG, source=source, cooking=None, final_state=None,
+        conservation=None, is_cooked_weight=False, recipe_plate_id=1,
+    )
+    html = to_xml(RecipeIngredientRow(3, portion, (), {}, {"cooking": ("boiled_soft",)}))
+    assert 'hx-post="/food/recipe/3/ingredient/9/preparation/confirm"' in html
+    assert 'hx-target="#recipe_ingredients_3"' in html
+    assert 'data-prep-key="prep_dismissed_recipe_9"' in html
+    # The unit is written as text over its select.
+    assert 'data-inline-select="true"' in html and ">serving</span>" in html
+    assert "data-prep-confirm" not in to_xml(RecipeIngredientRow(3, portion, (), {}))
+
+
+def test_recipe_plates_are_numbered_on_a_rail_like_the_cart(app_config):
+    """Two plates or more: each numbered, up off on the first and down on the last,
+    and `+ Add plate` dashed under the last one (frontend §9.7)."""
+    from DayBetes_food.components.food.food_detail import RecipeIngredientsBlock
+
+    source = SimpleNamespace(name="Pasta", unit_g=80.0, category="cereals", subtype="pasta", cooking_factor=None, carbs_100g=70.0)
+
+    def portion(portion_id, plate_id):
+        return SimpleNamespace(
+            id=portion_id, amount=80.0, origin=PortionOrigin.CATALOG, source=source, cooking=None,
+            final_state=None, conservation=None, is_cooked_weight=False, recipe_plate_id=plate_id,
+        )
+
+    plates = [SimpleNamespace(id=1, name="First"), SimpleNamespace(id=2, name="Second")]
+    html = to_xml(RecipeIngredientsBlock(3, [portion(9, 1), portion(10, 2)], plates, can_edit=True))
+    assert html.count("rounded-full bg-ink text-white") == 2
+    assert html.index("Move plate up") < html.index("disabled") < html.index("/food/recipe/plate/1/down")
+    assert html.rindex("Add plate to this recipe") > html.rindex("Second")
+    assert "border-dashed" in html
+
+
+def test_a_recipe_row_moves_plate_from_an_icon_and_opens_preparation_first(app_config):
+    """The plate is an icon beside delete, and `Preparation` unfolds under the amount
+    (frontend §7.5, §9.7)."""
+    from DayBetes_food.components.food.food_detail import RecipeIngredientRow
+
+    source = SimpleNamespace(name="Pasta", unit_g=80.0, category="cereals", subtype="pasta", cooking_factor=None, carbs_100g=70.0)
+    portion = SimpleNamespace(
+        id=9, amount=160.0, origin=PortionOrigin.CATALOG, source=source, cooking=None, final_state=None,
+        conservation=None, is_cooked_weight=False, recipe_plate_id=1,
+    )
+    plates = [SimpleNamespace(id=1, name="A"), SimpleNamespace(id=2, name="B")]
+    html = to_xml(RecipeIngredientRow(3, portion, plates, {1: "A", 2: "B"}, {"cooking": ("boiled_soft",)}))
+    assert html.index('aria-label="Move Pasta to another plate"') < html.index('aria-label="Delete Pasta"')
+    assert ">Preparation</button>" in html
+    assert html.index("recipe_portion_advanced_9") < html.index("data-prep-confirm")

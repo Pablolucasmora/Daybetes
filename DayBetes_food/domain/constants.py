@@ -391,6 +391,16 @@ class HistoryChart(str, Enum):
 
 
 @unique
+class LabelMode(str, Enum):
+    """How the user fills the nutrition label of the food forms by default,
+    kept in their account (frontend_conventions.md §9.1): field by field, or
+    typed at once (smart macros). The first is the default."""
+
+    FIELDS = "fields"
+    TYPE = "type"
+
+
+@unique
 class NutrientEntryMode(str, Enum):
     """How the user typed the nutrients of a manual dish (measurement §5.4).
     Transport only: never persisted."""

@@ -274,6 +274,46 @@ def setup_recipes_routes(rt):
                 return response
         return render_fragment(P("Saved", cls="text-green-700"))
 
+    @rt("/food/recipe/{recipe_id}/ingredient/{portion_id}/preparation/confirm")
+    def post(
+        request: Request,
+        recipe_id: PathId,
+        portion_id: PathId,
+        cooking: str | None = None,
+        conservation: str | None = None,
+    ):
+        """The tick of an ingredient's preparation to confirm (frontend §9.7), as in
+        the cart: only the fields of the block are sent; an empty one is written
+        as NULL and an absent one is left as is. Saving can merge the row into a
+        sibling (measurement_conventions.md §4.6.4): the whole block is repainted."""
+        if request.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        try:
+            parsed_cooking = parse_enum(CookingMethod, cooking, field="cooking")
+            parsed_conservation = parse_enum(ConservationMethod, conservation, field="conservation")
+        except ValidationError as error:
+            return app_error_response(request, ValidationError, str(error))
+        with get_connection() as connection:
+            user_id = get_current_user_id()
+            if _editable_recipe(connection, user_id, recipe_id) is None:
+                return app_error_response(request, NotFoundError, "Recipe not found.")
+            if _recipe_portion(connection, int(user_id), recipe_id, portion_id) is None:
+                return app_error_response(request, NotFoundError, "Ingredient not found.")
+            try:
+                update_portion_detail_fields(
+                    connection,
+                    int(user_id),
+                    portion_id,
+                    PortionDetailUpdate(
+                        cooking=None if cooking is None else (parsed_cooking or CLEAR),
+                        conservation=None if conservation is None else (parsed_conservation or CLEAR),
+                    ),
+                )
+            except ValidationError as error:
+                # A merge over the limit (measurement §4.6.4).
+                return app_error_response(request, ValidationError, str(error))
+            return _recipe_block_response(connection, int(user_id), recipe_id)
+
     @rt("/food/recipe/{recipe_id}/ingredient/{portion_id}/delete")
     def post(request: Request, recipe_id: PathId, portion_id: PathId):
         if request.headers.get("HX-Request") != "true":
