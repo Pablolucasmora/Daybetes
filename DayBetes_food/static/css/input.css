@@ -239,6 +239,33 @@ body {
     pointer-events: none;
 }
 
+/* The chat with the phone keyboard open (frontend_conventions.md §9.11):
+   static/js/assistant.js sets .keyboard-open and --keyboard-inset (how far the
+   keyboard's top is from the bottom of the layout viewport). The composer stands
+   just above the keyboard and the island, behind it anyway, is hidden. Both go
+   back at once when the keyboard closes: no animation of the position (§10). */
+html.keyboard-open #assistant_composer_dock {
+    bottom: calc(var(--keyboard-inset, 0px) + 8px);
+}
+/* The page's bottom room is for the island; left in, it stops the sticky
+   composer from coming down to a keyboard lower than the island's top. */
+html.keyboard-open :has(> #assistant_composer_dock) {
+    padding-bottom: 0;
+}
+/* The island hides with the tap on the composer (.composer-focused, touch
+   screens), before the keyboard has risen and been measured. All of it at
+   once: its icons and labels transition everything (transition-all), and a
+   transition of visibility keeps them visible until it ends, so they floated
+   over the composer. Coming back needs no rule: an element turns visible at
+   the start of such a transition. */
+html.keyboard-open #floating_island,
+html.composer-focused #floating_island,
+html.keyboard-open #floating_island *,
+html.composer-focused #floating_island * {
+    visibility: hidden;
+    transition: none;
+}
+
 /* Stronger glass for bars with controls on top of scrolling content: more
    blur and more white, so what passes underneath does not compete with the
    fields. */
