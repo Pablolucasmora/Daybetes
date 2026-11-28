@@ -171,4 +171,20 @@
     setCurrent(target);
     window.htmx.ajax("GET", target, { target: "#main_content", swap: "innerHTML" });
   };
+
+  // A create or edit form always opens at its top (frontend_conventions.md §5),
+  // however it was reached: a button without its own reset, a redirect, DiaBot,
+  // or Back. Reset after the page is in place, so nothing scrolls it back.
+  function formPageToTop(event) {
+    var main = document.getElementById("main_content");
+    var target = event && event.detail ? event.detail.target : null;
+    // A swap of the page, or a restored copy from history (which has no target).
+    if (!main || (target && target !== main && !target.contains(main))) return;
+    target = main;
+    if (!target.querySelector("[data-form-page='true']")) return;
+    window.scrollTo({ top: 0, behavior: "auto" });
+    window.requestAnimationFrame(function () { window.scrollTo({ top: 0, behavior: "auto" }); });
+  }
+  document.addEventListener("htmx:afterSettle", formPageToTop);
+  document.addEventListener("htmx:historyRestore", formPageToTop);
 })();

@@ -16,7 +16,8 @@
 
   function saveForm(form) {
     var key = form.getAttribute("data-draft-key");
-    if (!key || !window.localStorage) return;
+    // Saved: a focusout or input while the page changes must not bring it back.
+    if (!key || !window.localStorage || form.dataset.draftDone === "1") return;
     var fields = form.querySelectorAll("input[name], select[name], textarea[name]");
     var payload = {};
     for (var i = 0; i < fields.length; i += 1) {
@@ -69,12 +70,25 @@
           el.checked = !!value;
         } else if (type === "radio") {
           if (!el.checked) el.checked = String(el.value) === String(value);
+        } else if (el.hasAttribute("data-searchable-added-flag")) {
+          continue;  // after the texts, below
         } else if (value != null) {
           if (!String(el.value || "").trim()) {
             el.value = String(value);
           }
         }
       }
+    }
+    // The Add mark of an autocomplete travels with its text: it is never empty
+    // ("0"), and without it a restored new value would be rejected. It is only
+    // restored where the text is the draft's (searchable_autocomplete.js).
+    var flags = form.querySelectorAll("input[data-searchable-added-flag]");
+    for (var f = 0; f < flags.length; f += 1) {
+      var flag = flags[f];
+      var textName = flag.name.replace(/__added$/, "");
+      var text = byName(form, textName)[0];
+      if (!text || data[flag.name] == null || data[textName] == null) continue;
+      if (String(text.value || "").trim() === String(data[textName]).trim()) flag.value = String(data[flag.name]);
     }
   }
 
@@ -100,6 +114,7 @@
       var redirected = !!xhr.getResponseHeader("HX-Location") || !!xhr.getResponseHeader("HX-Redirect");
       var done = redirected || (!!doneEvent && trigger.indexOf(doneEvent) !== -1);
       if (!done) return;
+      form.dataset.draftDone = "1";
       try { window.localStorage.removeItem(form.getAttribute("data-draft-key")); } catch (_) {}
     });
   }

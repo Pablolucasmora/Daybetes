@@ -49,6 +49,7 @@ Los inputs cuyo control visual lo dibuja el navegador (`type="time"`, `type="dat
   ```
 
   Se usa `behavior: 'auto'` (salto inmediato, sin animación): el scroll se reposiciona antes de que llegue el contenido nuevo, y una animación suave aquí solo se percibe como un rebote.
+- **Formularios de crear y editar** (decisión del usuario del 2026-11-28). Además del reset del botón, una página de formulario (`_form_page_shell`, que lleva `data-form-page`) se pone arriba en cuanto está en `#main_content`, sea cual sea el camino por el que se llegó: un botón sin su reset, una redirección, DiaBot o Atrás (`static/js/navigation.js`, tras `htmx:afterSettle` y `htmx:historyRestore`). Un refresco parcial dentro del formulario, como el mensaje de un error, no la mueve.
 - La regla también cubre los botones de vuelta ("Back", "Back to recipe", "Cancel"), no solo los de ida: volver a una página es cambiar de página.
 - **Qué hace un botón de vuelta** (decisión 2026-10-10). "Back" significa "la página de la que vengo", así que **retrocede en el historial** y nunca abre la página como una entrada nueva. Abrir el detalle como entrada nueva desde la edición hacía que las dos páginas se devolvieran la una a la otra (editar → Back → detalle → Back → editar).
   - Todos los botones de vuelta usan `back_js(<página padre>)` (`components/navigation.py`), que llama a `dbBack` (`static/js/navigation.js`). No se escribe `history.back()` ni un `hx_get` con `hx_push_url` en un botón de vuelta.
@@ -339,6 +340,10 @@ Se construyen con los bloques de `components/food/food_widgets.py` y `food_forms
 - **Al final**, `Favorite` en su propia fila (`_favorite_row`), marcado por defecto en los formularios de alta, y una única acción principal a todo el ancho (`_form_submit`, `web_button_primary`: `Create food`, `Save`, `Add to meal`…).
 - Las páginas de editar siguen el mismo esquema, con las secciones del alimento en vez de pasos numerados.
 - Los formularios no llevan etiquetas: se ponen desde la ficha (§9.4.1), también en lo que el usuario no puede editar.
+- **Campos con autocompletado** (marca, subtipo, origen…; `static/js/searchable_autocomplete.js`, decisiones del usuario del 2026-11-28):
+  - Si lo escrito no coincide con ninguna opción y el campo admite valores nuevos, `Add: '…'` va **el primero** de la lista, encima de las sugerencias.
+  - Un valor nuevo cuenta como añadido (`<campo>__added`) si se eligió con `Add` o si lo trajo una precarga (escáner, Ciqual, DiaBot), y lo sigue siendo mientras el texto sea ese, aunque se toque el campo. Viaja con el borrador del formulario.
+  - El campo no guarda una copia propia de lo escrito: lo guarda el borrador del formulario (§7.14), que se descarta al guardar. Así el siguiente formulario de alta sale vacío.
 
 ### 9.2 Inicio
 

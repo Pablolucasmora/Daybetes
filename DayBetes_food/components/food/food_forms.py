@@ -67,6 +67,8 @@ def _form_page_shell(content, result_id: str, *scripts):
         _searchable_autocomplete_bootstrap_script(),
         *scripts,
         data_hide_cart="true",
+        # A create or edit page always opens at its top (navigation.js, frontend §5).
+        data_form_page="true",
         cls="""
             flex flex-col items-center
             gap-4
