@@ -1,3 +1,6 @@
+from fasthtml.common import Span
+from fasthtml.svg import Path, Svg
+
 # The pure amount and metric rules live in domain/ so services can use them
 # (code_conventions.md §1); they are re-exported here for the components.
 from DayBetes_food.domain.portion_detail import (  # noqa: F401
@@ -21,6 +24,57 @@ CHECKBOX_CLS = """
     shadow hover:shadow-md border border-slate-300
     checked:bg-slate-800 checked:border-slate-800
 """
+
+
+def check_icon():
+    """White tick drawn over a checked `CHECKBOX_CLS` box (its `peer`). Shared
+    by the cart and the Rough tab of the rescue pop-up (frontend §9.6)."""
+    return Span(
+        Svg(
+            Path(
+                d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z",
+                fill_rule="evenodd",
+                clip_rule="evenodd",
+            ),
+            xmlns="http://www.w3.org/2000/svg",
+            cls="h-3.5 w-3.5",
+            viewBox="0 0 20 20",
+            fill="currentColor",
+            stroke="currentColor",
+            stroke_width="1",
+        ),
+        cls="""
+            absolute text-white opacity-0 peer-checked:opacity-100
+            top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2
+            pointer-events-none
+        """,
+    )
+
+
+# Move to another plate: an icon beside an ingredient's delete, with the native
+# select invisible over it (frontend_conventions.md §7.5, decision of the user of
+# 2026-11-29). Shared by the cart and the recipe page.
+MOVE_PLATE_SELECT_CLS = "absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
+
+
+def MovePlateIcon(select):
+    """`select` carries its own `aria-label`; the icon is two chevrons, up and down."""
+    return Span(
+        Svg(
+            Path(d="M5 7.5 10 2.5 15 7.5M5 12.5 10 17.5 15 12.5"),
+            viewBox="0 0 20 20",
+            fill="none",
+            stroke="currentColor",
+            stroke_width="1.8",
+            stroke_linecap="square",
+            aria_hidden="true",
+            cls="w-4 h-4",
+        ),
+        select,
+        title="Move to another plate",
+        cls="relative w-8 h-8 shrink-0 rounded-xl flex items-center justify-center text-ink "
+        "hover:bg-control cursor-pointer transition-colors",
+    )
 
 
 def _clamp_01(value) -> float:

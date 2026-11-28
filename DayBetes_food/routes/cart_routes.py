@@ -781,13 +781,14 @@ def setup_cart_routes(rt):
         if not user_id:
             return _error(request, AuthenticationError, _NO_SESSION)
 
-        # Parse the zone
-        if not zone or not zone.strip():
-            return _error(request, ValidationError, "Choose an injection zone.")
-        try:
-            parsed_zone = InjectionZone(zone.strip().lower())
-        except ValueError:
-            return _error(request, ValidationError, "That injection zone does not exist.")
+        # Parse the zone; empty clears it: tapping the chosen zone unmarks it
+        # (frontend §9.5, decision of the user of 2026-11-29).
+        parsed_zone = None
+        if zone and zone.strip():
+            try:
+                parsed_zone = InjectionZone(zone.strip().lower())
+            except ValueError:
+                return _error(request, ValidationError, "That injection zone does not exist.")
 
         # Record the zone
         with get_connection() as connection:

@@ -1,10 +1,14 @@
 import json
 
 from fasthtml.common import *
+from fasthtml.svg import Path as SvgPath, Svg
 
 from DayBetes_food.components.cart.cart_shared import (
+    check_icon as _check_icon,
     CHECKBOX_CLS,
     MACRO_KEYS,
+    MOVE_PLATE_SELECT_CLS,
+    MovePlateIcon,
     calculate_macro_summary_metrics,
     display_unit,
     group_portions,
@@ -16,10 +20,15 @@ from DayBetes_food.components.cart.cart_shared import (
     portion_name,
     unit_amount,
 )
-from DayBetes_food.components.food.food_shared import AMOUNT_METHOD_LABELS, NOT_GIVEN_LABEL, STORAGE_LABELS
+from DayBetes_food.components.food.food_shared import (
+    AMOUNT_METHOD_LABELS,
+    MACROS_SOURCE_LABELS,
+    NOT_GIVEN_LABEL,
+    STORAGE_LABELS,
+)
 from DayBetes_food.components.guide import GuideHelpButton
 from DayBetes_food.components.preparation import PreparationToConfirm
-from DayBetes_food.components.insulin_pen import PenSelect, units_text
+from DayBetes_food.components.insulin_pen import PenSelect, pen_label, units_text
 from DayBetes_food.components.injection_zone import (
     BASE_INJECTION_ZONE_IMAGE,
     INJECTION_ZONE_IMAGE_BY_ZONE,
@@ -42,7 +51,7 @@ from DayBetes_food.domain.constants import (
     Ripeness,
     StorageLocation,
 )
-from DayBetes_food.domain.portion_detail import ripeness_applies
+from DayBetes_food.domain.portion_detail import carbs_range, portion_carbs_margin, ripeness_applies
 from DayBetes_food.domain.recipe import RECIPE_NAME_MAX_LENGTH
 from DayBetes_food.domain.intake_event import (
     INTAKE_EVENT_NAME_MAX_LENGTH,
@@ -58,35 +67,13 @@ from DayBetes_food.components.modal import (
     close_modal_js,
     ConfirmActionModal,
     modal_confirm_button,
+    modal_icon_button,
     modal_secondary_button,
     ModalLayer,
     open_modal_js,
 )
 from DayBetes_food.domain.history import event_day as event_local_day
 from DayBetes_food.time_utils import local_now, to_local
-
-
-def _check_icon():
-    return Span(
-        Svg(
-            Path(
-                d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z",
-                fill_rule="evenodd",
-                clip_rule="evenodd",
-            ),
-            xmlns="http://www.w3.org/2000/svg",
-            cls="h-3.5 w-3.5",
-            viewBox="0 0 20 20",
-            fill="currentColor",
-            stroke="currentColor",
-            stroke_width="1",
-        ),
-        cls="""
-            absolute text-white opacity-0 peer-checked:opacity-100
-            top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2
-            pointer-events-none
-        """,
-    )
 
 
 def _checkbox(
@@ -122,27 +109,33 @@ def amount_method_select_id(portion_id: int) -> str:
 
 
 def PortionAmountMethodSelect(event_id: int, portion, ingredient_name: str):
-    """How the amount of a portion was obtained (U2, study_conventions.md §6.3).
+    """How the amount of a portion was obtained (U2, study_conventions.md §6.3),
+    written as text with a chevron (frontend §9.5).
 
     A native select shows its own new state, so the route only repaints the
     event's macros summary (amount_confidence, 9.5). The empty option is
     "not given" and is a state of its own (frontend_conventions.md 6).
     """
     current = portion.amount_method
-    return Select(
-        Option(NOT_GIVEN_LABEL, value="", selected=current is None),
-        *[
-            Option(label, value=method.value, selected=method is current)
-            for method, label in AMOUNT_METHOD_LABELS.items()
-        ],
-        id=amount_method_select_id(portion.id),
-        name="value",
-        aria_label=f"How the amount of {ingredient_name} was obtained",
-        cls=f"{_FIELD_CLS} min-w-0",
-        hx_post=f"/cart/portion/{portion.id}/amount_method",
-        hx_trigger="change",
-        hx_target=f"#macros_summary_event_{event_id}",
-        hx_swap="outerHTML",
+    return _pick(
+        Select(
+            Option(NOT_GIVEN_LABEL, value="", selected=current is None),
+            *[
+                Option(label, value=method.value, selected=method is current)
+                for method, label in AMOUNT_METHOD_LABELS.items()
+            ],
+            id=amount_method_select_id(portion.id),
+            name="value",
+            aria_label=f"How the amount of {ingredient_name} was obtained",
+            data_inline_select="true",
+            cls=_OVERLAY_SELECT_CLS,
+            hx_post=f"/cart/portion/{portion.id}/amount_method",
+            hx_trigger="change",
+            hx_target=f"#macros_summary_event_{event_id}",
+            hx_swap="outerHTML",
+        ),
+        AMOUNT_METHOD_LABELS.get(current, NOT_GIVEN_LABEL) if current is not None else NOT_GIVEN_LABEL,
+        text_cls="text-[13px] font-medium text-gray-700",
     )
 
 
@@ -180,7 +173,6 @@ _SOFT_BUTTON_CLS = (
     "hover:bg-control transition-colors"
 )
 _FIELD_CLS = "web_input border border-line rounded-xl px-3 py-2 text-sm"
-_PILL_FIELD_CLS = "web_input border border-line rounded-full px-3 py-1.5 text-sm"
 _SR_ONLY_STYLE = (
     "position:absolute;width:1px;height:1px;padding:0;margin:-1px;"
     "overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;"
@@ -194,7 +186,7 @@ def _trash_button(label: str, onclick: str):
         aria_label=label,
         title=label,
         cls="""
-            w-9 h-9 shrink-0 rounded-xl
+            w-8 h-8 shrink-0 rounded-xl
             flex items-center justify-center
             bg-transparent hover:bg-red-50 cursor-pointer transition-colors
         """,
@@ -210,15 +202,88 @@ def is_eaten(event) -> bool:
     return event.state is IntakeEventState.CONSUMED
 
 
-def EventHeader(event):
-    """Name of the meal with its delete button, then when and what kind of
-    meal it is, as small pills."""
+# Controls written as text in the card (frontend_conventions.md §9.5): a choice is
+# its text and a small chevron over an invisible native select, kept in step by
+# static/js/inline_fields.js; a number has no box, only a dashed line under it.
+_OVERLAY_SELECT_CLS = "absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
+_QUIET_NUMBER_CLS = "quiet_number"
+_ICON_BUTTON_CLS = (
+    "w-8 h-8 shrink-0 rounded-xl flex items-center justify-center bg-transparent "
+    "text-muted hover:bg-control cursor-pointer transition-colors"
+)
+
+
+def _chevron():
+    return Svg(
+        SvgPath(d="M3 4.5 6 7.5 9 4.5"),
+        viewBox="0 0 12 12",
+        fill="none",
+        stroke="currentColor",
+        stroke_width="1.8",
+        stroke_linecap="round",
+        stroke_linejoin="round",
+        aria_hidden="true",
+        cls="w-3 h-3 shrink-0 text-muted",
+    )
+
+
+def _bookmark_icon():
+    return Svg(
+        SvgPath(d="M6 3.5h12v17l-6-4-6 4z"),
+        viewBox="0 0 24 24",
+        fill="none",
+        stroke="currentColor",
+        stroke_width="1.8",
+        stroke_linecap="round",
+        stroke_linejoin="round",
+        aria_hidden="true",
+        cls="w-[18px] h-[18px]",
+    )
+
+
+def _pick(select, text: str, *, quiet: bool = True, text_cls: str = ""):
+    """A choice written as text: `select` is a native select built with
+    `_OVERLAY_SELECT_CLS` and `data_inline_select`. `quiet` is the row's look (no
+    line under it); otherwise the head's, with the dashed line of the forms."""
+    look = "quiet_pick" if quiet else "inline_pick relative inline-flex items-center gap-1 min-w-0"
+    return Span(
+        Span(text, data_inline_select_text="true", data_keep_style="true", cls=text_cls or None),
+        _chevron(),
+        select,
+        cls=look,
+    )
+
+
+def _overlay_input(text: str, text_attrs: dict, **input_attrs):
+    """A time or a date written as text over its own native field (the head)."""
+    return Span(
+        Span(text, **text_attrs),
+        _chevron(),
+        Input(
+            cls="quiet_time",
+            onclick="try{this.showPicker()}catch(e){}",
+            **input_attrs,
+        ),
+        cls="inline_pick relative inline-flex items-center gap-1 font-semibold",
+    )
+
+
+def _when_text(meal_time) -> str:
+    return f"{meal_time:%a} {meal_time.day} {meal_time:%b}"
+
+
+def EventHeader(event, save_recipe=()):
+    """Name of the meal, edited where it is, with save as recipe (when it has two
+    plates or more, §7.13) and delete; under it, a sentence with the kind of meal,
+    the day and the time (frontend_conventions.md §9.5)."""
     meal_time = to_local(event.meal_time) or local_now()
     event_name_id = f"event_name_{event.id}"
     meal_hour_id = f"meal_hour_{event.id}"
     meal_date_id = f"meal_date_{event.id}"
     meal_type_id = f"meal_type_{event.id}"
     card_target = f"#cart_card_event_{event.id}"
+    time_target = card_target if is_eaten(event) else "#cart_events_list"
+    chosen_type = event.meal_type.value if event.meal_type else None
     return Div(
         Div(
             Form(
@@ -232,8 +297,8 @@ def EventHeader(event):
                     placeholder=f"Intake event #{event.id}",
                     aria_label="Event name",
                     cls="""
-                        w-full font-bold text-xl text-black
-                        px-0 py-0 border-0 rounded-none
+                        w-full font-extrabold text-[22px] leading-tight text-ink
+                        px-0 py-0 border-0 rounded-none truncate
                         bg-transparent shadow-none
                         focus:outline-none
                     """,
@@ -248,77 +313,78 @@ def EventHeader(event):
                 ),
                 cls="min-w-0 flex-1",
             ),
+            *save_recipe,
             _trash_button("Delete meal", open_modal_js(f"delete_meal_confirm_{event.id}")),
-            cls="flex items-center gap-2",
+            cls="flex items-center gap-0.5",
         ),
         Div(
             Form(
-                Input(
+                Label("Meal type", **{"for": meal_type_id}, style=_SR_ONLY_STYLE),
+                _pick(
+                    Select(
+                        # Explicit placeholder for the "not chosen" state: without it,
+                        # an event.meal_type of None would leave the <select> with no
+                        # <option selected>, and the browser marks the first option as
+                        # chosen even though the database has NULL (§7.14 of
+                        # code_conventions.md, decision 2026-09-11).
+                        Option("Meal type", value="", selected=(event.meal_type is None), disabled=True),
+                        *[
+                            Option(meal_type.value.capitalize(), value=meal_type.value, selected=(event.meal_type is meal_type))
+                            for meal_type in MealType
+                        ],
+                        id=meal_type_id,
+                        name="meal_type",
+                        aria_label="Meal type",
+                        data_inline_select="true",
+                        cls=_OVERLAY_SELECT_CLS,
+                        hx_post=f"/cart/event/{event.id}/meal_type",
+                        hx_trigger="change",
+                        hx_target=card_target,
+                        hx_swap="outerHTML",
+                    ),
+                    chosen_type.capitalize() if chosen_type else "Meal type",
+                    quiet=False,
+                    text_cls="font-semibold" if chosen_type else "font-medium text-muted",
+                ),
+                cls="contents",
+            ),
+            Form(
+                Span("on", cls="text-muted"),
+                _overlay_input(
+                    _when_text(meal_time),
+                    {},
+                    type="date",
+                    id=meal_date_id,
+                    value=meal_time.strftime("%Y-%m-%d"),
+                    name="meal_date",
+                    aria_label="Meal date",
+                    hx_post=f"/cart/event/{event.id}/meal_hour",
+                    hx_trigger="change",
+                    hx_include="closest form",
+                    hx_target=time_target,
+                    hx_swap="outerHTML",
+                ),
+                Span("at", cls="text-muted"),
+                _overlay_input(
+                    meal_time.strftime("%H:%M"),
+                    {"data_time_text": "true"},
                     type="time",
                     id=meal_hour_id,
                     value=meal_time.strftime("%H:%M"),
                     name="meal_hour",
                     aria_label="Meal time",
-                    cls=_PILL_FIELD_CLS,
+                    oninput="var t=this.parentNode.querySelector('[data-time-text]');if(t&&this.value)t.textContent=this.value;",
                     hx_post=f"/cart/event/{event.id}/meal_hour",
                     hx_trigger="blur",
                     hx_include="closest form",
-                    hx_target=card_target if is_eaten(event) else "#cart_events_list",
+                    hx_target=time_target,
                     hx_swap="outerHTML",
                 ),
-                Button(
-                    meal_time.strftime("%b %d"),
-                    type="button",
-                    aria_label="Change the meal date",
-                    cls=f"{_SOFT_BUTTON_CLS} rounded-full px-3 py-1.5",
-                    onclick=f"document.getElementById('meal_date_wrap_{event.id}').classList.toggle('hidden');",
-                ),
-                Div(
-                    Label("Meal date", cls="text-xs text-gray-600", **{"for": meal_date_id}),
-                    Input(
-                        type="date",
-                        id=meal_date_id,
-                        value=meal_time.strftime("%Y-%m-%d"),
-                        name="meal_date",
-                        aria_label="Meal date",
-                        cls=_PILL_FIELD_CLS,
-                        hx_post=f"/cart/event/{event.id}/meal_hour",
-                        hx_trigger="change",
-                        hx_include="closest form",
-                        hx_target=card_target if is_eaten(event) else "#cart_events_list",
-                        hx_swap="outerHTML",
-                    ),
-                    id=f"meal_date_wrap_{event.id}",
-                    cls="hidden w-full flex items-center gap-2",
-                ),
-                cls="flex flex-wrap items-center gap-2",
+                cls="contents",
             ),
-            Form(
-                Label("Meal type", **{"for": meal_type_id}, style=_SR_ONLY_STYLE),
-                Select(
-                    # Explicit placeholder for the "not chosen" state: without it,
-                    # an event.meal_type of None would leave the <select> with no
-                    # <option selected>, and the browser marks the first option as
-                    # chosen even though the database has NULL — the user would
-                    # confirm believing in a meal_type that was never saved (§7.14
-                    # of code_conventions.md, decision 2026-09-11). It should never
-                    # show except for time-slot gaps or an event created before this fix.
-                    Option("— Meal type —", value="", selected=(event.meal_type is None), disabled=True),
-                    *[Option(meal_type.value, value=meal_type.value, selected=(event.meal_type is meal_type)) for meal_type in MealType],
-                    id=meal_type_id,
-                    name="meal_type",
-                    aria_label="Meal type",
-                    cls=_PILL_FIELD_CLS,
-                    hx_post=f"/cart/event/{event.id}/meal_type",
-                    hx_trigger="change",
-                    hx_target=card_target,
-                    hx_swap="outerHTML",
-                    onchange="this.blur();",
-                ),
-            ),
-            cls="flex flex-wrap items-center gap-2",
+            cls="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[15px]",
         ),
-        cls="flex flex-col gap-2",
+        cls="flex flex-col gap-1.5",
     )
 
 
@@ -357,12 +423,133 @@ def _eaten_plate_totals(portions) -> dict:
     }
 
 
+_SURE_LEGEND = (("sure", 1.0), ("so-so", 0.5), ("rough", 0.0))
+
+
+def _macro_dot(color: str, big: bool = False):
+    size = "w-2.5 h-2.5" if big else "w-[7px] h-[7px]"
+    return Span(cls=f"inline-block {size} rounded-full mr-1 shrink-0", style=f"background-color:{color};", aria_hidden="true")
+
+
+def _percent(value) -> str:
+    return f"{float(value) * 100:.0f} %"
+
+
+def MacrosReliabilityModal(event, portions, metrics, amount_confidence, quality_confidence):
+    """`How sure?` of the macros summary (frontend_conventions.md §9.5): what each
+    dot is made of (measurement §6.2) and which ingredients lower it.
+
+    The carbs as a range, the two signals every macro shares (how much of the
+    food was weighed and how much has published macros), each macro's coverage
+    with its dot, and per ingredient how it was measured, where its macros come
+    from and its carbs margin.
+    """
+    modal_id = f"macros_reliability_{event.id}"
+    low, high = carbs_range(portions)
+
+    def signal(label, value, hint):
+        return Div(
+            Div(
+                Span(label, cls="text-sm font-semibold text-ink"),
+                Span(_percent(value), cls="text-sm font-bold tabular-nums text-ink"),
+                cls="flex items-baseline justify-between gap-2",
+            ),
+            Div(
+                Div(cls="h-full rounded-full bg-ink", style=f"width:{max(0.0, min(1.0, float(value))) * 100:.0f}%"),
+                cls="h-1.5 rounded-full bg-line-soft overflow-hidden",
+            ),
+            P(hint, cls="text-xs text-muted"),
+            cls="flex flex-col gap-1",
+        )
+
+    macro_rows = []
+    for macro_key, label, coverage_key in MACRO_KEYS:
+        coverage = metrics[coverage_key]
+        total = sum(_portion_macro(portion, macro_key) for portion in portions)
+        macro_rows.append(
+            Tr(
+                Td(Span(_macro_dot(macro_color(coverage, amount_confidence, quality_confidence)), label,
+                        cls="inline-flex items-center"), cls="py-1.5"),
+                Td(f"{total:.1f} g", cls="py-1.5 text-right tabular-nums font-semibold"),
+                Td(_percent(coverage), cls="py-1.5 text-right tabular-nums text-muted"),
+                cls="border-b border-line-soft last:border-b-0",
+            )
+        )
+
+    # One line per food and how it was measured: the same food split in two
+    # rows reads as one.
+    ingredients = {}
+    for portion in portions:
+        key = (portion_name(portion), portion.amount_method, portion.source.macros_source)
+        ingredients.setdefault(key, [0.0, portion])[0] += portion_intake_amount(portion)
+    ingredient_rows = [
+        Div(
+            Div(
+                Span(name, cls="text-sm font-semibold text-ink min-w-0 truncate"),
+                Span(f"± {portion_carbs_margin(sample) * 100:.0f} %", cls="text-xs font-semibold text-muted shrink-0 tabular-nums"),
+                cls="flex items-baseline justify-between gap-2",
+            ),
+            P(
+                f"{amount:.0f} g · "
+                f"{AMOUNT_METHOD_LABELS.get(method, NOT_GIVEN_LABEL) if method else 'Amount not given'} · "
+                f"{MACROS_SOURCE_LABELS.get(source, NOT_GIVEN_LABEL) if source else 'Macros source not given'}",
+                cls="text-xs text-muted",
+            ),
+            cls="flex flex-col py-2 border-b border-line-soft last:border-b-0",
+        )
+        for (name, method, source), (amount, sample) in sorted(
+            ingredients.items(), key=lambda item: -portion_carbs_margin(item[1][1])
+        )
+    ]
+
+    return ModalLayer(
+        Div(
+            P("How sure are these macros?", cls="text-lg font-semibold"),
+            modal_icon_button("×", aria_label="Close", onclick=close_modal_js(modal_id)),
+            cls="flex items-start justify-between gap-2",
+        ),
+        Div(
+            Span("Carbs", cls="text-xs font-semibold text-muted"),
+            P(f"{low:.0f} – {high:.0f} g", cls="text-2xl font-extrabold text-ink tabular-nums"),
+            P("Each ingredient's carbs, give or take its margin.", cls="text-xs text-muted"),
+            cls="flex flex-col",
+        ),
+        signal("Weighed", amount_confidence, "Of the food, by weight, what was weighed: a scale or the package."),
+        signal("Published macros", quality_confidence, "Of the food, what has macros from a label, an official source or Open Food Facts."),
+        Div(
+            P("By macro", cls="web_section_label"),
+            Table(
+                Thead(Tr(
+                    Th("", cls="text-left"),
+                    Th("Total", cls="text-right font-medium"),
+                    Th("Known in", cls="text-right font-medium"),
+                    cls="text-xs text-muted",
+                )),
+                Tbody(*macro_rows),
+                cls="w-full text-sm",
+            ),
+            P("Known in: share of the food, by weight, whose macros include it.", cls="text-xs text-muted"),
+            cls="flex flex-col gap-1",
+        ),
+        Div(
+            P("By ingredient", cls="web_section_label"),
+            *ingredient_rows,
+            cls="flex flex-col",
+        )
+        if ingredient_rows
+        else None,
+        modal_id=modal_id,
+        card_cls="gap-4 max-h-[85vh] overflow-y-auto",
+    )
+
+
 def MacrosSummary(event, portions, compact: bool = False):
-    """The meal's macros. The full summary shows what was served and, under it,
-    what is going to be eaten: the served totals of each plate scaled in the
-    browser by its `Eaten` field, before confirming (frontend_conventions.md
-    §7.14). Nothing of it is stored; coverage and the colours stay on the
-    served amounts."""
+    """The meal's macros. The full summary shows the carbs large and the rest in a
+    row, each with a dot that says how sure it is (green to red: coverage, amount
+    and macros quality, measurement §6.2). Under what was served, what is going
+    to be eaten: the served totals of each plate scaled in the browser by its
+    `Eaten` field, before confirming (frontend_conventions.md §7.14). Nothing of
+    it is stored; coverage and the colours stay on the served amounts."""
     total_amount = sum(portion_intake_amount(p) for p in portions)
     inferred_metrics = calculate_macro_summary_metrics(portions)
     total_calories = sum(_portion_calories(portion) for portion in portions)
@@ -373,100 +560,112 @@ def MacrosSummary(event, portions, compact: bool = False):
     # Depends on the food, so it is always live (measurement §6.9.4).
     quality_confidence = inferred_metrics["quality_confidence"]
 
-    compact_keys = {"carbs", "proteins", "fats", "fiber"}
-    pills = []
-    pill_cls = (
-        "rounded-md px-1.5 py-1 text-[10px] leading-tight flex justify-between gap-1.5"
-        if compact
-        else "rounded-md px-2 py-1 text-xs md:rounded-lg md:px-3 md:py-2 md:text-sm flex justify-between gap-2"
-    )
-    for macro_key, label, coverage_key in MACRO_KEYS:
-        if compact and macro_key not in compact_keys:
-            continue
+    if compact:
+        compact_keys = {"carbs", "proteins", "fats", "fiber"}
+        pills = []
+        for macro_key, label, coverage_key in MACRO_KEYS:
+            if macro_key not in compact_keys:
+                continue
+            total = sum(_portion_macro(portion, macro_key) for portion in portions)
+            coverage = inferred_metrics[coverage_key]
+            pills.append(
+                Div(
+                    Span(label, cls="font-semibold"),
+                    Span(f"{total:.1f} g"),
+                    style=(
+                        f"background-color: {macro_color(coverage, amount_confidence, quality_confidence)}; "
+                        f"color: {macro_text_color(coverage, amount_confidence, quality_confidence)};"
+                    ),
+                    cls="rounded-md px-1.5 py-1 text-[10px] leading-tight flex justify-between gap-1.5",
+                )
+            )
+        return Div(
+            Span(f"Total: {total_amount:.1f} g | {total_calories:.0f} kcal", cls="text-[10px] text-gray-700 md:text-xs"),
+            Div(*pills, cls="grid grid-cols-2 md:grid-cols-2 gap-1"),
+            cls="flex flex-col gap-2",
+        )
+
+    def figures(macro_key, label, coverage_key):
         total = sum(_portion_macro(portion, macro_key) for portion in portions)
-
         coverage = inferred_metrics[coverage_key]
+        color = macro_color(coverage, amount_confidence, quality_confidence)
+        title = (
+            f"Known {label.lower()} in {coverage * 100:.1f}% of ingredient amount | "
+            f"Strictly weighted confidence: {float(amount_confidence) * 100:.1f}% | "
+            f"Macros quality confidence: {float(quality_confidence) * 100:.1f}%"
+        )
+        return total, color, title
 
-        label_block = Span(label, cls="font-semibold")
-        if not compact:
-            label_block = Div(
-                Span(label, cls="font-semibold"),
-                Button(
-                    "?",
-                    type="button",
-                    title=f"Coverage: {coverage * 100:.1f}%",
-                    onclick=f"alert('Coverage: {coverage * 100:.1f}%');",
-                    cls="""
-                        rounded-full border border-current/50 bg-white/40
-                        h-4 w-4 md:h-5 md:w-5
-                        text-[10px] md:text-xs
-                        p-0 leading-none cursor-pointer
-                        flex items-center justify-center
-                    """,
-                ),
-                cls="flex items-center gap-1"
-            )
-
-        pills.append(
+    carbs_key, carbs_label, carbs_coverage = MACRO_KEYS[0]
+    carbs_total, carbs_color, carbs_title = figures(carbs_key, carbs_label, carbs_coverage)
+    others = []
+    for macro_key, label, coverage_key in MACRO_KEYS[1:]:
+        total, color, title = figures(macro_key, label, coverage_key)
+        others.append(
             Div(
-                label_block,
-                Span(f"{total:.1f} g")
-                if compact
-                else Span(
-                    Span(f"{total:.1f} g", data_eaten_value=macro_key),
-                    # Shown only while something is left on a plate.
-                    Span(f"of {total:.1f}", data_served_note="", cls="hidden text-[10px] md:text-xs opacity-75"),
-                    cls="flex flex-col items-end leading-tight",
+                Span("Sat. fat" if macro_key == "saturated" else label, cls="block text-[11px] text-muted"),
+                Div(
+                    _macro_dot(color),
+                    Span(f"{total:.1f}", data_eaten_value=macro_key, data_eaten_bare="true"),
+                    cls="flex items-center text-[15px] font-bold tabular-nums",
                 ),
-                style=(
-                    f"background-color: {macro_color(coverage, amount_confidence, quality_confidence)}; "
-                    f"color: {macro_text_color(coverage, amount_confidence, quality_confidence)};"
-                ),
-                title=(
-                    f"Known {label.lower()} in "
-                    f"{coverage * 100:.1f}% of ingredient amount | "
-                    f"Strictly weighted confidence: {float(amount_confidence) * 100:.1f}% | "
-                    f"Macros quality confidence: {float(quality_confidence) * 100:.1f}%"
-                ),
-                cls=pill_cls,
+                # Shown only while something is left on a plate.
+                Span(f"of {total:.1f}", data_served_note="", cls="hidden text-[10px] text-muted"),
+                title=title,
+                cls="min-w-0",
             )
         )
 
-    header = (
-        Span(f"Total: {total_amount:.1f} g | {total_calories:.0f} kcal", cls="text-[10px] text-gray-700 md:text-xs")
-        if compact
-        else Div(
-            Div(
-                H3("Meal macros", cls="font-semibold text-sm md:text-base"),
-                Span(
-                    f"Served: {total_amount:.1f} g | {total_calories:.0f} kcal",
-                    cls="text-xs md:text-sm text-gray-700",
-                ),
-                cls="flex items-center justify-between gap-2",
-            ),
-            Span(
-                Span("Eating: ", cls="font-semibold"),
-                Span("", data_eaten_total=""),
-                data_eaten_line="",
-                cls="hidden self-end text-xs md:text-sm text-gray-900",
-            ),
-            cls="flex flex-col gap-0.5",
-        )
-    )
-
-    eaten_attrs = (
-        {}
-        if compact
-        else {
-            "data_eaten_summary": str(event.id),
-            "data_eaten_plates": json.dumps(_eaten_plate_totals(portions), separators=(",", ":")),
-        }
-    )
     return Div(
-        header,
-        Div(*pills, cls="grid grid-cols-2 md:grid-cols-2 gap-1" if compact else "grid grid-cols-2 gap-1 md:gap-2"),
-        cls="flex flex-col gap-2",
-        **eaten_attrs,
+        Div(
+            Div(
+                Span("Carbs", cls="block text-xs font-semibold text-muted"),
+                Div(
+                    _macro_dot(carbs_color, big=True),
+                    Span(f"{carbs_total:.1f}", data_eaten_value=carbs_key, data_eaten_bare="true"),
+                    Span("g", cls="text-base font-bold ml-0.5"),
+                    cls="flex items-center text-4xl font-extrabold leading-none tabular-nums",
+                ),
+                Span(f"of {carbs_total:.1f} g", data_served_note="", cls="hidden text-xs text-muted"),
+                title=carbs_title,
+            ),
+            Div(
+                Span(f"{total_calories:.0f} kcal", cls="block text-[15px] font-bold text-ink"),
+                Span(f"Served: {total_amount:.1f} g", cls="block"),
+                Span(
+                    Span("Eating: ", cls="font-semibold"),
+                    Span("", data_eaten_total=""),
+                    data_eaten_line="",
+                    cls="hidden text-ink",
+                ),
+                cls="text-right text-[13px] text-muted leading-snug",
+            ),
+            cls="flex items-end justify-between gap-3",
+        ),
+        Div(*others, cls="grid grid-cols-5 gap-1 pt-2.5 border-t border-line-soft"),
+        Div(
+            *[
+                Span(_macro_dot(macro_color(level, level, level)), word, cls="inline-flex items-center")
+                for word, level in _SURE_LEGEND
+            ],
+            Button(
+                "How sure? ›",
+                type="button",
+                aria_label="See how sure each macro is",
+                cls="ml-auto bg-transparent border-0 p-0 text-xs font-semibold text-ink underline "
+                "decoration-line underline-offset-4 cursor-pointer",
+                onclick=open_modal_js(f"macros_reliability_{event.id}"),
+            )
+            if portions
+            else None,
+            cls="flex items-center gap-3 text-xs text-muted",
+        ),
+        MacrosReliabilityModal(event, portions, inferred_metrics, amount_confidence, quality_confidence)
+        if portions
+        else None,
+        data_eaten_summary=str(event.id),
+        data_eaten_plates=json.dumps(_eaten_plate_totals(portions), separators=(",", ":")),
+        cls="flex flex-col gap-2.5 pt-3 border-t-[5px] border-ink",
     )
 
 
@@ -490,6 +689,7 @@ def _unit_options(default_portion_base: float | None, base_unit: str):
                 selected=True,
                 data_factor=f"{default_portion_base:.6f}",
                 data_unit_label="serving",
+                data_short_text="serving",
             )
         )
     options.extend(
@@ -500,18 +700,21 @@ def _unit_options(default_portion_base: float | None, base_unit: str):
                 selected=default_portion_base is None,
                 data_factor=f"{AmountInputUnit.GRAMS.grams_factor:.6f}",
                 data_unit_label=one_label,
+                data_short_text=one_label,
             ),
             Option(
                 f"lb ({AmountInputUnit.LB.grams_factor:.2f}{base_unit})",
                 value=AmountInputUnit.LB.value,
                 data_factor=f"{AmountInputUnit.LB.grams_factor:.6f}",
                 data_unit_label="lb",
+                data_short_text="lb",
             ),
             Option(
                 f"oz ({AmountInputUnit.OZ.grams_factor:.2f}{base_unit})",
                 value=AmountInputUnit.OZ.value,
                 data_factor=f"{AmountInputUnit.OZ.grams_factor:.6f}",
                 data_unit_label="oz",
+                data_short_text="oz",
             ),
         ]
     )
@@ -582,12 +785,9 @@ def OffsetControl(event, control_id, offset_minutes, eaten_at, post_url, card_ta
         switch = dict(hx_post=post_url, hx_target=card_target, hx_swap="outerHTML", **switch_sync,
                       hx_vals=json.dumps({"offset_mode": "time", "eaten_time": time_value}))
     else:
-        switch = dict(onclick=(
-            f"var c=document.getElementById('{control_id}');c.dataset.mode='time';"
-            f"document.getElementById('{minutes_id}').classList.add('hidden');"
-            f"var t=document.getElementById('{time_id}');t.classList.remove('hidden');"
-            f"document.getElementById('{control_id}_unit').textContent='';this.textContent='Min';t.focus();"
-        ))
+        # Nothing to save yet: the switch only swaps the field, both ways, and the
+        # browser remembers it (static/js/cart_offset.js).
+        switch = dict(onclick=f"dbOffsetToggle('{control_id}')")
 
     if is_time:
         result = "out of range" if offset_minutes is None else f"{int(offset_minutes):+d} min"
@@ -622,18 +822,20 @@ def OffsetControl(event, control_id, offset_minutes, eaten_at, post_url, card_ta
             hx_trigger="blur changed",
             **common,
         ),
-        Span(result, id=f"{control_id}_unit", cls="text-xs text-gray-600 whitespace-nowrap"),
+        Span(result, id=f"{control_id}_unit", cls="text-[13px] text-muted whitespace-nowrap"),
         Button(
             # Names the form it switches to; the active one is the field itself.
             "Min" if is_time else "Time",
             type="button",
             aria_label="Switch between minutes and exact time",
             title="Switch between minutes and exact time",
-            cls="px-2 py-1 rounded-lg border border-line text-xs text-gray-700 shrink-0 cursor-pointer",
+            cls="h-7 px-2.5 rounded-lg border border-line bg-surface text-xs font-semibold text-ink shrink-0 cursor-pointer",
+            data_offset_switch="true",
             **switch,
         ),
         id=control_id,
         data_mode="time" if is_time else "minutes",
+        data_offset_local="true" if not is_time and not time_value else None,
         cls="flex items-center gap-1.5",
     )
 
@@ -648,14 +850,14 @@ def EndControl(control_id, ended_at, timezone_name, post_url, card_target, label
     common = dict(hx_post=post_url, hx_target=card_target, hx_swap="outerHTML", hx_sync=f"#{control_id}:replace")
     time_id = f"{control_id}_time"
     return Div(
-        Label(label, cls="text-xs text-gray-600", **{"for": time_id}),
+        Label(label, cls="text-[13px] text-muted", **{"for": time_id}),
         Input(
             type="time",
             id=time_id,
             name="ended_time",
             value=ended_time_text(ended_at, timezone_name),
             aria_label=f"{aria_name} end time",
-            cls="web_input border border-line rounded-xl px-2 py-1.5 text-sm w-auto",
+            cls=f"{_QUIET_NUMBER_CLS} text-sm font-bold w-auto",
             hx_vals=json.dumps({"end_mode": "time"}),
             # On leaving the field, as the offset's time (§4); not if it did not change.
             hx_trigger="blur changed",
@@ -666,7 +868,7 @@ def EndControl(control_id, ended_at, timezone_name, post_url, card_target, label
             type="button",
             aria_label=f"Set the {aria_name.lower()} end to now",
             title="Set to now",
-            cls=f"{_SOFT_BUTTON_CLS} px-3 py-1.5 text-xs font-semibold shrink-0",
+            cls=f"{_SOFT_BUTTON_CLS} h-7 px-2.5 text-xs font-semibold shrink-0 rounded-lg",
             hx_vals=json.dumps({"end_mode": "now"}),
             **common,
         ),
@@ -706,8 +908,7 @@ def _ApplyAllButton(plate, offset_input_id, card_target):
         "Apply all",
         type="button",
         aria_label="Apply this offset to the whole plate",
-        cls="px-3 py-2 rounded-xl text-xs font-semibold text-white shrink-0 cursor-pointer",
-        style="background-color:#1d4ed8;border-color:#1d4ed8;",
+        cls="h-7 px-2.5 rounded-lg bg-ink text-white text-xs font-semibold shrink-0 cursor-pointer",
         hx_post=f"/cart/plate/{plate.id}/apply_offset",
         hx_target=card_target,
         hx_swap="outerHTML",
@@ -721,7 +922,8 @@ def _ApplyAllButton(plate, offset_input_id, card_target):
 
 
 def _MoveIngredientSelect(plate, plates, plate_labels, portion_id, item_key, ingredient_name, card_target):
-    """`Move` selector: change the portion's plate (§7.5).
+    """`Move` selector: change the portion's plate (§7.5), as an icon beside the
+    row's delete.
 
     The `+ New plate` option (value 0) creates the plate on the spot and
     moves the row into it. The current plate is left out of the list: moving
@@ -739,20 +941,18 @@ def _MoveIngredientSelect(plate, plates, plate_labels, portion_id, item_key, ing
         options.append(Option(plate_labels.get(other.id, ""), value=str(other.id)))
     options.append(Option("+ New plate", value="0"))
 
-    return Div(
-        Label("Plate", cls="text-xs text-gray-600 w-24 shrink-0", **{"for": move_id}),
+    return MovePlateIcon(
         Select(
             *options,
             id=move_id,
             name="target_plate_id",
             aria_label=f"Move {ingredient_name} to another plate",
-            cls=f"{_FIELD_CLS} flex-1 min-w-0",
+            cls=MOVE_PLATE_SELECT_CLS,
             hx_post=f"/cart/portion/{portion_id}/move",
             hx_trigger="change",
             hx_target=card_target,
             hx_swap="outerHTML",
-        ),
-        cls="flex items-center gap-2"
+        )
     )
 
 
@@ -800,12 +1000,12 @@ def _SaveRecipeButton(modal_id, label, aria_label, default_name, post_path, card
 
 
 def PlateHeader(event, plate, display_name, card_target, has_portions=False):
-    """Header of a plate (§7.3): title, offset, `Apply all`, `Save as recipe`
-    and delete.
+    """Header of a plate (§7.3): its name, edited where it is, with save as recipe
+    and delete beside it; under it, the offset with `Time` and `Apply all`, kept
+    on the left, away from save and delete (frontend §9.5).
 
-    The title is edited like the event's (same control, autosave on blur).
-    Clearing it returns the plate to its derived name, which is what is shown
-    as the placeholder. `Save as recipe` only appears when the plate has
+    Clearing the name returns the plate to its derived name, which is what is
+    shown as the placeholder. `Save as recipe` only appears when the plate has
     ingredients: an empty plate has nothing to save (§7.13).
     """
     name_input_id = f"plate_name_{plate.id}"
@@ -815,11 +1015,7 @@ def PlateHeader(event, plate, display_name, card_target, has_portions=False):
     return Div(
         Div(
             Form(
-                Label(
-                    "Plate name",
-                    **{"for": name_input_id},
-                    style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;",
-                ),
+                Label("Plate name", **{"for": name_input_id}, style=_SR_ONLY_STYLE),
                 Input(
                     type="text",
                     id=name_input_id,
@@ -829,10 +1025,10 @@ def PlateHeader(event, plate, display_name, card_target, has_portions=False):
                     placeholder=display_name,
                     aria_label="Plate name",
                     cls="""
-                        w-full font-semibold text-black truncate
+                        w-full font-bold text-base text-ink truncate
                         px-0 py-0 border-0 rounded-none
                         bg-transparent shadow-none
-                        focus:outline-none
+                        focus:outline-none placeholder:text-ink
                     """,
                     style="background:transparent;border-color:transparent;box-shadow:none;",
                     hx_post=f"/cart/plate/{plate.id}/name",
@@ -847,11 +1043,24 @@ def PlateHeader(event, plate, display_name, card_target, has_portions=False):
                 # the controls out of the card on mobile (§7.9).
                 cls="min-w-0 flex-1",
             ),
+            *(
+                _SaveRecipeButton(
+                    f"save_recipe_confirm_{plate.id}",
+                    _bookmark_icon(),
+                    "Save this plate as a recipe",
+                    display_name,
+                    f"/cart/plate/{plate.id}/recipe",
+                    card_target,
+                    _ICON_BUTTON_CLS,
+                )
+                if has_portions and not is_eaten(event)
+                else ()
+            ),
             _trash_button("Delete plate", open_modal_js(confirm_id)),
-            cls="flex items-center gap-2",
+            cls="flex items-center gap-0.5 min-h-[30px]",
         ),
         Div(
-            Label("Offset", cls="text-xs text-gray-600", **{"for": f"{offset_input_id}_minutes"}),
+            Label("Offset", cls="text-[13px] text-muted", **{"for": f"{offset_input_id}_minutes"}),
             OffsetControl(
                 event,
                 offset_input_id,
@@ -860,22 +1069,9 @@ def PlateHeader(event, plate, display_name, card_target, has_portions=False):
                 f"/cart/plate/{plate.id}/offset",
                 card_target,
                 "Plate",
-                "web_input border border-line rounded-xl px-2 py-1.5 w-16 text-sm",
+                f"{_QUIET_NUMBER_CLS} w-11 text-[15px] text-right",
             ),
             _ApplyAllButton(plate, offset_input_id, card_target),
-            *(
-                _SaveRecipeButton(
-                    f"save_recipe_confirm_{plate.id}",
-                    "Save as recipe",
-                    "Save this plate as a recipe",
-                    display_name,
-                    f"/cart/plate/{plate.id}/recipe",
-                    card_target,
-                    f"{_SOFT_BUTTON_CLS} px-3 py-2 text-xs font-semibold shrink-0",
-                )
-                if has_portions and not is_eaten(event)
-                else ()
-            ),
             cls="flex items-center gap-2 flex-wrap",
         ),
         ConfirmActionModal(
@@ -891,17 +1087,18 @@ def PlateHeader(event, plate, display_name, card_target, has_portions=False):
                 onclick=close_modal_js(confirm_id),
             ),
         ),
-        cls="flex flex-col gap-1.5"
+        cls="flex flex-col gap-1.5",
     )
 
 
-def PlateBlock(event, plate, plate_portions, plates, plate_labels, preparation=None, *, with_end=False):
-    """A plate inside the event card: its header and its rows.
+def PlateBlock(event, plate, plate_portions, plates, plate_labels, preparation=None, *, number=1, end=None):
+    """A plate inside the event card: its number on a rail that runs down its
+    rows, its header, its rows and, at the bottom, `end` (frontend §9.5).
 
     The header is always drawn, also for a single unnamed plate (§7.2,
-    decision 2026-10-10): the plate's offset and `Apply all` live there.
-    `with_end` adds the plate's end at the bottom; the last plate has none,
-    because it ends with its meal (§7.16).
+    decision 2026-10-10): the plate's offset and `Apply all` live there. The
+    end is the plate's own for all but the last, and the meal's for the last
+    (§7.16).
     """
     card_target = f"#cart_card_event_{event.id}"
     grouped = group_portions(plate_portions)
@@ -933,31 +1130,32 @@ def PlateBlock(event, plate, plate_portions, plates, plate_labels, preparation=N
         return result
 
     return Div(
-        PlateHeader(event, plate, plate_labels[plate.id], card_target, has_portions=bool(plate_portions)),
-        *[
-            IngredientRow(
-                event,
-                plate,
-                item,
-                plates=plates,
-                plate_labels=plate_labels,
-                differences=_differences(item),
-                to_confirm=(preparation or {}).get(int(item["sample"].id)),
-            )
-            for item in grouped
-        ],
-        EndControl(
-            f"plate_end_{plate.id}",
-            plate.ended_at,
-            event.timezone_at_event,
-            f"/cart/plate/{plate.id}/end",
-            card_target,
-            "Plate ended",
-            "Plate",
-        ) if with_end else "",
+        Div(
+            Span(str(number), cls="w-[30px] h-[30px] rounded-full bg-ink text-white flex items-center justify-center font-extrabold text-sm"),
+            Div(cls="w-0.5 flex-1 bg-line rounded-full mt-1.5"),
+            cls="flex flex-col items-center",
+            aria_hidden="true",
+        ),
+        Div(
+            PlateHeader(event, plate, plate_labels[plate.id], card_target, has_portions=bool(plate_portions)),
+            *[
+                IngredientRow(
+                    event,
+                    plate,
+                    item,
+                    plates=plates,
+                    plate_labels=plate_labels,
+                    differences=_differences(item),
+                    to_confirm=(preparation or {}).get(int(item["sample"].id)),
+                )
+                for item in grouped
+            ],
+            end,
+            cls="min-w-0 flex flex-col gap-2 pb-4",
+        ),
         # The history opens a meal at one of its plates (frontend §9.14).
         id=f"plate_block_{plate.id}",
-        cls="flex flex-col gap-2 border border-line rounded-2xl p-2.5 bg-white/30 scroll-mt-24",
+        cls="grid grid-cols-[30px_minmax(0,1fr)] gap-x-2.5 scroll-mt-24",
     )
 
 
@@ -1186,7 +1384,7 @@ def IngredientSettingsModal(event, plate, sample, item_key, ingredient_name, pla
             cls="group pt-3 border-t border-line-soft",
         ),
         _settings_group(
-            "Timing and plate",
+            "Timing",
             Div(
                 Label("Offset", cls="text-xs text-gray-600 w-24 shrink-0", **{"for": f"{offset_input_id}_minutes"}),
                 OffsetControl(
@@ -1201,9 +1399,6 @@ def IngredientSettingsModal(event, plate, sample, item_key, ingredient_name, pla
                 ),
                 cls="flex items-center gap-2 flex-wrap",
             ),
-            _MoveIngredientSelect(
-                plate, plates, plate_labels or {}, portion_id, item_key, ingredient_name, card_target
-            ),
         ),
         modal_secondary_button("Done", cls="w-full py-2.5", onclick=close_modal_js(modal_id)),
         modal_id=modal_id,
@@ -1212,11 +1407,12 @@ def IngredientSettingsModal(event, plate, sample, item_key, ingredient_name, pla
 
 
 def IngredientRow(event, plate, grouped_item, plates=(), plate_labels=None, differences=(), to_confirm=None):
-    """Row of an ingredient inside a plate: its name, how it was prepared, its
-    amount and `Strictly weighted`. The rest lives in
-    `IngredientSettingsModal`, behind `Adjust` (frontend_conventions.md §7.1).
-    `to_confirm` holds the values offered for each missing preparation field;
-    with it, the row shows the preparation to confirm.
+    """Row of an ingredient inside a plate, as a white card (frontend §9.5): its
+    name with delete, how it was prepared, its amount with the unit and the grams
+    it makes, and `From` (how the amount was obtained, U2) with `Adjust`. The rest
+    lives in `IngredientSettingsModal`, behind `Adjust` (§7.1). `to_confirm`
+    holds the values offered for each missing preparation field; with it, the
+    row shows the preparation to confirm.
     """
     sample = grouped_item["sample"]
     portion_id = int(sample.id)
@@ -1225,46 +1421,88 @@ def IngredientRow(event, plate, grouped_item, plates=(), plate_labels=None, diff
     amount = float(grouped_item["total_amount_g"] or 0.0)
     if unit_g is not None:
         units_count = amount / unit_g if unit_g > 0 else 0.0
-        side_label = "serving"
     else:
         # No serving: the selector offers grams and the amount is shown in grams.
         units_count = amount
-        side_label = unit_label
     # The key carries the plate and the portion: each row needs its own ids.
     item_key = f"{plate.id}_{portion_id}"
     display_input_id = f"display_input_{item_key}"
     grams_input_id = f"grams_input_{item_key}"
     unit_select_id = f"unit_select_{item_key}"
-    side_unit_id = f"side_unit_{item_key}"
     default_display = f"{units_count:.2f}".replace(".", ",")
     confirm_id = f"delete_food_confirm_{item_key}"
     ingredient_name = portion_name(sample)
     card_target = f"#cart_card_event_{event.id}"
     summary = _preparation_summary(sample)
+    unit_options = _unit_options(unit_g, unit_label)
+    # The row says only the unit ("serving"); the grams it makes go beside it.
+    unit_text = "serving" if unit_g is not None else unit_label
 
     return Div(
         Div(
             Div(
-                Div(ingredient_name, cls="font-semibold leading-snug"),
+                Div(ingredient_name, cls="text-[15px] font-bold leading-snug"),
                 Span(
                     " · ".join(f"{label}: {value or '—'}" for label, value in differences),
                     cls="text-[11px] text-amber-700",
                 ) if differences else None,
                 Span(
                     summary or "Preparation not set",
-                    cls=f"text-xs {'text-gray-600' if summary else 'text-gray-400'}",
+                    cls=f"text-[12.5px] {'text-muted' if summary else 'text-gray-400'}",
                 ),
                 cls="flex flex-col min-w-0 flex-1",
             ),
+            _MoveIngredientSelect(
+                plate, plates, plate_labels or {}, portion_id, item_key, ingredient_name, card_target
+            ),
+            _trash_button("Delete food", open_modal_js(confirm_id)),
+            cls="flex items-start gap-0.5",
+        ),
+        Form(
+            Input(
+                type="text",
+                inputmode="decimal",
+                id=display_input_id,
+                name="amount_value",
+                value=default_display,
+                aria_label=f"Amount for {ingredient_name}",
+                cls=f"{_QUIET_NUMBER_CLS} w-12 shrink-0 text-xl text-right",
+                hx_post=f"/cart/portion/{portion_id}/amount",
+                hx_trigger="change",
+                hx_include="closest form",
+                hx_target=card_target,
+                hx_swap="outerHTML",
+                oninput=f"dbRecalcGrams('{display_input_id}','{unit_select_id}','{grams_input_id}')",
+                onclick="this.select()",
+            ),
+            # Presentation-only helper: it is not submitted (no name); the
+            # server converts `amount_value` + `amount_unit` itself (§7.13).
+            Input(type="hidden", id=grams_input_id, value=f"{amount:.6f}"),
+            _pick(
+                Select(
+                    *unit_options,
+                    id=unit_select_id,
+                    name="amount_unit",
+                    data_display_id=display_input_id,
+                    data_grams_id=grams_input_id,
+                    data_persist_key=f"cart_unit_{item_key}",
+                    data_inline_select="true",
+                    aria_label=f"Unit selector for {ingredient_name}",
+                    cls=_OVERLAY_SELECT_CLS,
+                    onchange=f"dbRecalcDisplayFromGrams('{display_input_id}','{unit_select_id}','{grams_input_id}')",
+                ),
+                unit_text,
+                text_cls="text-[15px] font-semibold shrink-0",
+            ),
+            Span(f"{amount:.0f} g", cls="text-[12.5px] text-muted whitespace-nowrap") if unit_g is not None else None,
             Button(
                 "Adjust",
                 type="button",
                 aria_label=f"Adjust {ingredient_name}",
-                cls=f"{_SOFT_BUTTON_CLS} px-3 py-1.5 text-xs font-medium shrink-0",
+                cls="ml-auto self-center shrink-0 text-[13px] font-semibold text-ink underline decoration-line underline-offset-4 bg-transparent border-0 py-1 pl-1 cursor-pointer",
                 onclick=open_modal_js(f"ingredient_settings_{item_key}"),
             ),
-            _trash_button("Delete food", open_modal_js(confirm_id)),
-            cls="flex items-start gap-1.5",
+            cls="flex items-baseline gap-1.5 pr-1",
         ),
         PreparationToConfirm(
             to_confirm,
@@ -1275,46 +1513,11 @@ def IngredientRow(event, plate, grouped_item, plates=(), plate_labels=None, diff
         )
         if to_confirm
         else None,
-        Form(
-            Input(
-                type="text",
-                inputmode="decimal",
-                id=display_input_id,
-                name="amount_value",
-                value=default_display,
-                aria_label=f"Amount for {ingredient_name}",
-                cls=f"{_FIELD_CLS} w-20",
-                hx_post=f"/cart/portion/{portion_id}/amount",
-                hx_trigger="change",
-                hx_include="closest form",
-                hx_target=card_target,
-                hx_swap="outerHTML",
-                oninput=f"dbRecalcGrams('{display_input_id}','{unit_select_id}','{grams_input_id}')",
-                onclick="this.select()",
-            ),
-            Span(side_label, id=side_unit_id, cls="text-xs text-gray-600"),
-            # Presentation-only helper: it is not submitted (no name); the
-            # server converts `amount_value` + `amount_unit` itself (§7.13).
-            Input(type="hidden", id=grams_input_id, value=f"{amount:.6f}"),
-            Select(
-                *_unit_options(unit_g, unit_label),
-                id=unit_select_id,
-                name="amount_unit",
-                data_display_id=display_input_id,
-                data_grams_id=grams_input_id,
-                data_side_unit_id=side_unit_id,
-                data_persist_key=f"cart_unit_{item_key}",
-                aria_label=f"Unit selector for {ingredient_name}",
-                cls=f"{_FIELD_CLS} ml-auto min-w-0",
-                onchange=f"dbRecalcDisplayFromGrams('{display_input_id}','{unit_select_id}','{grams_input_id}','{side_unit_id}')",
-            ),
-            cls="flex items-center gap-2",
-        ),
         Div(
-            Label("Amount from", cls="text-xs text-gray-600 shrink-0", **{"for": amount_method_select_id(portion_id)}),
+            Label("From", cls="text-[12.5px] text-muted shrink-0", **{"for": amount_method_select_id(portion_id)}),
             GuideHelpButton("amount_method", "Amount from"),
             PortionAmountMethodSelect(event.id, sample, ingredient_name),
-            cls="flex items-center gap-2",
+            cls="flex items-center gap-1.5 pt-1.5 border-t border-line-soft min-w-0",
         ),
         ConfirmActionModal(
             modal_id=confirm_id,
@@ -1332,7 +1535,7 @@ def IngredientRow(event, plate, grouped_item, plates=(), plate_labels=None, diff
         IngredientSettingsModal(
             event, plate, sample, item_key, ingredient_name, plates, plate_labels, card_target
         ),
-        cls="bg-white/70 border border-line-soft rounded-2xl p-3 flex flex-col gap-2",
+        cls="bg-surface border border-line-soft rounded-2xl pl-3 pr-1.5 pt-3 pb-1.5 flex flex-col gap-2.5",
     )
 
 
@@ -1347,16 +1550,16 @@ def NotesSection(event):
     """
     notes_id = f"event_notes_{event.id}"
     return Form(
-        Label("Notes", cls="text-xs text-gray-600", **{"for": notes_id}),
+        Label("Notes", **{"for": notes_id}, style=_SR_ONLY_STYLE),
         Input(
             type="text",
             id=notes_id,
             name="notes",
             value=event.notes or "",
             maxlength=str(INTAKE_EVENT_NOTES_MAX_LENGTH),
-            placeholder="Add a note for this meal",
+            placeholder="Add a note for this meal…",
             aria_label="Meal notes",
-            cls=f"{_FIELD_CLS} w-full",
+            cls="inline_note text-sm",
             hx_post=f"/cart/event/{event.id}/notes",
             hx_trigger="change",
             hx_target=f"#cart_card_event_{event.id}",
@@ -1382,7 +1585,7 @@ def _EatenRow(plate_id: int, label: str, with_help: bool = False):
     value_id = f"ingested_value_{plate_id}"
     return Div(
         Input(type="hidden", name="plate_id", value=str(plate_id)),
-        Label(label, cls="text-xs text-gray-600 shrink-0 max-w-[40%] truncate", **{"for": value_id}),
+        Label(label, cls="text-[15px] text-muted shrink-0 max-w-[40%] truncate", **{"for": value_id}),
         # One `?` for the whole section, on its first row (frontend §9.12).
         GuideHelpButton("eaten", "Eaten") if with_help else None,
         Input(
@@ -1392,7 +1595,7 @@ def _EatenRow(plate_id: int, label: str, with_help: bool = False):
             name=f"ingested_value_{plate_id}",
             aria_label=f"Eaten of {label}",
             placeholder="All of it",
-            cls=f"{_FIELD_CLS} flex-1 min-w-0",
+            cls=f"{_QUIET_NUMBER_CLS} flex-1 min-w-0 text-lg",
         ),
         # The units come from the central enum the route validates: no loose
         # literals here (§4.3 of code_conventions.md; finding 47).
@@ -1496,15 +1699,18 @@ def InjectionZoneModal(event):
         f"const mid='{modal_id}';"
         "const box=document.getElementById(mid);"
         "if(!box) return;"
-        "const zone=this.getAttribute('data-zone')||'';"
         "const img=box.querySelector('[data-injection-image]');"
         "const hidden=box.querySelector('[data-injection-zone-input]');"
+        # Tapping the chosen zone again unmarks it (frontend §9.5).
+        "const off=hidden&&hidden.value===this.getAttribute('data-zone');"
+        "const zone=off?'':(this.getAttribute('data-zone')||'');"
         "if(hidden){hidden.value=zone;}"
-        "if(img){img.src=this.getAttribute('data-zone-img')||img.src;}"
+        "if(img){img.src=off?(img.getAttribute('data-base-img')||img.src):(this.getAttribute('data-zone-img')||img.src);}"
         "box.querySelectorAll('[data-zone]').forEach(function(el){"
         "el.classList.remove('ring-2','ring-cyan-500','bg-cyan-50');"
+        "el.setAttribute('aria-pressed','false');"
         "});"
-        "this.classList.add('ring-2','ring-cyan-500','bg-cyan-50');"
+        "if(!off){this.classList.add('ring-2','ring-cyan-500','bg-cyan-50');this.setAttribute('aria-pressed','true');}"
     )
     zone_buttons = [
         Button(
@@ -1516,6 +1722,7 @@ def InjectionZoneModal(event):
             ),
             **{
                 "data-zone": zone.value,
+                "aria-pressed": "true" if selected_zone is zone else "false",
                 "data-zone-img": asset_busted(INJECTION_ZONE_IMAGE_BY_ZONE[zone]),
                 "onclick": selector_js,
             },
@@ -1552,11 +1759,8 @@ def InjectionZoneModal(event):
                 hx_include="closest form",
                 hx_target=f"#cart_card_event_{event.id}",
                 hx_swap="outerHTML",
-                onclick=(
-                    "const z=this.form?this.form.querySelector('[data-injection-zone-input]'):null;"
-                    "if(!z||!z.value){alert('Select a zone first.');return false;}"
-                    + close_modal_js(modal_id)
-                ),
+                # With no zone marked, OK saves the zone as cleared.
+                onclick=close_modal_js(modal_id),
             ),
             cls="w-full flex items-center",
         ),
@@ -1568,8 +1772,8 @@ def InjectionZoneModal(event):
 def _toggle_row(label: str, hint: str, control, extra=None):
     return Div(
         Div(
-            P(label, cls="text-sm font-medium text-gray-800"),
-            P(hint, cls="text-xs text-gray-500"),
+            P(label, cls="text-[15px] font-semibold text-ink"),
+            P(hint, cls="text-[12.5px] text-muted"),
             cls="flex flex-col min-w-0 flex-1",
         ),
         extra,
@@ -1579,47 +1783,89 @@ def _toggle_row(label: str, hint: str, control, extra=None):
 
 
 def _bolus_row(event, rapid_pens, zone_label: str, card_target: str):
-    """Zone, pen and dose of the meal's bolus, side by side (frontend_conventions.md
-    §9.9). Each saves on its own when it changes, like the rest of the cart."""
+    """Dose, zone and pen of the meal's bolus, as a sentence: "4 U in abdomen ⌄
+    with NovoRapid ⌄" (frontend_conventions.md §9.5, §9.9). Each saves on its own
+    when it changes, like the rest of the cart; the zone opens its map."""
     pen_ids = {pen.id for pen in rapid_pens}
     selected_pen = event.insulin_pen_id if event.insulin_pen_id in pen_ids else None
-    return Div(
-        Button(
-            Img(src="/images/content/injection.svg", alt="", cls="w-4 h-4"),
-            Span(zone_label),
-            type="button",
-            aria_label="Injection zone",
-            cls=f"{_SOFT_BUTTON_CLS} px-3 py-1.5 text-xs flex items-center gap-1.5 shrink-0",
-            onclick=_open_injection_modal_js(f"injection_zone_modal_{event.id}"),
-        ),
-        PenSelect(
-            rapid_pens,
-            selected_pen,
-            select_id=f"insulin_pen_{event.id}",
-            only_type=InsulinType.RAPID,
-            cls=f"{_PILL_FIELD_CLS} min-w-0 flex-1 text-xs",
-            hx_post=f"/cart/event/{event.id}/insulin_pen",
-            # `+ New pen` opens the pop-up instead of saving (static/js/insulin_pens.js).
-            hx_trigger="change[this.value!=='new']",
-            hx_target=card_target,
-            hx_swap="outerHTML",
-        ),
+    pen_text = next((pen_label(pen) for pen in rapid_pens if pen.id == selected_pen), "Choose pen")
+    chosen_zone = event.injection_zone is not None
+    missing = [
+        name
+        for name, given in (
+            ("dose", event.insulin_units is not None),
+            ("zone", chosen_zone),
+            ("pen", selected_pen is not None),
+        )
+        if not given
+    ]
+    sentence = Div(
         Input(
             type="text",
             name="insulin_units",
             inputmode="decimal",
             pattern="[0-9]+([\\.,][0-9]+)?",
-            placeholder="U",
+            # Empty, a faint "0.0" says there is a dose to write (§9.5).
+            placeholder="0.0",
             value=units_text(event.insulin_units) if event.insulin_units is not None else "",
             aria_label="Dose in units",
             title="Dose in units",
-            cls=f"{_PILL_FIELD_CLS} w-16 shrink-0 text-xs text-center",
+            cls=f"{_QUIET_NUMBER_CLS} w-11 text-[17px] text-center"
+            + ("" if event.insulin_units is not None else " bolus_blank"),
             hx_post=f"/cart/event/{event.id}/insulin_units",
             hx_trigger="change",
             hx_target=card_target,
             hx_swap="outerHTML",
+            onclick="this.select()",
         ),
-        cls="flex items-center gap-2",
+        Span("U in", cls="text-muted"),
+        Button(
+            Span(zone_label, cls="font-semibold" if chosen_zone else "font-semibold text-warning"),
+            _chevron(),
+            type="button",
+            aria_label="Injection zone",
+            cls="inline_pick inline-flex items-center gap-1 bg-transparent border-0 p-0 cursor-pointer text-ink",
+            onclick=_open_injection_modal_js(f"injection_zone_modal_{event.id}"),
+        ),
+        Span("with", cls="text-muted"),
+        _pick(
+            PenSelect(
+                rapid_pens,
+                selected_pen,
+                select_id=f"insulin_pen_{event.id}",
+                only_type=InsulinType.RAPID,
+                data_inline_select="true",
+                cls=_OVERLAY_SELECT_CLS,
+                hx_post=f"/cart/event/{event.id}/insulin_pen",
+                # `+ New pen` opens the pop-up instead of saving (static/js/insulin_pens.js).
+                hx_trigger="change[this.value!=='new']",
+                hx_target=card_target,
+                hx_swap="outerHTML",
+            ),
+            pen_text,
+            quiet=False,
+            text_cls="font-semibold" if selected_pen else "font-semibold text-warning",
+        ),
+        cls="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[15px]",
+    )
+    # Not a tinted box: a rule on its left, like a plate's rail, in `warning`
+    # while something is missing and in ink once it is complete; the missing
+    # parts are named beside the title (frontend_conventions.md §9.5).
+    status = (
+        P(f"Missing {', '.join(missing)}", cls="text-[12.5px] font-semibold text-warning")
+        if missing
+        else P("✓ Done", cls="text-[12.5px] font-semibold text-muted")
+    )
+    return Div(
+        Div(
+            P("Bolus", cls="text-[15px] font-bold text-ink"),
+            status,
+            cls="flex items-baseline justify-between gap-2",
+        ),
+        sentence,
+        data_bolus_panel="missing" if missing else "ready",
+        cls="flex flex-col gap-1.5 pl-3.5 py-0.5 border-l-[3px] "
+        + ("border-warning" if missing else "border-ink"),
     )
 
 
@@ -1691,7 +1937,7 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
     eating_out_id = f"eating_out_{event.id}"
     insulin_dose_id = f"insulin_dose_{event.id}"
     card_target = f"#cart_card_event_{event.id}"
-    zone_label = injection_zone_label(event.injection_zone) if event.injection_zone else "Choose zone"
+    zone_label = injection_zone_label(event.injection_zone).lower() if event.injection_zone else "choose zone"
     eaten = is_eaten(event)
     eating_out_toggle = _toggle_row(
         "Eating out",
@@ -1706,8 +1952,47 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
             hx_swap="outerHTML",
         ),
     )
+    plates_with_food = [p for p in plates if portions_by_plate.get(p.id)]
+    # Always, with food: the whole meal as a recipe, also with one plate (§7.13,
+    # decision of the user of 2026-11-29).
+    save_meal = (
+        _SaveRecipeButton(
+            f"save_meal_recipe_confirm_{event.id}",
+            _bookmark_icon(),
+            "Save this whole meal as a recipe",
+            event.name or next((plate_labels[p.id] for p in plates_with_food), ""),
+            f"/cart/event/{event.id}/recipe",
+            card_target,
+            _ICON_BUTTON_CLS,
+        )
+        if plates_with_food and not eaten
+        else ()
+    )
+    meal_end = EndControl(
+        f"meal_end_{event.id}",
+        event.ended_at,
+        event.timezone_at_event,
+        f"/cart/event/{event.id}/end",
+        card_target,
+        "Meal ended",
+        "Meal",
+    )
+
+    def plate_end(index, plate):
+        if index == len(plates) - 1:
+            return meal_end
+        return EndControl(
+            f"plate_end_{plate.id}",
+            plate.ended_at,
+            event.timezone_at_event,
+            f"/cart/plate/{plate.id}/end",
+            card_target,
+            "Plate ended",
+            "Plate",
+        )
+
     return Div(
-        EventHeader(event),
+        EventHeader(event, save_meal),
         DeleteMealModal(event),
         Div(
             MacrosSummary(event, portions),
@@ -1723,43 +2008,25 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
                     plates,
                     plate_labels,
                     preparation,
-                    with_end=index < len(plates) - 1,
+                    number=index + 1,
+                    end=plate_end(index, plate),
                 )
                 for index, plate in enumerate(plates)
             ],
-            EndControl(
-                f"meal_end_{event.id}",
-                event.ended_at,
-                event.timezone_at_event,
-                f"/cart/event/{event.id}/end",
-                card_target,
-                "Meal ended",
-                "Meal",
-            ),
+            # A meal without plates still has its end.
+            None if plates else meal_end,
             Button(
                 "+ Add plate",
                 type="button",
                 aria_label="Add plate to this meal",
-                cls=f"{_SOFT_BUTTON_CLS} w-full px-2 py-2 text-sm border-dashed",
+                cls="w-[calc(100%-2.5rem)] ml-10 px-2 py-2.5 rounded-2xl border-[1.5px] border-dashed border-line bg-transparent text-sm font-semibold text-gray-700 cursor-pointer hover:bg-control",
                 hx_post=f"/cart/event/{event.id}/plate",
                 hx_target=card_target,
                 hx_swap="outerHTML",
             ),
-            # With one plate its own button already saves the same thing (§7.13).
-            *(
-                _SaveRecipeButton(
-                    f"save_meal_recipe_confirm_{event.id}",
-                    "Save meal as recipe",
-                    "Save this whole meal as a recipe",
-                    event.name or next((plate_labels[p.id] for p in plates if portions_by_plate.get(p.id)), ""),
-                    f"/cart/event/{event.id}/recipe",
-                    card_target,
-                    f"{_SOFT_BUTTON_CLS} w-full px-2 py-2 text-sm",
-                )
-                if sum(1 for p in plates if portions_by_plate.get(p.id)) >= 2 and not is_eaten(event)
-                else ()
-            ),
-            cls="flex flex-col gap-2",
+            # A line between the meal's head (name, time, macros) and its plates
+            # (frontend §9.5, decision of the user of 2026-11-29).
+            cls="flex flex-col gap-2 pt-4 border-t-2 border-ink",
         ),
         AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections)
         if eaten
@@ -1781,22 +2048,20 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
             ),
             _bolus_row(event, rapid_pens, zone_label, card_target) if event.insulin_dose else "",
             NotesSection(event),
-            cls="flex flex-col gap-3 pt-4 border-t border-line-soft",
+            cls="flex flex-col gap-3",
         ),
         None if eaten else InjectionZoneModal(event),
         None
         if eaten
         else Div(
-            ConfirmSection(
-                event, [(plate.id, plate_labels[plate.id]) for plate in plates if portions_by_plate.get(plate.id)]
-            ),
-            cls="pt-4 border-t border-line-soft",
+            ConfirmSection(event, [(plate.id, plate_labels[plate.id]) for plate in plates_with_food]),
+            cls="pt-3 border-t-[5px] border-ink",
         ),
         id=f"cart_card_event_{event.id}",
         cls="""
-            web_container p-4 rounded-3xl
+            web_container px-[18px] pt-5 pb-[18px] rounded-3xl
             md:w-md lg:w-md w-[90vw]
-            flex flex-col gap-4
+            flex flex-col gap-5
             mx-auto
             transition-[width,margin,padding] duration-150
         """,

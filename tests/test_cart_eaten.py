@@ -10,6 +10,7 @@ from DayBetes_food.domain.constants import AmountMethod, PortionOrigin
 
 def _portion(plate_id, amount, carbs_100g, calories_100g=100.0):
     source = SimpleNamespace(
+        name="Food",
         cooking_factor=None,
         calories_100g=calories_100g,
         carbs_100g=carbs_100g,
@@ -21,6 +22,7 @@ def _portion(plate_id, amount, carbs_100g, calories_100g=100.0):
         macros_source=None,
     )
     return SimpleNamespace(
+        id=1,
         plate_id=plate_id,
         amount=amount,
         origin=PortionOrigin.CATALOG,
@@ -53,3 +55,29 @@ def test_summary_carries_the_plate_totals():
     start = html.index("data-eaten-plates='") + len("data-eaten-plates='")
     plates = json.loads(html[start : html.index("'", start)])
     assert plates["3"]["carbs"] == 20
+
+
+def test_the_summary_shows_the_carbs_large_with_how_sure_they_are():
+    """Carbs first and large, each macro with its dot (frontend §9.5); the numbers
+    `Eating` scales are bare, their unit drawn apart."""
+    event = SimpleNamespace(id=7, amount_confidence=None)
+    html = str(MacrosSummary(event, [_portion(3, 100, 20)]))
+    assert 'data-eaten-value="carbs" data-eaten-bare="true"' in html
+    assert ">20.0</span>" in html
+    for word in ("sure", "so-so", "rough"):
+        assert word in html
+
+
+def test_how_sure_opens_the_detail_of_each_macro():
+    """`How sure?` opens the carbs range, the shared signals and each macro's
+    coverage (frontend §9.5)."""
+    event = SimpleNamespace(id=7, amount_confidence=None)
+    portion = _portion(3, 100, 20)
+    portion.source.name = "Rice"
+    html = str(MacrosSummary(event, [portion]))
+
+    assert "dbOpenModal('macros_reliability_7')" in html
+    assert 'id="macros_reliability_7"' in html
+    assert "Known in" in html and "Published macros" in html and "Rice" in html
+    # Kitchen scale and unknown macros source: 5 % plus 15 %.
+    assert "± 20 %" in html

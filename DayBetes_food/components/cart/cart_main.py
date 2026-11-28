@@ -117,6 +117,9 @@ def cart_main(
         # (main.py), so without the ?v= the browser would keep running the
         # previous version of the file after every change.
         Script(src=asset_busted("/js/cart_units.js"), defer="defer"),
+        # The unit, `From`, the meal type and the pen written as text (frontend §9.5).
+        Script(src=asset_busted("/js/inline_fields.js"), defer="defer"),
+        Script(src=asset_busted("/js/cart_offset.js"), defer="defer"),
         id="cart_body",
         data_hide_cart="true",
         cls="""

@@ -76,7 +76,7 @@ Esto extiende `code_conventions.md` §7.14 ("Defaults mostrados en la interfaz",
 
 Consecuencias:
 
-- **Un campo de tres estados se pinta con un control de tres estados.** Una columna `BOOLEAN` nullable donde `NULL` significa "sin dato" no puede pintarse como un checkbox de dos posiciones: un checkbox vacío se lee como `False`, y `False` ("no estaba pesado") no es lo mismo que "no lo sé". Lo mismo vale para una lista cerrada que admite "no indicado": su `<select>` tiene una opción vacía propia (`- Not given`), distinta de cualquier valor. Hoy no queda ningún campo de tres estados en las porciones: `strictly_weighed` (decisión 2026-09-18) pasó el 2026-11-12 a la lista `amount_method` (U2, `study_conventions.md` §6.3), y `macros_quality` dejó de ser de la porción el 2026-10-09.
+- **Un campo de tres estados se pinta con un control de tres estados.** Una columna `BOOLEAN` nullable donde `NULL` significa "sin dato" no puede pintarse como un checkbox de dos posiciones: un checkbox vacío se lee como `False`, y `False` ("no estaba pesado") no es lo mismo que "no lo sé". Lo mismo vale para una lista cerrada que admite "no indicado": su `<select>` tiene una opción vacía propia (`- Not given`), distinta de cualquier valor. Hoy no queda ningún campo de tres estados en las porciones: `strictly_weighed` (decisión 2026-09-18) pasó el 2026-11-12 a la lista `amount_method` (U2, `study_conventions.md` §6.3), y `macros_quality` dejó de ser de la porción el 2026-10-09. Desde el 2026-11-28 los usan `High fat` y `High protein` de la comida sin detalle (§9.6). Allí el control es un **selector de tres opciones**, `—` (no indicado), `No` y `Yes`, siempre visibles: tres botones de radio en una caja blanca con el borde `line` de los campos del carrito. La opción elegida se marca con fondo `control`, y `Yes` con el color de su macro (§8). Empieza en `—` (`TriStateSegment`, `components/food/rescue.py`; se mueve a un módulo común cuando lo use otra pantalla). Al ser radios, el formulario envía `""`, `false` o `true` sin script.
 - **Un valor que el usuario no ha introducido no se pinta como introducido.** Si no hay valor fiable, el control muestra un estado "sin elegir" explícito (§7.14), no el primer valor del enum ni un cero de relleno.
 - **Un cálculo que la interfaz muestra pero no persiste debe decir que no se persiste**, o no mostrarse. Mostrar un número que parece guardado y no lo está es el mismo engaño con otra forma.
 - La regla aplica igual al estado que se muestra **después** de una acción: si un refresco parcial (§9.5 de `code_conventions.md`) repinta una tarjeta, lo repintado tiene que ser lo que hay en la fila, no lo que el cliente supone que quedó.
@@ -116,7 +116,7 @@ Cada tanda es un bloque visualmente separado, no un simple texto entre filas: al
 
 **Orden y fila de ingrediente** (decisión 2026-10-10, rediseño del carrito). La tarjeta se lee de arriba abajo en el orden en que se usa: qué comida es, qué lleva, lo que importa antes de comer y la confirmación. Por eso `Eating out` e `Insulin` bajan de la cabecera a un bloque *Before you confirm*, junto a las notas, y borrar la comida pasa a la cabecera, al lado del nombre.
 
-Cada `IngredientRow` muestra el nombre, una línea con la preparación (`raw · fridge · +15 min`, o `Preparation not set` si no hay ninguna), la cantidad con su unidad y el selector `Amount from` (cómo se obtuvo la cantidad, U2), que se cambia a menudo y por eso queda a la vista. Todo lo demás está en el pop-up **`Adjust`** de esa fila (`IngredientSettingsModal`): la preparación (`cooking`, `final_state`, `conservation`), `Weighed cooked`, el offset propio del ingrediente y el selector `Move` (§7.5). El pop-up es el sitio para corregir desde el carrito una preparación mal puesta u olvidada.
+Cada `IngredientRow` muestra el nombre con su papelera, una línea con la preparación (`raw · fridge · +15 min`, o `Preparation not set` si no hay ninguna), la cantidad con su unidad, los gramos que salen y `Adjust`, y debajo `From` (`Amount from`: cómo se obtuvo la cantidad, U2), que se cambia a menudo y por eso queda a la vista. Su aspecto está en §9.5. Todo lo demás está en el pop-up **`Adjust`** de esa fila (`IngredientSettingsModal`): la preparación (`cooking`, `final_state`, `conservation`), `Weighed cooked`, el offset propio del ingrediente y el selector `Move` (§7.5). El pop-up es el sitio para corregir desde el carrito una preparación mal puesta u olvidada.
 
 **Preparación por confirmar** (decisión del usuario del 2026-11-24). Para que la preparación se ponga sin abrir `Adjust`, que daba pereza, sin hacer el carrito denso.
 
@@ -145,11 +145,12 @@ Hasta el 2026-10-10 la cabecera solo se mostraba con dos o más tandas o con una
 
 ### 7.3 Contenido de la cabecera
 
-De izquierda a derecha: **título**, **offset de la tanda**, **`Apply all`**, **`Save as recipe`** (solo si la tanda tiene ingredientes, §7.13), y las acciones de editar nombre y borrar tanda.
+En una línea, el **título** con **`Save as recipe`** (solo si la tanda tiene ingredientes, §7.13) y **borrar tanda** a la derecha; debajo, el **offset de la tanda** y **`Apply all`**.
 
 - El **título** es el nombre de la tanda (propio o derivado, §4.6.3) y se edita igual que el nombre del evento, con el mismo control.
 - El **offset de la tanda** es un input numérico editable en la propia cabecera. Es el valor que heredarán los alimentos que se añadan después a esa tanda. Se puede dejar vacío, igual que el de un ingrediente: significa offset desconocido (`measurement_conventions.md` §4.5). Un offset sin valor se muestra como campo vacío, nunca como `0`.
-- **Minutos u hora** (decisión del usuario del 2026-11-15, `measurement_conventions.md` §4.5.1). Junto al offset, un botón pequeño alterna entre minutos y hora: en minutos el campo es el entero de siempre; con hora, un `<input type="time">` con la hora exacta. El botón lleva el nombre de la forma a la que cambia (`Time` o `Min`) y al pulsarlo guarda el cambio: a `min` borra la hora y deja el entero; a `time` guarda como hora `meal_time + offset` (si no hay offset, solo muestra el campo vacío, sin guardar nada). Con hora, al lado se muestra el offset que resulta (`+45 min`, o `out of range`). El pop-up `Adjust` del ingrediente lleva el mismo control.
+- **Minutos u hora** (decisión del usuario del 2026-11-15, `measurement_conventions.md` §4.5.1). Junto al offset, un botón pequeño alterna entre minutos y hora: en minutos el campo es el entero de siempre; con hora, un `<input type="time">` con la hora exacta. El botón lleva el nombre de la forma a la que cambia (`Time` o `Min`) y al pulsarlo guarda el cambio: a `min` borra la hora y deja el entero; a `time` guarda como hora `meal_time + offset` (si no hay offset, no hay nada que guardar: el botón solo cambia de campo, en los dos sentidos, y el navegador recuerda que se eligió la hora —`localStorage`, clave `offset_view_{id del control}`, `static/js/cart_offset.js`— para que un repintado o una recarga no la deshagan; decisión del usuario del 2026-11-28). Con hora, al lado se muestra el offset que resulta (`+45 min`, o `out of range`). El pop-up `Adjust` del ingrediente lleva el mismo control.
+- **Dónde van los botones.** `Apply all` va justo detrás del offset y de `Time`, a la izquierda, en tinta; guardar como receta y borrar quedan arriba a la derecha, junto al nombre, para no pulsarlos sin querer (decisión del usuario del 2026-11-28).
 - **`Apply all`** propaga ese offset a **todas las porciones de la tanda**, en la forma activa: con hora, escribe la hora y su offset en todas. Existe porque cambiar el offset de la tanda no reescribe sus filas (§4.6.2): es la acción explícita para decir "esta tanda entera se comió 15 minutos más tarde". Va destacado con color, junto al input de offset.
 - **Borrar tanda** está bloqueado mientras tenga ingredientes (§4.6.5); la interfaz pide moverlos o borrarlos antes, no los arrastra a otra tanda por su cuenta.
 
@@ -159,7 +160,7 @@ De izquierda a derecha: **título**, **offset de la tanda**, **`Apply all`**, **
 
 ### 7.5 Mover un ingrediente de tanda
 
-Cada `IngredientRow` lleva un control **`Move`** en su pop-up `Adjust` (§7.1): un selector con las tandas del evento más la opción `+ New plate`. Al elegir una tanda, la fila se mueve (`UPDATE plate_id`); al elegir `+ New plate`, se crea la tanda y la fila se mueve a ella. Mover no cambia el `offset_minutes` de la fila (§4.6.5).
+Cada `IngredientRow` lleva un control **`Move`** junto a su papelera (decisión del usuario del 2026-11-29; antes estaba en el pop-up `Adjust`): un icono de dos flechas, arriba y abajo, con encima un selector nativo invisible con las tandas del evento más la opción `+ New plate` (`MovePlateIcon`, `components/cart/cart_shared.py`). La ficha de receta usa el mismo icono (§9.7). Al elegir una tanda, la fila se mueve (`UPDATE plate_id`); al elegir `+ New plate`, se crea la tanda y la fila se mueve a ella. Mover no cambia el `offset_minutes` de la fila (§4.6.5).
 
 ### 7.6 `+ Add plate`
 
@@ -233,7 +234,7 @@ Decisión 2026-11-05; sustituye a la versión provisional del 2026-10-18.
 **Dónde está**
 
 - `Save as recipe` en la cabecera de cada tanda con ingredientes (§7.3). Una tanda vacía no tiene nada que guardar.
-- `Save meal as recipe` en la tarjeta de la comida, debajo de `+ Add plate`, solo con dos o más tandas con ingredientes. Con una, el botón de la tanda ya guarda lo mismo.
+- `Save meal as recipe` en la cabecera de la comida, como icono de marcador junto a borrar (decisión del usuario del 2026-11-28, §9.5), siempre que alguna tanda tenga ingredientes (decisión del usuario del 2026-11-29, que sustituye a "solo con dos o más"): así se guarda la comida entera como receta compuesta, también con una tanda. En la tanda es el mismo icono, junto a su papelera.
 - Los dos abren un pop-up con el nombre editable, ya relleno: el nombre visible de la tanda o, en la comida, el suyo o el de su primera tanda con ingredientes. Si el nombre está repetido, el pop-up se ha cerrado al pulsar y sale el aviso; al reabrirlo conserva lo escrito, para corregirlo.
 
 **Qué se guarda** (`services/recipe.py`), en una transacción
@@ -314,7 +315,7 @@ Decisión 2026-10-10 (rediseño de la interfaz, rama `feat/ui-refresh`). La web 
 - `web_glass` (utilidad): fondo blanco translúcido, desenfoque y saturación del fondo (`backdrop-filter`), borde blanco, brillo interior y reflejo diagonal. La usan `web_container` (tarjetas), `web_button` (botones), la barra inferior, el logo, el botón del carrito y la cabecera de Food.
 - `web_glass_strong` (utilidad): el mismo cristal, más opaco y con más desenfoque. Es para barras con controles que quedan encima de contenido que se desplaza, como la cabecera de Food, para que lo que pasa por debajo no dificulte la lectura de los campos.
 - `web_button_primary`: acción principal, sólida en `ink` y sin cristal. Como mucho hay una por pantalla.
-- Los campos de texto (`web_input`) son blancos y sólidos, para que se lean bien.
+- Los campos de texto (`web_input`) son blancos y sólidos, para que se lean bien. Excepción: en la cabecera, la etiqueta y *More details* de las páginas de crear (§9.1), lo que se rellena va sin caja ni fondo, también mientras se edita, con una línea discontinua debajo.
 
 **Reglas**
 
@@ -336,23 +337,56 @@ Decisión 2026-10-10 (rediseño de la interfaz, rama `feat/ui-refresh`). Cómo s
 
 ### 9.1 Páginas de crear y editar (alimento, plato, receta, añadido rápido)
 
-Se construyen con los bloques de `components/food/food_widgets.py` y `food_forms.py`. No se monta un formulario a mano.
+Se construyen con los bloques de `components/food/food_widgets.py`, `food_forms.py` y `food_label.py`. No se monta un formulario a mano.
 
-- **Cabecera** (`_form_header`). A la izquierda, "‹ Back" (§5). A la derecha, qué se hace, como etiqueta de sección (`NEW FOOD`, `EDIT DISH`…). Debajo, el título. La cabecera no es una tarjeta.
-- **El nombre es el título** (`_name_title_input`). Se escribe y se edita en el propio título, en negrita y sin recuadro: parece texto y se edita al pulsarlo. Vacío, muestra en gris qué se espera (`Name of the food`). No hay un campo "Name" aparte.
-- **Secciones** (`_form_section`). Cada una es una tarjeta con un título y sus campos en rejilla, en vez de una tarjeta por campo. En las páginas de crear, las secciones obligatorias van numeradas (`① What is it?`, `② Nutrition`). Así el usuario ve cuántos pasos tiene el formulario.
-- **Lo que casi nunca hace falta va plegado** (`_optional_section`, un `<details>`): *More details*, con subgrupos (`_form_subgroup`) y una línea que resume qué hay dentro. Empieza cerrado. Se abre solo cuando ya trae datos, por ejemplo los que rellena el escáner. Es lo que evita que un formulario abrume.
-- **Al final**, `Favorite` en su propia fila (`_favorite_row`), marcado por defecto en los formularios de alta, y una única acción principal a todo el ancho (`_form_submit`, `web_button_primary`: `Create food`, `Save`, `Add to meal`…).
-- Las páginas de editar siguen el mismo esquema, con las secciones del alimento en vez de pasos numerados.
+**Alimento, plato, añadido rápido y receta: una etiqueta nutricional** (decisiones del usuario del 2026-11-28). La receta no tiene etiqueta (sus valores salen de los ingredientes, que se añaden después), pero sigue el mismo lenguaje. El objetivo es que los campos no sean todos iguales ni haya una caja por campo.
+
+- **Cabecera** (`FormHead`). A la izquierda, "‹ Back" (§5). A la derecha, qué se hace, como etiqueta de sección (`NEW FOOD`, `NEW DISH`, `QUICK ADD`). Debajo, el nombre como título (`_name_title_input`) y, bajo él, frases cortas con los datos que dicen qué es y de dónde viene (`HeadLine`), como la marca bajo el nombre de un paquete:
+  - Alimento: `by` marca y `a` categoría `·` subtipo.
+  - Plato: `from` origen y `a` subtipo.
+  - Añadido rápido: `from` origen e `into` comida y tanda.
+  - Receta: `for` tipo de comida principal; `also` los otros tipos, como palabras que se activan al tocarlas (`inline_toggle`: en `muted` con línea discontinua, o en `ink` y negrita); y `makes [ ] servings`. Debajo, una tarjeta `Notes` y, si no es un borrador de DiaBot, el aviso de que los ingredientes se añaden en la pantalla siguiente.
+  - El origen va siempre aquí, en un sitio principal.
+  - La comida y la tanda son los mismos selectores de Food (§7.7), separados, escritos en línea (`form_into`). Siguen fuera del `Form`; el formulario es `display: contents` y sus piezas se colocan con `order`.
+- **La etiqueta** (`NutritionLabel`), una tarjeta:
+  - Título `Nutrition` y, a su derecha, cómo rellenarla: `Fields | Type it`.
+  - Debajo, una frase con a qué se refieren los valores, como el "por 100 g" de un paquete:
+    - alimento: `per 100 g · serving [ ] g · package weight ⌄`;
+    - plato: `per 100 g ⌄ · serving [ ] g · ⌄`, o `in one serving`;
+    - añadido rápido: `in all [ ] g · how measured? ⌄`.
+  - Raya gruesa; las filas en el orden de un paquete: `Energy`, raya media, `Carbohydrate` (más grande), `of which sugars` con sangría, `Fibre` como fila propia, fuera de los hidratos, como en las etiquetas europeas (decisión del usuario del 2026-11-29), `Protein`, `Fat` y `of which saturates`; raya media; `Caffeine` (mg) y `Alcohol` (g), a mano para añadirlos rápido; raya media; y al pie, `Values from` (U1, study §6.3) y, en el alimento y el plato, `How sure` (`macros_confidence`, measurement §6.10). El añadido rápido no guarda esa confianza.
+  - La cafeína y el alcohol son campos propios (`caffeine`, `alcohol`), no parte del texto de smart macros, y se pueden editar en los dos modos. Se refieren a lo mismo que los nutrientes: por 100 g, por ración o el total comido.
+  - **Fields**: cada valor en su línea.
+  - **Type it**: un campo donde se escribe todo de golpe, como el texto de smart macros. Las líneas de la etiqueta se rellenan solas con lo entendido y quedan solo para leer.
+  - Lo único que se envía es el texto de smart macros (`<prefijo>_smart_macros_raw`), que el servidor interpreta como siempre (measurement §5.4). En `Fields`, `static/js/nutrition_label.js` escribe ese texto a partir de los valores; los valores no tienen `name`. Un valor que no es un número se marca y no se escribe.
+  - El modo con el que se abre es el del usuario (decisión del usuario del 2026-11-28), guardado en su cuenta como la gráfica del histórico (§9.14): `users.label_mode`, `fields` (por defecto) o `type`. Cambiarlo en una etiqueta lo guarda al momento (`POST /food/label_mode`) y vale para todos los formularios y dispositivos hasta que se vuelva a cambiar. Es el modo que más usa, no un ajuste aparte.
+  - En las páginas de editar, cada nutriente se envía con su propio nombre (`calories_100g`…), como los lee su ruta, y el texto de `Type it` solo sirve para rellenarlos. En el plato, al cambiar entre por 100 g y por ración, los valores se convierten en pantalla (`static/js/manual_intake_form.js`).
+- **Lo que se rellena no lleva caja** dentro de la cabecera y la etiqueta:
+  - Un valor es texto con una línea discontinua `line` debajo (`label_value`). Al pulsarlo se selecciona entero (`this.select()`). Mientras se edita sigue sin caja ni fondo: solo su línea pasa a `ink`. Vacío, muestra `–`.
+  - Un texto (marca, categoría, subtipo, origen) es igual, en línea y sin caja (`inline_field`).
+  - Una elección es el texto de lo elegido con `⌄` (`InlineSelect`), sobre un `select` nativo invisible, que abre el selector del móvil. Sin elegir, dice en gris qué falta (`not said`, `how measured?`), que es un estado propio (§6).
+- **Lo que casi nunca hace falta va plegado** (`_optional_section`, un `<details>`): *More details* (en el añadido rápido, *Notes*), con una línea que resume qué hay dentro. Empieza cerrado. Se abre solo cuando ya trae datos, por ejemplo los que rellena el escáner. Dentro, lo mismo que la etiqueta, sin cajas:
+  - Grupos (`DetailGroup`) con un título pequeño en `muted` (`Product`, `Health scores`, `Data quality`…).
+  - Cada campo es una fila (`DetailRow`): su nombre a la izquierda y el valor escrito a la derecha (`label_value` o `InlineSelect`), separadas por `line-soft`.
+  - Un texto largo (notas, descripción) es una línea que crece al escribir (`InlineNote`, `inline_note`).
+- **Al final**, `Favorite` en su propia fila (`_favorite_row`), marcado por defecto en los formularios de alta, y una única acción principal a todo el ancho (`_form_submit`, `web_button_primary`: `Create food`, `Create dish`, `Add to meal`, `Create recipe`).
+
+**Las páginas de editar** (alimento, plato y receta) son la página de crear con sus valores: la cabecera dice `EDIT FOOD`, `EDIT DISH` o `EDIT RECIPE`, no hay `Favorite` (se marca desde la ficha) y al final van `Cancel` y `Save changes`. Un alimento o plato por revisar (§9.3) lleva su aviso encima de la etiqueta.
+
+**Sin saltos al escribir** (decisión del usuario del 2026-11-28). Tocar un campo de estos formularios lo enfoca donde está: la página no se desplaza para subirlo encima del teclado. `static/js/inline_fields.js` (compartido con el carrito, §9.5) cancela el foco del toque y lo da sin desplazar (`focus({ preventScroll: true })`); un arrastre no cuenta como toque. Si el navegador desplaza igualmente al abrirse el teclado, se devuelve la página a donde estaba durante 600 ms. Si el campo queda bajo el teclado, se ve al cerrarlo o desplazando a mano.
+
+En todas:
+
 - Los formularios no llevan etiquetas: se ponen desde la ficha (§9.4.1), también en lo que el usuario no puede editar.
 - **Campos con autocompletado** (marca, subtipo, origen…; `static/js/searchable_autocomplete.js`, decisiones del usuario del 2026-11-28):
   - Si lo escrito no coincide con ninguna opción y el campo admite valores nuevos, `Add: '…'` va **el primero** de la lista, encima de las sugerencias.
   - Un valor nuevo cuenta como añadido (`<campo>__added`) si se eligió con `Add` o si lo trajo una precarga (escáner, Ciqual, DiaBot), y lo sigue siendo mientras el texto sea ese, aunque se toque el campo. Viaja con el borrador del formulario.
   - El campo no guarda una copia propia de lo escrito: lo guarda el borrador del formulario (§7.14), que se descarta al guardar. Así el siguiente formulario de alta sale vacío.
+  - La lista es un panel sólido (`searchable_suggestions`): superficie `surface`, borde `line`, esquinas redondeadas y sombra suave. Las opciones son filas sin separadores que se marcan en `control`. `Add` lleva un `+` en `ink`, y lo escrito sale en negrita dentro de cada opción que lo contiene.
 
 ### 9.2 Inicio
 
-Arriba, el saludo con el nombre de usuario (`Hi <usuario>`). Debajo, en este orden: la comida en curso (*Current meal*, que abre el carrito), las formas de añadir comida, la inyección y el rescate (`Log rescue`, §9.6). Entre las formas de añadir comida está `From fridge`, que abre Food en la píldora `Fridge` (§9.8), con la comida en curso elegida en *Add to* como siempre.
+Arriba, el saludo con el nombre de usuario (`Hi <usuario>`). Debajo, en este orden: la comida en curso (*Current meal*, que abre el carrito), las formas de añadir comida, la inyección y el rescate (`Log rescue` y `Log rough meal`, §9.6). Entre las formas de añadir comida está `From fridge`, que abre Food en la píldora `Fridge` (§9.8), con la comida en curso elegida en *Add to* como siempre.
 
 **Alimentos por revisar** (decisión del usuario del 2026-11-21). Si el usuario tiene alimentos o platos provisionales (`code_conventions.md` §8.12, **Alimentos provisionales**), debajo de la comida en curso aparece una fila de aviso: `N foods to review` (`1 food to review` si es uno). Abre Food en la lista `To review`. Sin pendientes, la fila no existe.
 
@@ -407,10 +441,17 @@ Errores, por el canal común: sin sesión, `401`; tipo desconocido, `favorite` a
 
 ### 9.4 Detalle de un alimento, plato o receta
 
+**Resumen de macros y detalles como la etiqueta de los formularios** (decisión del usuario del 2026-11-28, §9.1). En un alimento, un plato o una receta:
+
+- *Macros Summary* es una etiqueta nutricional de solo lectura (`DetailNutritionLabel`), en una tarjeta con el título `Nutrition`. Tiene dos columnas: `per 100 g`, en `muted`, y la cantidad elegida arriba (`in 125 g`), en negrita. Las filas van en el orden de un paquete, como en los formularios: `Energy`, `Carbohydrate` (más grande), `of which sugars`, `Fibre` (fila propia, sin sangría), `Protein`, `Fat`, `of which saturates` y, en un alimento o un plato, `Caffeine` y `Alcohol`. Llevan las mismas rayas.
+  - `static/js/food_detail.js` repinta la segunda columna y su cabecera al cambiar la cantidad. Un valor desconocido es `—` en las dos columnas (`measurement_conventions.md` §2).
+  - En una receta, la cantidad es la de toda la receta.
+- *Details* es una tarjeta con el título `Details` y una línea por dato: el nombre a la izquierda y el valor a la derecha, como las filas de *More details*. Un valor largo (una descripción) va debajo de su nombre. La cafeína y el alcohol ya no salen aquí, sino en la etiqueta.
+
 **Receta** (decisión 2026-11-05). De arriba abajo: el nombre, *Add to*, *Macros Summary*, *Details*, los ingredientes y las notas, con sus saltos de línea. No hay cantidad ni `To plate`: `Add to meal` abre el paso previo (§9.7). Quien no es propietario ve los ingredientes en filas de solo lectura y solo puede copiarla y añadirla. Un macro que ningún ingrediente conoce se pinta `—`, y si solo lo conocen algunos se pinta su suma con una línea que lo dice (`measurement_conventions.md` §6.9.4). Lo que cambia los ingredientes repinta también el resumen (§6).
 
 
-De arriba abajo: el nombre y sus datos, *Add to*, la cantidad (con *Preparation*, plegado, para la preparación completa —el botón se llamó *Advanced* hasta el 2026-11-24—; en una fruta, también `Ripeness`, que solo se guarda al registrarla en una comida con `Log`, no al guardarla en un tupper), el bloque de **preparación por confirmar** (abajo), `Amount from` (U2: cómo se obtiene la cantidad esta vez, que empieza en el valor por defecto del alimento; §7.1, `measurement_conventions.md` §6.11), *Macros Summary* y *Details*. Debajo, las acciones: `Edit` y `Log`; si el usuario no puede editarlo, `Make a copy` ocupa el sitio de `Edit`. Si puede editarlo, `Make a copy` va en su propia fila debajo, encima de `Publish` (decisión 2026-10-27). Copiar pide confirmación y abre la edición de la copia. Entra bloque a bloque (§10). Debajo del nombre, sus etiquetas (§9.4.1).
+De arriba abajo: el nombre y sus datos, *Add to*, la cantidad (con *Preparation*, plegado, para la preparación completa —el botón se llamó *Advanced* hasta el 2026-11-24—; en una fruta, también `Ripeness`, que solo se guarda al registrarla en una comida con `Log`, no al guardarla en un tupper), el bloque de **preparación por confirmar** (abajo), `Amount from` (U2: cómo se obtiene la cantidad esta vez, que empieza en el valor por defecto del alimento; §7.1, `measurement_conventions.md` §6.11), *Macros Summary* y *Details*. Debajo, `Log` a todo el ancho y, en alimentos y platos, `Save to fridge` y `Save to freezer`. **Lo que se usa poco va en un menú ⋯** (decisión del usuario del 2026-11-28), arriba a la derecha, en la fila de `Back`: `Edit food` / `Edit manual` / `Edit recipe` (si puede editarlo), `Make a copy` (siempre, decisión 2026-10-27), `Publish` o `Unpublish` (si puede publicarlo) y, en rojo, `Archive food` / `Archive dish` / `Delete recipe` (si puede quitarlo), que sustituye a la antigua papelera junto al nombre. Es un `<details>` con un panel sólido (`surface`, §8) bajo el botón; se cierra al tocar fuera o una opción (`static/js/food_detail.js`). Copiar, archivar y borrar piden la misma confirmación que antes; copiar abre la edición de la copia. Entra bloque a bloque (§10). Debajo del nombre, sus etiquetas (§9.4.1).
 
 En un alimento o un plato, debajo de `Edit` y `Log food`, dos botones visibles, `Save to fridge` y `Save to freezer` (decisión 2026-11-07, que sustituye a ofrecerlos dentro de *Add to*, donde no se encontraban): guardan la cantidad de arriba entera en un tupper nuevo, con su preparación y pesada y sin plato (`measurement_conventions.md` §4.8.5). La página no cambia y aparece el aviso `Saved to the fridge` o `Saved to the freezer`. Una receta se guarda desde su paso previo (§9.7). Al registrar con `Log food`, si la cantidad cocinada es mayor que la del plato, la línea `Will be saved in fridge` dice lo que se guarda en un tupper de la nevera, y se guarda de verdad.
 
@@ -442,6 +483,15 @@ Las dos exigen el header `HX-Request` (`403` si falta).
 
 La página empieza con la etiqueta `CART`, el título *Planned meals* y una línea que explica qué hacer. Cada comida es una tarjeta con la estructura de §7.1.
 
+**Aspecto** (decisión del usuario del 2026-11-28). El mismo lenguaje que los formularios (§9.1): texto con lo que se cambia escrito encima, sin cajas, y rayas gruesas en tinta para separar los bloques.
+
+- **Cabecera.** El nombre grande, que se edita tocándolo, como antes. A su derecha, el marcador de `Save meal as recipe` (§7.13) y la papelera; no hay menú ⋯. Debajo, una frase: `Dinner ⌄ on Sun 15 Nov ⌄ at 12:00 ⌄`. El tipo de comida es un selector nativo invisible bajo su texto; el día y la hora, campos nativos de fecha y hora invisibles bajo el suyo, que abren el selector del móvil.
+- **Macros.** Tras una raya gruesa, los hidratos grandes y, a la derecha, las kcal y lo servido. Debajo, en una fila, azúcares, grasas, saturadas, proteínas y fibra. Cada valor lleva un punto de color en lugar del fondo: verde si es fiable, rojo si no, con el mismo cálculo de siempre (cobertura, cantidad y calidad de los macros, `measurement_conventions.md` §6.2); el detalle sale al dejar el puntero encima. Una leyenda `sure · so-so · rough` lo explica, y a su derecha `How sure? ›` (decisión del usuario del 2026-11-29) abre un pop-up con el detalle: los hidratos como rango (los de cada ingrediente más o menos su margen, `carbs_range`), las dos señales comunes a todos los macros con su barra (`Weighed`, la parte pesada; `Published macros`, la parte con macros publicados), cada macro con su punto, su total y en qué parte de la comida se conoce (`Known in`), y cada ingrediente con su cantidad, cómo se midió, de dónde salen sus macros y su margen, del más incierto al menos. `Eating` (§7.14) sigue escalando los mismos números.
+- **Tandas.** Una raya de tinta de 2 px separa la cabecera y los macros de las tandas (decisión del usuario del 2026-11-29). Cada una lleva su número en un círculo de tinta y un raíl que baja por sus filas. Cabecera según §7.3. Al pie, su `Plate ended`, o `Meal ended` en la última (§7.16). `+ Add plate` es un botón de borde discontinuo alineado con las filas.
+- **Filas.** Una tarjeta blanca por ingrediente (§7.1). La cantidad es un número grande sin caja, con una línea discontinua debajo (`quiet_number`). La unidad y `From` son su texto con una flecha pequeña sobre un selector nativo invisible (`quiet_pick`): sin recuadro ni subrayado. La fila dice solo la unidad (`serving`), y al lado, los gramos. `Adjust` es un enlace subrayado a la derecha.
+- **Antes de confirmar.** `Eating out` e `Insulin` conservan sus casillas. Con insulina, un panel propio, `Bolus`, con una frase: `4 U in abdomen ⌄ with NovoRapid ⌄` (la zona abre su mapa; en él, tocar la zona marcada la desmarca y `OK` guarda la zona vacía, decisión del usuario del 2026-11-29). Para que no se olvide (decisiones del usuario del 2026-11-28 y 2026-11-29), el panel no es una caja tintada sino una raya a su izquierda, como el raíl de una tanda: `warning` mientras falte la dosis, la zona o el boli, con lo que falta nombrado junto al título (`Missing dose, zone`) y en `warning`; la dosis vacía muestra `0.0` muy tenue y una raya discontinua `warning`. Completo, la raya es de tinta y dice `✓ Done`. Las notas son una línea para escribir. Tras otra raya gruesa, `Eaten` y `Confirm meal`, que no repite los macros.
+- El texto de cada selector sigue a su opción elegida con `static/js/inline_fields.js`, compartido con los formularios. Una opción puede llevar un texto más corto para la fila (`data-short-text`).
+
 ### 9.6 Rescate
 
 Decisión 2026-10-11. Un rescate es lo que se toma para tratar una hipoglucemia. Se registra desde un pop-up y crea directamente una comida ya consumida. Desde el 2026-11-08 el mismo pop-up sirve de añadido rápido para otros tipos de comida (unas pastillas o un papel de glucosa que no son un rescate): se elige el tipo, con `Rescue` por defecto. Desde el mismo día tiene dos pestañas, `Rescue` (por defecto) y `Exercise`, una por etiqueta de sistema (`study_conventions.md` §N): cada una ofrece sus alimentos y elige su tipo de comida abajo, que se puede cambiar antes de confirmar.
@@ -449,6 +499,7 @@ Decisión 2026-10-11. Un rescate es lo que se toma para tratar una hipoglucemia.
 **Dónde está**
 
 - El botón del rayo de la cabecera de Food (§9.3) y el botón `Log rescue` de Inicio (§9.2) abren el mismo pop-up (`ModalLayer`, §8, id `rescue_modal`). No hay panel desplegable.
+- `Log rough meal`, debajo de `Log rescue` en Inicio, abre el mismo pop-up directamente en la pestaña `Rough` (`GET /food/rescue/form?kind=rough`).
 - El contenido del pop-up se pide al servidor cada vez que se abre (`GET /food/rescue/form`). Así la fecha y la hora son las de ese momento y el formulario sale vacío. La respuesta trae ya la lista inicial de alimentos, y `static/js/rescue.js` abre el pop-up cuando llega: se pinta completo, con una sola animación de entrada (§10), en vez de abrirse vacío y crecer por partes.
 
 **Qué alimentos se ofrecen**
@@ -495,6 +546,19 @@ Decisión 2026-10-11. Un rescate es lo que se toma para tratar una hipoglucemia.
 
 Todas exigen el header `HX-Request` (`403` si falta).
 
+**Pestaña `Rough`: comida sin detalle** (decisión del usuario del 2026-11-28, `study_conventions.md` §6.3)
+
+- Tercera pestaña, a la derecha de `Exercise`. Es para lo que se comió y no se registró bien, y tiene que rellenarse en segundos. No es una etiqueta de sistema: no ofrece alimentos.
+- Su contenido es otro formulario dentro del mismo pop-up (`rough_form`), que el navegador muestra en lugar del de rescate al elegir la pestaña, sin pedir nada al servidor. Cambiar de pestaña no borra lo escrito en ninguno de los dos.
+- Diseño (decisión del usuario del 2026-11-28, con el estilo del resto de la web: tokens de §8, sin colores nuevos). De arriba abajo:
+  - **Los hidratos, protagonistas**: un número grande en el centro (`text-5xl`, en `ink`, sin recuadro; vacío muestra `?` en `line`) seguido de `g carbs`, tan ancho como lo escrito para que número y unidad queden centrados. Al tocarlo se selecciona entero, para que lo que se escriba lo sustituya. Es opcional: vacío es "ni idea". Sin texto de ayuda.
+  - **Una regla de báscula** debajo (`rough_ruler`, `static/css/input.css`), de 0 a 150 g, con una marca larga cada 50 y una corta cada 10, y una aguja del color de los hidratos (`macro-carbs`). Arrastrarla escribe el número en saltos de 5 g; escribir el número mueve la aguja, que se queda al final por encima de 150 y no sale mientras el campo está vacío. La regla solo escribe el campo: no se envía.
+  - `High fat` y `High protein`, una fila cada uno: el punto del color de su macro y el nombre a la izquierda, y el selector `— / No / Yes` a la derecha (§6).
+  - **Una barra con la insulina y la hora** (decisión del usuario del 2026-11-28), blanca con borde `line` como los campos del carrito. A la izquierda, `Insulin` con la misma casilla que el carrito (`CHECKBOX_CLS` y su tic, `check_icon`), desmarcada al abrir. A la derecha, la fecha y la hora como texto (`Today, 17:00 ›`; `Yesterday` o una fecha corta en otro día). Cada parte está encima de su control nativo, invisible, así que tocarla abre el selector del móvil.
+  - *Cancel* / *Log rough meal*.
+- No tiene selector de tipo de comida: lo pone el horario automático.
+- `POST /food/rescue/rough`: crea la comida sin detalle ya consumida, en una transacción, y con `Insulin` marcada su inyección automática (`measurement_conventions.md` §8.2). Validación (`200` y el mensaje en `#rough_form_error`): los hidratos, entre 0 y 1000 g; la fecha y la hora, válidas; con insulina, un boli de rápida abierto (`Open a rapid pen first.`). Se admite cualquier momento, como en las otras pestañas. Al guardar, el evento `rescueRegistered` con `rough: true` cierra el pop-up y muestra `Rough meal registered`.
+
 **Marcar un alimento como rescate o ejercicio**
 
 - Con las etiquetas de sistema `Rescue` y `Exercise` desde la ficha (§9.4.1), en cualquier alimento o plato que el usuario vea. En una receta son solo una marca. El botón provisional `Rescue` y `/food/rescue/mark/...` ya no existen (2026-11-08).
@@ -514,12 +578,17 @@ Decisión 2026-11-05. El modelo está en `measurement_conventions.md` §4.7 y el
 
 **Tandas en la ficha**
 
-- Con una tanda el concepto no se ve: solo `Add ingredient` y un `+ Add plate` discreto debajo, que no aparece hasta que la receta tiene una tanda. Es distinto del carrito, donde la cabecera sale siempre (§7.2), porque aquí no hay offset común que mostrar.
-- Con dos o más, cada tanda lleva una cabecera con su nombre editable (vacío, el derivado), subir, bajar y borrar, y su propio `Add ingredient`. Cada ingrediente tiene un selector para moverlo de tanda.
+- **Aspecto** (decisión del usuario del 2026-11-28). Los ingredientes van en una tarjeta como la del carrito, con el título `Ingredients`, y `Details` ocupa el mismo ancho que la etiqueta de macros. `+ Add ingredient` es texto en tinta debajo de las filas; `+ Add plate`, un botón de borde discontinuo justo debajo de la última tanda.
+- Con una tanda el concepto no se ve: las filas, `+ Add ingredient` y `+ Add plate` debajo, que no aparece hasta que la receta tiene una tanda. Es distinto del carrito, donde la cabecera sale siempre (§7.2), porque aquí no hay offset común que mostrar.
+- Con dos o más, cada tanda es como una del carrito (§9.5): su número en un círculo de tinta y un raíl que baja por sus filas. La cabecera lleva el nombre editable (vacío, el derivado) y, a la derecha, subir, bajar y borrar como iconos (subir apagado en la primera, bajar en la última); debajo, sus filas y su propio `+ Add ingredient`. Cada ingrediente tiene un selector para moverlo de tanda.
 - Borrar una tanda con ingredientes responde `409` y pide moverlos o borrarlos.
 - Toda acción repinta el bloque `#recipe_ingredients_{id}` y, fuera de banda, el resumen.
 
 **Por ingrediente**: cantidad, preparación y `Weighed cooked`, con el mismo criterio que el carrito (§7.4). `Amount from` se ajusta en el carrito.
+
+**Filas de ingrediente** (decisión del usuario del 2026-11-28). Una tarjeta blanca como las del carrito (§9.5): el nombre con, a su derecha, el icono de mover de tanda (con dos o más, el mismo que el carrito, §7.5) y la papelera, y la preparación debajo; la cantidad sin caja, la unidad como texto con flecha, los gramos y, a la derecha, `Preparation` (decisión del usuario del 2026-11-29), que despliega cocción, estado final y conservación justo debajo de la cantidad, encima de lo demás. Sobre el raíl de una tanda la fila es más estrecha y `Preparation` baja a la línea siguiente. Al final, cuando aplica, `Weighed cooked`. Quien no puede editarla ve la misma tarjeta con el nombre, la preparación y los gramos.
+
+**Preparación por confirmar** en una receta (decisión del usuario del 2026-11-28). Un ingrediente sin cocción o sin conservación muestra el mismo bloque que el carrito (§7.1), con las opciones sacadas igual (`recipe_preparation_to_confirm`, `services/recipe.py`). El tick guarda los campos elegidos (`POST /food/recipe/{id}/ingredient/{portion_id}/preparation/confirm`, que repinta el bloque de ingredientes; un campo vacío se guarda sin dato y uno ausente no cambia). Una vez guardados, ya no faltan y el bloque no vuelve. Si se desmarca un campo y se da al tick, o se descarta, el navegador lo recuerda para ese ingrediente (`prep_dismissed_recipe_{id}`) y no vuelve a salir en esa receta. Solo lo ve quien puede editarla.
 
 **Buscador de ingredientes** (`/food/recipe/{id}/ingredients/form`)
 
@@ -774,7 +843,7 @@ Para repasar un día ya comido y corregir lo que haga falta sin que la página p
   - `Ring`: un anillo con el porcentaje de energía de cada macro y las kcal en el centro; al lado, cada macro con sus gramos y, debajo en gris, su media (`avg 180 g`).
   - `Stacked`: las kcal grandes con la media al lado (`avg 1,920`), una sola barra partida por el porcentaje de energía y, debajo, los gramos de cada macro con su media.
 - **`More`.** Debajo de la gráfica, un `<details>` plegado (§9.1) con el resto de lo que se guarda del día, en filas de nombre y valor agrupadas: *Nutrients* (azúcares, saturadas, fibra, cafeína en mg y alcohol en g), *Insulin* (rápida: unidades y número de bolos; basal: unidades) y *Log* (rescates: cuántos y sus hidratos; y la parte de lo comido que se pesó con báscula, la media de `amount_confidence` de las comidas ponderada por `ingested_amount`). Un valor sin datos se muestra como `—`, nunca como `0` (§6). Una inyección sin unidades cuenta como bolo pero no suma.
-- **Comidas.** Una sola lista en orden de hora, partida por franjas: *Morning* de 06:00 a 13:59, *Afternoon* de 14:00 a 20:59 y *Night* de 21:00 a 05:59, por la hora local de cada comida. Cada vez que cambia la franja sale su etiqueta (`web_section_label`), así que una comida de madrugada abre la lista bajo *Night*. Cada fila: hora, nombre (el propio; si no, el tipo de comida, `Lunch`; y en un rescate, ejercicio o comida sin tipo, el derivado de sus alimentos), una píldora con el tipo solo si es `rescue` o `exercise` (la de rescate en `warning`) y otra con los hidratos de lo comido. Si tiene más de una tanda, cada tanda va debajo en una línea más pequeña: nombre, offset (`+45`) e hidratos. Tocar la fila abre el detalle de la comida; tocar una tanda, el detalle en esa tanda. Sin comidas: `Nothing logged this day`.
+- **Comidas.** Una sola lista en orden de hora, partida por franjas: *Morning* de 06:00 a 13:59, *Afternoon* de 14:00 a 20:59 y *Night* de 21:00 a 05:59, por la hora local de cada comida. Cada vez que cambia la franja sale su etiqueta (`web_section_label`), así que una comida de madrugada abre la lista bajo *Night*. Cada fila: hora, nombre (el propio; si no, el tipo de comida, `Lunch`; y en un rescate, ejercicio o comida sin tipo, el derivado de sus alimentos), una píldora con el tipo solo si es `rescue` o `exercise` (la de rescate en `warning`) y otra con los hidratos de lo comido. Una comida sin detalle (`study_conventions.md` §6.3) se llama como su tipo o, sin tipo, `Rough meal`; lleva la píldora `Rough` y, en la de hidratos, los aproximados con `≈` (`≈ 40 g`, `≈ ?` sin cifra), que no suman en la gráfica ni en `More`. Por ahora su fila no abre ningún detalle (pendiente, `study_conventions.md` §6.3). Si tiene más de una tanda, cada tanda va debajo en una línea más pequeña: nombre, offset (`+45`) e hidratos. Tocar la fila abre el detalle de la comida; tocar una tanda, el detalle en esa tanda. Sin comidas: `Nothing logged this day`.
 - **Detalle de una comida** (`/history/event/{id}`). Se monta con las piezas de la tarjeta del carrito (§7.1): la cabecera con el nombre, la hora, la fecha y el tipo; el resumen de macros; las tandas con sus filas y `Adjust`; y la hora de fin. Lo que cambia es el final: en vez de *Before you confirm* y `Confirm meal`, un bloque *After the meal* con lo comido de cada tanda (solo lectura: se corrige cambiando las cantidades), las inyecciones de la comida y las notas. `Eating out` sigue en el bloque. Arriba, `‹ Back` vuelve al día (§5) y la etiqueta `EATEN MEAL`. Abierto desde una tanda, baja hasta ella.
 - **Qué se edita de una comida confirmada.** Todo lo de la tarjeta, salvo lo que solo tiene sentido antes de comer: no hay `Keep part in fridge`, `Save as recipe` ni lo comido por tanda. Cada escritura sobre sus porciones recalcula en la misma transacción lo que se guardó al confirmar (`measurement_conventions.md` §6.9.3). Borrar la comida la archiva (`deleted_at`) y vuelve al día. Las inyecciones se ven pero no se cambian aquí, y quitar un ingrediente no lo devuelve a su tupper (`measurement_conventions.md` §4.8.6).
 

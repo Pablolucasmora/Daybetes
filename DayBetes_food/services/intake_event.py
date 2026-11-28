@@ -12,6 +12,7 @@ from DayBetes_food.database.queries import (
     create_injection_for_event,
     create_intake_event,
     create_intake_plate,
+    create_rough_intake_event,
     create_manual_intake,
     get_owned_quick_add,
     create_portion_detail,
@@ -42,6 +43,7 @@ from DayBetes_food.domain.intake_event import (
     IntakeEventCreate,
     IntakeEventRead,
     IntakeEventUpdate,
+    RoughMealCreate,
 )
 from DayBetes_food.domain.intake_plate import (
     IntakePlateCreate,
@@ -204,6 +206,25 @@ def confirm_planned_event(
     update_intake_event(connection, user_id=user_id, event_id=event_id, data=update_payload, commit=False)
     # Automatic injection: returns an id or None (event without insulin).
     create_injection_for_event(connection, user_id=user_id, intake_event_id=event_id, commit=False)
+
+
+def log_rough_meal(connection, payload: RoughMealCreate) -> int:
+    """Create a meal without detail and, if it carries insulin, its automatic
+    injection (study_conventions.md §6.3, measurement_conventions.md §8.2).
+    Runs inside the caller's transaction and returns the meal's id.
+
+    Raises:
+        ValidationError: insulin without an open rapid pen.
+    """
+    event_id = create_rough_intake_event(connection, payload, commit=False)
+    create_injection_for_event(connection, user_id=payload.user_id, intake_event_id=event_id, commit=False)
+    return event_id
+
+
+def meal_type_for_time(connection, user_id: int, local_time: time) -> MealType | None:
+    """Automatic `meal_type` for a meal at that local time, with the user's
+    slots (decision 2026-09-11). None outside every slot."""
+    return resolve_meal_type_for_time(local_time, get_meal_type_schedule(connection, user_id))
 
 
 def delete_planned_event(connection, user_id: int, event_id: int) -> None:
@@ -761,12 +782,13 @@ def preparation_suggestions(
 
 
 def cart_preparation_to_confirm(
-    connection, user_id: int, portions: Sequence[PortionDetailRead]
+    connection, user_id: int, portions: Sequence[PortionDetailRead], missing_fields=missing_preparation_fields
 ) -> dict[int, dict[str, tuple[str, ...]]]:
     """Per meal row that still lacks cooking or conservation, the values offered
     for each missing field (frontend_conventions.md §7.1). Rows with nothing to
-    offer are left out, so they show no block."""
-    missing = {p.id: missing_preparation_fields(p) for p in portions}
+    offer are left out, so they show no block. `missing_fields` says what a row
+    lacks: a recipe's ingredients use their own (§9.7)."""
+    missing = {p.id: missing_fields(p) for p in portions}
     pending = [p for p in portions if missing[p.id]]
     if not pending:
         return {}
