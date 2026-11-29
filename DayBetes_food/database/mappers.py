@@ -83,6 +83,7 @@ def recipe_read_from_row(row: dict) -> RecipeRead:
             extra_meal_types=tuple(MealType(value) for value in row["extra_meal_types"]),
             notes=row.get("notes"),
             servings=row.get("servings"),
+            is_base=bool(row.get("is_base")),
             is_published=row["is_published"],
             created_at=row["created_at"],
             updated_at=row["updated_at"],
@@ -501,6 +502,7 @@ def portion_detail_read_from_row(row: dict) -> PortionDetailRead:
             updated_at=row["updated_at"],
             source=source,
             split_method=_enum_from_row(row, "split_method", FractionMethod),
+            recipe_group=row.get("recipe_group"),
         )
     except KeyError as exc:
         raise InfrastructureError(f"Missing required field {exc} in portion_detail row") from exc

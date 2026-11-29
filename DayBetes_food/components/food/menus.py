@@ -74,7 +74,7 @@ def MenusIconButton():
         aria_label="Restaurant menus",
         title="Restaurant menus",
         cls="""
-            shrink-0 w-12 h-12 rounded-2xl
+            shrink-0 w-11 h-11 md:w-12 md:h-12 rounded-2xl
             web_container text-gray-800
             flex items-center justify-center cursor-pointer
             transition-transform duration-150 active:scale-95

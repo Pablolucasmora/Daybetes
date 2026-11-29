@@ -927,6 +927,7 @@ class DBSchema:
         name VARCHAR(255) NOT NULL, -- stored normalized (domain/food.normalize_food_text)
         notes TEXT, -- free text; domain limit RECIPE_NOTES_MAX_LENGTH (§7.3)
         servings INTEGER, -- NULL = the recipe is added whole (measurement §4.7)
+        is_base BOOLEAN NOT NULL DEFAULT FALSE, -- a sauce, dough or batter: the cart shows it as one row (measurement §4.7, code §11.2.4)
         is_published BOOLEAN NOT NULL DEFAULT FALSE, -- no interface writes it until phase 2 (§11.4.1)
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1116,6 +1117,9 @@ class DBSchema:
             REFERENCES fridge(id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED, -- The container an event portion was taken from (measurement 4.8.4). An eaten portion is clinical history, so a referenced container cannot be deleted (code §11.2.6). Deferred on purpose (code §11.8): RESTRICT, or a non-deferred NO ACTION, is checked inside each cascade, so deleting a user failed when it reached the container before the event portion that references it
         CONSTRAINT ck_portion_detail_source_fridge_only_for_event
             CHECK (source_fridge_id IS NULL OR intake_event_id IS NOT NULL),
+        recipe_group VARCHAR(255), -- The name of the base recipe this meal portion came with, copied when it was added: a copy, not a reference, since a recipe is not history (measurement 4.7, code §11.2.4). Part of the uniqueness key. NULL = not from a base recipe
+        CONSTRAINT ck_portion_detail_recipe_group_only_for_event
+            CHECK (recipe_group IS NULL OR intake_event_id IS NOT NULL),
 
         plate_id INTEGER
             CONSTRAINT fk_portion_detail_plate_id_intake_plate

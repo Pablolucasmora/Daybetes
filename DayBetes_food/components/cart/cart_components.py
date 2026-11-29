@@ -51,7 +51,12 @@ from DayBetes_food.domain.constants import (
     Ripeness,
     StorageLocation,
 )
-from DayBetes_food.domain.portion_detail import carbs_range, portion_carbs_margin, ripeness_applies
+from DayBetes_food.domain.portion_detail import (
+    carbs_range,
+    portion_carbs_margin,
+    ripeness_applies,
+    source_has_no_macros,
+)
 from DayBetes_food.domain.recipe import RECIPE_NAME_MAX_LENGTH
 from DayBetes_food.domain.intake_event import (
     INTAKE_EVENT_NAME_MAX_LENGTH,
@@ -1138,18 +1143,7 @@ def PlateBlock(event, plate, plate_portions, plates, plate_labels, preparation=N
         ),
         Div(
             PlateHeader(event, plate, plate_labels[plate.id], card_target, has_portions=bool(plate_portions)),
-            *[
-                IngredientRow(
-                    event,
-                    plate,
-                    item,
-                    plates=plates,
-                    plate_labels=plate_labels,
-                    differences=_differences(item),
-                    to_confirm=(preparation or {}).get(int(item["sample"].id)),
-                )
-                for item in grouped
-            ],
+            *_plate_rows(event, plate, grouped, plates, plate_labels, preparation, _differences),
             end,
             cls="min-w-0 flex flex-col gap-2 pb-4",
         ),
@@ -1157,6 +1151,36 @@ def PlateBlock(event, plate, plate_portions, plates, plate_labels, preparation=N
         id=f"plate_block_{plate.id}",
         cls="grid grid-cols-[30px_minmax(0,1fr)] gap-x-2.5 scroll-mt-24",
     )
+
+
+def _plate_rows(event, plate, grouped, plates, plate_labels, preparation, differences_of):
+    """The rows of a plate in their order. The ingredients of a base recipe are one
+    row, where the first of them is (frontend §9.5, measurement §4.7)."""
+    groups: dict[str, list] = {}
+    for item in grouped:
+        name = item["sample"].recipe_group
+        if name is not None:
+            groups.setdefault(name, []).append(item)
+    rows = []
+    drawn: set[str] = set()
+    for item in grouped:
+        name = item["sample"].recipe_group
+        if name is None:
+            rows.append(
+                IngredientRow(
+                    event,
+                    plate,
+                    item,
+                    plates=plates,
+                    plate_labels=plate_labels,
+                    differences=differences_of(item),
+                    to_confirm=(preparation or {}).get(int(item["sample"].id)),
+                )
+            )
+        elif name not in drawn:
+            drawn.add(name)
+            rows.append(RecipeGroupRow(event, plate, name, groups[name], plate_labels, preparation))
+    return rows
 
 
 def _preparation_summary(sample) -> str:
@@ -1254,7 +1278,7 @@ def ContainersField(name: str):
     )
 
 
-def _KeepPartForm(portion_id: int, card_target: str, modal_id: str):
+def _KeepPartForm(portion_id: int, card_target: str, modal_id: str, post_url: str | None = None):
     """After cooking: what stays on the plate, in % or weighed, and where the rest
     goes (frontend_conventions.md §7.15). The weighed fields show only with
     `Weighed` checked, with CSS (`group-has`), without script."""
@@ -1287,7 +1311,7 @@ def _KeepPartForm(portion_id: int, card_target: str, modal_id: str):
         modal_confirm_button(
             "Keep the rest",
             cls="w-full py-2.5",
-            hx_post=f"/cart/portion/{portion_id}/fridge",
+            hx_post=post_url or f"/cart/portion/{portion_id}/fridge",
             hx_include="closest form",
             hx_target=card_target,
             hx_swap="outerHTML",
@@ -1406,7 +1430,9 @@ def IngredientSettingsModal(event, plate, sample, item_key, ingredient_name, pla
     )
 
 
-def IngredientRow(event, plate, grouped_item, plates=(), plate_labels=None, differences=(), to_confirm=None):
+def IngredientRow(
+    event, plate, grouped_item, plates=(), plate_labels=None, differences=(), to_confirm=None, *, movable=True
+):
     """Row of an ingredient inside a plate, as a white card (frontend §9.5): its
     name with delete, how it was prepared, its amount with the unit and the grams
     it makes, and `From` (how the amount was obtained, U2) with `Adjust`. The rest
@@ -1437,6 +1463,8 @@ def IngredientRow(event, plate, grouped_item, plates=(), plate_labels=None, diff
     unit_options = _unit_options(unit_g, unit_label)
     # The row says only the unit ("serving"); the grams it makes go beside it.
     unit_text = "serving" if unit_g is not None else unit_label
+    # A food without macros (water) keeps only its amount (frontend §9.15).
+    plain = source_has_no_macros(sample.source)
 
     return Div(
         Div(
@@ -1446,15 +1474,20 @@ def IngredientRow(event, plate, grouped_item, plates=(), plate_labels=None, diff
                     " · ".join(f"{label}: {value or '—'}" for label, value in differences),
                     cls="text-[11px] text-amber-700",
                 ) if differences else None,
-                Span(
+                None
+                if plain
+                else Span(
                     summary or "Preparation not set",
                     cls=f"text-[12.5px] {'text-muted' if summary else 'text-gray-400'}",
                 ),
                 cls="flex flex-col min-w-0 flex-1",
             ),
+            # An ingredient of a base recipe stays with it (frontend §9.5).
             _MoveIngredientSelect(
                 plate, plates, plate_labels or {}, portion_id, item_key, ingredient_name, card_target
-            ),
+            )
+            if movable
+            else None,
             _trash_button("Delete food", open_modal_js(confirm_id)),
             cls="flex items-start gap-0.5",
         ),
@@ -1495,7 +1528,9 @@ def IngredientRow(event, plate, grouped_item, plates=(), plate_labels=None, diff
                 text_cls="text-[15px] font-semibold shrink-0",
             ),
             Span(f"{amount:.0f} g", cls="text-[12.5px] text-muted whitespace-nowrap") if unit_g is not None else None,
-            Button(
+            None
+            if plain
+            else Button(
                 "Adjust",
                 type="button",
                 aria_label=f"Adjust {ingredient_name}",
@@ -1511,9 +1546,11 @@ def IngredientRow(event, plate, grouped_item, plates=(), plate_labels=None, diff
             hx_target=card_target,
             dismiss_key=f"prep_dismissed_{portion_id}",
         )
-        if to_confirm
+        if to_confirm and not plain
         else None,
-        Div(
+        None
+        if plain
+        else Div(
             Label("From", cls="text-[12.5px] text-muted shrink-0", **{"for": amount_method_select_id(portion_id)}),
             GuideHelpButton("amount_method", "Amount from"),
             PortionAmountMethodSelect(event.id, sample, ingredient_name),
@@ -1532,9 +1569,198 @@ def IngredientRow(event, plate, grouped_item, plates=(), plate_labels=None, diff
                 onclick=close_modal_js(confirm_id),
             ),
         ),
-        IngredientSettingsModal(
+        None
+        if plain
+        else IngredientSettingsModal(
             event, plate, sample, item_key, ingredient_name, plates, plate_labels, card_target
         ),
+        cls="bg-surface border border-line-soft rounded-2xl pl-3 pr-1.5 pt-3 pb-1.5 flex flex-col gap-2.5",
+    )
+
+
+def _group_amount_method(items):
+    """The `From` of a base recipe: its ingredients' when they all share it, else
+    "not given" (any choice then writes it to all of them)."""
+    methods = {item["sample"].amount_method for item in items}
+    return methods.pop() if len(methods) == 1 else None
+
+
+def RecipeGroupModal(event, plate, name: str, items, plate_labels, preparation, anchor_id: int, modal_id: str):
+    """`Adjust` of a base recipe (frontend §9.5): each ingredient folded in a line
+    and, open, the same row it would have loose in the cart (without moving it);
+    then what applies to the whole recipe: its offset and Keep part in fridge.
+    After a change the card is repainted and modal.js opens this again."""
+    card_target = f"#cart_card_event_{event.id}"
+    item_key = f"group_{plate.id}_{anchor_id}"
+    offset_input_id = f"offset_input_{item_key}"
+    first = items[0]["sample"]
+    lines = []
+    for item in items:
+        sample = item["sample"]
+        lines.append(
+            Details(
+                Summary(
+                    Span(portion_name(sample), cls="font-semibold truncate min-w-0"),
+                    Span(f"{float(item['total_amount_g'] or 0.0):.0f} g", cls="text-xs text-muted shrink-0"),
+                    Span("›", cls="text-lg leading-none text-gray-500 transition-transform group-open:rotate-90"),
+                    cls="flex items-center gap-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden",
+                ),
+                Div(
+                    IngredientRow(
+                        event,
+                        plate,
+                        item,
+                        plate_labels=plate_labels,
+                        to_confirm=(preparation or {}).get(int(sample.id)),
+                        movable=False,
+                    ),
+                    cls="pt-2",
+                ),
+                id=f"group_line_{sample.id}",
+                data_keep_open="true",
+                cls="group rounded-xl border border-line px-3 py-2",
+            )
+        )
+    return ModalLayer(
+        Div(
+            P(name, cls="text-lg font-semibold leading-snug"),
+            P("Base recipe. Tap an ingredient to change it.", cls="text-sm text-gray-600"),
+            cls="flex flex-col gap-0.5",
+        ),
+        Div(*lines, cls="flex flex-col gap-2"),
+        _settings_group(
+            "Timing",
+            Div(
+                Label("Offset", cls="text-xs text-gray-600 w-24 shrink-0", **{"for": f"{offset_input_id}_minutes"}),
+                OffsetControl(
+                    event,
+                    offset_input_id,
+                    first.offset_minutes,
+                    first.eaten_at,
+                    f"/cart/portion/{anchor_id}/group/offset",
+                    card_target,
+                    name,
+                    f"{_FIELD_CLS} w-20",
+                ),
+                cls="flex items-center gap-2 flex-wrap",
+            ),
+        ),
+        None if is_eaten(event) else Details(
+            Summary(
+                P("Keep part in fridge", cls="web_section_label"),
+                Span("›", cls="text-lg leading-none text-gray-500 transition-transform group-open:rotate-90"),
+                cls="flex items-center justify-between gap-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden",
+            ),
+            Div(
+                P(
+                    "Made more than you eat? Say what goes on the plate; the rest goes to containers.",
+                    cls="text-xs text-gray-600",
+                ),
+                _KeepPartForm(anchor_id, card_target, modal_id, post_url=f"/cart/portion/{anchor_id}/group/fridge"),
+                cls="flex flex-col gap-2 pt-2",
+            ),
+            cls="group pt-3 border-t border-line-soft",
+        ),
+        modal_secondary_button("Done", cls="w-full py-2.5", onclick=close_modal_js(modal_id)),
+        modal_id=modal_id,
+        card_cls="gap-3 max-h-[85vh] overflow-y-auto",
+        reopen_after_swap=True,
+    )
+
+
+def RecipeGroupRow(event, plate, name: str, items, plate_labels, preparation):
+    """A base recipe in a plate as one row (frontend §9.5): its name, how many
+    ingredients, its grams (changing them scales every ingredient), its carbs,
+    `From` for all of them and `Adjust`. Its preparation to confirm is inside
+    `Adjust`."""
+    anchor_id = int(items[0]["sample"].id)
+    item_key = f"group_{plate.id}_{anchor_id}"
+    modal_id = f"recipe_group_settings_{item_key}"
+    confirm_id = f"delete_group_confirm_{item_key}"
+    card_target = f"#cart_card_event_{event.id}"
+    grams = sum(float(item["total_amount_g"] or 0.0) for item in items)
+    carbs = sum(_portion_macro(item["sample"], "carbs") for item in items)
+    method = _group_amount_method(items)
+    method_id = f"group_amount_method_{item_key}"
+    count = len(items)
+    return Div(
+        Div(
+            Div(
+                Div(name, cls="text-[15px] font-bold leading-snug"),
+                Span(
+                    f"Base recipe · {count} ingredient{'s' if count != 1 else ''}",
+                    cls="text-[12.5px] text-muted",
+                ),
+                cls="flex flex-col min-w-0 flex-1",
+            ),
+            _trash_button("Delete recipe", open_modal_js(confirm_id)),
+            cls="flex items-start gap-0.5",
+        ),
+        Form(
+            Input(
+                type="text",
+                inputmode="decimal",
+                name="amount_value",
+                value=f"{grams:.0f}",
+                aria_label=f"Grams of {name}",
+                cls=f"{_QUIET_NUMBER_CLS} w-14 shrink-0 text-xl text-right",
+                hx_post=f"/cart/portion/{anchor_id}/group/amount",
+                hx_trigger="change",
+                hx_target=card_target,
+                hx_swap="outerHTML",
+                onclick="this.select()",
+            ),
+            Span("g", cls="text-[15px] font-semibold shrink-0"),
+            Span(f"{carbs:.1f} g carbs", cls="text-[12.5px] text-muted whitespace-nowrap"),
+            Button(
+                "Adjust",
+                type="button",
+                aria_label=f"Adjust {name}",
+                cls="ml-auto self-center shrink-0 text-[13px] font-semibold text-ink underline decoration-line underline-offset-4 bg-transparent border-0 py-1 pl-1 cursor-pointer",
+                onclick=open_modal_js(modal_id),
+            ),
+            onsubmit="return false;",
+            cls="flex items-baseline gap-1.5 pr-1",
+        ),
+        Div(
+            Label("From", cls="text-[12.5px] text-muted shrink-0", **{"for": method_id}),
+            GuideHelpButton("amount_method", "Amount from"),
+            _pick(
+                Select(
+                    Option(NOT_GIVEN_LABEL, value="", selected=method is None),
+                    *[
+                        Option(label, value=value.value, selected=value is method)
+                        for value, label in AMOUNT_METHOD_LABELS.items()
+                    ],
+                    id=method_id,
+                    name="value",
+                    aria_label=f"How the amount of {name} was obtained",
+                    data_inline_select="true",
+                    cls=_OVERLAY_SELECT_CLS,
+                    hx_post=f"/cart/portion/{anchor_id}/group/amount_method",
+                    hx_trigger="change",
+                    hx_target=card_target,
+                    hx_swap="outerHTML",
+                ),
+                AMOUNT_METHOD_LABELS.get(method, NOT_GIVEN_LABEL) if method is not None else NOT_GIVEN_LABEL,
+                text_cls="text-[13px] font-medium text-gray-700",
+            ),
+            cls="flex items-center gap-1.5 pt-1.5 border-t border-line-soft min-w-0",
+        ),
+        ConfirmActionModal(
+            modal_id=confirm_id,
+            title="Delete recipe",
+            question=f"Delete {name} and its {count} ingredient{'s' if count != 1 else ''} from this meal?",
+            yes_button=modal_confirm_button(
+                "Yes",
+                danger=True,
+                hx_post=f"/cart/portion/{anchor_id}/group/delete",
+                hx_target=card_target,
+                hx_swap="outerHTML",
+                onclick=close_modal_js(confirm_id),
+            ),
+        ),
+        RecipeGroupModal(event, plate, name, items, plate_labels, preparation, anchor_id, modal_id),
         cls="bg-surface border border-line-soft rounded-2xl pl-3 pr-1.5 pt-3 pb-1.5 flex flex-col gap-2.5",
     )
 

@@ -11,6 +11,7 @@ from DayBetes_food.components.modal import ModalLayer, close_modal_js
 from DayBetes_food.components.guide import GuideHelpButton
 from DayBetes_food.domain.constants import ConservationMethod, CookingMethod, FoodPhysicalState, StorageLocation
 from DayBetes_food.domain.intake_plate import derive_plate_name
+from DayBetes_food.domain.portion_detail import source_has_no_macros
 
 RECIPE_ADD_MODAL_ID = "recipe_add_modal"
 _FIELD_CLS = "web_input bg-white border border-line rounded-lg px-2 py-1.5 text-base w-full min-w-0"
@@ -56,7 +57,19 @@ def _preparation_select(label: str, name: str, enum_cls, selected):
 
 
 def _ingredient_fields(portion, grams: float):
-    """One line per ingredient. The preparation stays folded: it is usually right."""
+    """One line per ingredient. The preparation stays folded: it is usually right.
+    A food without macros has none to unfold (frontend §9.15): its preparation
+    travels as it is in the recipe."""
+    if source_has_no_macros(portion.source):
+        return Div(
+            Span(portion.source.name or f"Ingredient #{portion.id}", cls="font-medium truncate min-w-0"),
+            Span(f"{grams:.0f} g", cls="text-xs text-gray-500 shrink-0"),
+            Input(type="hidden", name="portion_id", value=str(portion.id)),
+            Input(type="hidden", name="cooking", value=portion.cooking.value if portion.cooking else ""),
+            Input(type="hidden", name="final_state", value=portion.final_state.value if portion.final_state else ""),
+            Input(type="hidden", name="conservation", value=portion.conservation.value if portion.conservation else ""),
+            cls="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2 text-sm",
+        )
     return Details(
         Summary(
             Span(portion.source.name or f"Ingredient #{portion.id}", cls="font-medium truncate min-w-0"),
@@ -71,6 +84,70 @@ def _ingredient_fields(portion, grams: float):
             cls="grid grid-cols-2 gap-2 pt-2",
         ),
         cls="rounded-xl border border-line px-3 py-2 text-sm",
+    )
+
+
+def _to_plate_fields():
+    """To plate (frontend §9.7, measurement §4.7): the cooked total and what goes on
+    the plate, both weighed; the rest goes into containers. Folded, and empty
+    adds it all."""
+    pill = "inline-flex px-3 py-1.5 text-sm rounded-full border border-line cursor-pointer bg-control peer-checked:bg-ink peer-checked:text-white peer-checked:border-ink"
+    return Details(
+        Summary(
+            P("To plate", cls="web_section_label"),
+            Span("›", cls="text-lg leading-none text-gray-500 transition-transform group-open:rotate-90"),
+            cls="flex items-center justify-between gap-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden",
+        ),
+        Div(
+            P("Cooked more than you eat? Weigh it all and your plate; the rest goes to containers.", cls="text-xs text-gray-600"),
+            Div(
+                Label(
+                    Span("Cooked total (g)", cls="text-xs text-gray-600"),
+                    Input(type="text", name="cooked_total", inputmode="decimal", cls=_FIELD_CLS),
+                    cls="flex flex-col gap-1 min-w-0",
+                ),
+                Label(
+                    Span("On the plate (g)", cls="text-xs text-gray-600"),
+                    Input(type="text", name="plated_grams", inputmode="decimal", cls=_FIELD_CLS),
+                    cls="flex flex-col gap-1 min-w-0",
+                ),
+                cls="grid grid-cols-2 gap-2",
+            ),
+            Div(
+                Div(
+                    *[
+                        Label(
+                            Input(
+                                type="radio",
+                                name="leftover_location",
+                                value=location.value,
+                                checked=location is StorageLocation.FRIDGE,
+                                cls="peer sr-only",
+                            ),
+                            Span(STORAGE_LABELS[location], cls=pill),
+                            cls="cursor-pointer",
+                        )
+                        for location in StorageLocation
+                    ],
+                    cls="flex items-center gap-2",
+                ),
+                Div(
+                    Input(
+                        type="text",
+                        name="leftover_containers",
+                        inputmode="numeric",
+                        placeholder="1",
+                        aria_label="Containers",
+                        cls="web_input bg-white border border-line rounded-lg px-2 py-1.5 text-base w-14",
+                    ),
+                    Span("containers", cls="text-xs text-gray-600"),
+                    cls="flex items-center gap-2",
+                ),
+                cls="flex items-center justify-between gap-2 flex-wrap",
+            ),
+            cls="flex flex-col gap-2 pt-2",
+        ),
+        cls="group rounded-xl border border-line px-3 py-2",
     )
 
 
@@ -111,6 +188,7 @@ def RecipeAddForm(recipe, groups: list[tuple], intake_event_id: str, plate_id: s
             else ""
         ),
         Div(*sections, cls="flex flex-col gap-2"),
+        _to_plate_fields(),
         Div(id="recipe_add_error", cls="text-sm text-red-700"),
         Div(
             Button(

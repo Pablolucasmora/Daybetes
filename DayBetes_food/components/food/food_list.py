@@ -96,7 +96,7 @@ def MealSelector(
             },
             style="color: gray" if not events else "",
             cls="""
-            bg-white border border-line px-2 py-1.5
+            bg-white border border-line px-2 py-1 md:py-1.5
             md:text-sm lg:text-sm text-xs
             rounded-lg focus:outline-none
             lg:w-40 md:w-40 w-32
@@ -156,7 +156,7 @@ def MealSelector(
             if show_plates
             else ""
         ),
-        cls="flex items-center justify-center gap-2  md:w-xl lg:w-xl w-xs mb-3",
+        cls="flex items-center justify-center gap-2  md:w-xl lg:w-xl w-xs mb-1 md:mb-3",
     )
 
 
@@ -188,7 +188,7 @@ def PlateSelector(plate_options: list, selected_id: int = None):
             data_skip_page_loading="true",
             aria_label="Plate selector",
             cls="""
-            bg-white border border-line px-2 py-1.5
+            bg-white border border-line px-2 py-1 md:py-1.5
             md:text-sm lg:text-sm text-xs
             rounded-lg focus:outline-none
             lg:w-40 md:w-40 w-32
@@ -223,7 +223,7 @@ def _mode_tabs(group: str, tabs: tuple[tuple[str, str], ...], *, selected_value:
                     data_skip_page_loading="true",
                     **{f"data_{group}_mode_btn": "true", f"data_{group}_mode_value": value},
                     cls=(
-                        "inline-flex px-0 pb-1.5 text-sm "
+                        "inline-flex px-0 pb-1 text-sm "
                         f"{'font-bold text-black' if selected else 'font-medium text-gray-400'} "
                         f"{align} transition-colors duration-150 cursor-pointer"
                     ),
@@ -258,7 +258,7 @@ def _mode_tabs(group: str, tabs: tuple[tuple[str, str], ...], *, selected_value:
     return Div(
         *columns,
         id=f"food_{group}_tabs",
-        cls=f"{'hidden ' if hidden else ''}w-full flex items-end justify-between mt-2",
+        cls=f"{'hidden ' if hidden else ''}w-full flex items-end justify-between mt-1.5",
     )
 
 
@@ -302,7 +302,7 @@ def ReviewBanner(view: FoodView, review_count: int):
     text = "1 food to review" if review_count == 1 else f"{review_count} foods to review"
     return Button(
         Span(
-            Span("!", cls="w-5 h-5 shrink-0 rounded-full bg-amber-100 text-amber-800 text-xs font-bold flex items-center justify-center"),
+            Span("!", cls="w-4 h-4 shrink-0 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold flex items-center justify-center"),
             Span(text, cls="max-md:text-xs text-sm font-semibold text-amber-800 truncate"),
             cls="flex items-center gap-2 min-w-0",
         ),
@@ -332,7 +332,7 @@ def ReviewBanner(view: FoodView, review_count: int):
             )
         },
         cls=(
-            "web_container md:w-xl lg:w-xl w-xs rounded-2xl px-4 max-md:px-3 py-2 flex items-center justify-between gap-2 whitespace-nowrap cursor-pointer"
+            "web_container md:w-xl lg:w-xl w-xs rounded-xl px-4 max-md:px-3 py-1 md:py-1.5 flex items-center justify-between gap-2 whitespace-nowrap cursor-pointer"
             + (" food_review_active" if view.filter == FOOD_FILTER_REVIEW else "")
         ),
     )
@@ -520,8 +520,9 @@ def FoodFiltersModal():
 
 
 def SearchInput(view: FoodView = FoodView()):
-    """The search box and, on its right, the saved menus (§9.13)."""
-    return Div(_search_box(view), MenusIconButton(), cls="flex items-center gap-2 md:w-xl lg:w-xl w-xs")
+    """The search box and, on its right, the saved menus (§9.13). It sits between
+    the rescue and "+" buttons, in one row (§9.3)."""
+    return Div(_search_box(view), MenusIconButton(), cls="flex items-center gap-1.5 md:gap-2 w-full min-w-0")
 
 
 def _search_box(view: FoodView):
@@ -538,7 +539,7 @@ def _search_box(view: FoodView):
                 rounded-2xl
                 w-full
                 transition-all
-                pl-4 pr-13 py-3 text-sm
+                pl-3.5 pr-12 py-2.5 text-sm
             """,
             hx_get="/food/list",
             hx_target="#food-list",
@@ -553,15 +554,17 @@ def _search_box(view: FoodView):
     )
 
 
-def QuickCreateButtons():
+def QuickCreateButtons(center=None):
+    """The rescue button, `center` (the search) and the "+" menu, in one row so the
+    sticky header takes less of the screen (frontend §9.3, 2026-11-29)."""
     # Solid, not glass: they sit inside the glass header, and Safari paints
     # coloured seams with a backdrop-filter nested in another one
     # (frontend_conventions.md §8).
     menu_button_cls = """
         bg-surface border border-line-soft cursor-pointer
         shadow-[0_4px_14px_rgba(80,60,40,0.14)]
-        h-12 w-12 md:h-14 md:w-14 p-3 md:p-4
-        rounded-3xl md:rounded-4xl
+        h-11 w-11 md:h-12 md:w-12 p-2.5 md:p-3
+        rounded-2xl md:rounded-3xl
         flex items-center justify-center
         transition-transform duration-150
         hover:scale-[1.04]
@@ -591,7 +594,7 @@ def QuickCreateButtons():
             Div(
                 # Opens the rescue pop-up (frontend_conventions.md §9.6).
                 Button(
-                    Img(src="/images/content/power_icon.svg", alt="", cls="h-6 w-6"),
+                    Img(src="/images/content/power_icon.svg", alt="", cls="h-5 w-5 md:h-6 md:w-6"),
                     type="button",
                     aria_label="Log a rescue",
                     cls=menu_button_cls,
@@ -601,11 +604,11 @@ def QuickCreateButtons():
                 RescueModal(),
                 cls="relative flex justify-start",
             ),
-            # Free space: DiaBot lives in the island now (frontend_conventions.md §9.3).
-            Div(cls="flex-1"),
+            # The search in the middle; DiaBot lives in the island (frontend §9.3).
+            Div(center, cls="flex-1 min-w-0") if center is not None else Div(cls="flex-1"),
             Div(
                 Button(
-                    Img(src="/images/ui/plus_icon.svg", alt="", cls="h-6 w-6"),
+                    Img(src="/images/ui/plus_icon.svg", alt="", cls="h-5 w-5 md:h-6 md:w-6"),
                     type="button",
                     aria_label="Open add menu",
                     cls=menu_button_cls,
@@ -696,11 +699,11 @@ def QuickCreateButtons():
                 ),
                 cls="relative flex justify-end",
             ),
-            cls="relative w-full flex items-center justify-between",
+            cls="relative w-full flex items-center justify-between gap-1.5 md:gap-2",
         ),
         # Above the menu scrim of the header (food_main.py), so the buttons
         # and their panels stay sharp while everything else is blurred.
-        cls="relative z-[2] w-full flex justify-end px-3 md:px-5 lg:px-5 mb-2 md:mb-0",
+        cls="relative z-[2] w-full md:w-2xl flex justify-end px-3 md:px-5 lg:px-5",
         data_quick_create_root="true",
     )
 

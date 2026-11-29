@@ -68,7 +68,7 @@ from DayBetes_food.domain.constants import IntakeEventState, MealType, SystemTag
 from DayBetes_food.domain.intake_event import ROUGH_CARBS_MAX_G, IntakeEventCreate, IntakeEventUpdate, RoughMealCreate
 from DayBetes_food.domain.intake_plate import IntakePlateCreate
 from DayBetes_food.services.recipe import add_recipe_to_meal
-from DayBetes_food.domain.fridge import FridgeContent, FridgeStoreCommand
+from DayBetes_food.domain.fridge import FridgeContent, FridgeStoreCommand, parse_optional_containers
 from DayBetes_food.time_utils import local_naive_to_utc_aware, local_now, utc_now
 from DayBetes_food.errors import AuthenticationError, ConflictError, NotFoundError, ValidationError
 from DayBetes_food.routes.food.helpers import (
@@ -356,6 +356,8 @@ def setup_adding_routes(rt):
         ripeness: str = "",
         is_cooked_weight: str = "",
         amount_method: str | None = None,
+        leftover_location: str = "",
+        leftover_containers: str = "",
     ):
         """Add a food or a recipe from its page to a planned event.
 
@@ -398,6 +400,15 @@ def setup_adding_routes(rt):
         typed_plate = _parse_typed_amount(plate_value)
         if typed_amount is None or typed_plate is None:
             return render_fragment(P("Amount must be a number.", cls="text-red-700"))
+        try:
+            # Where the rest goes and in how many equal containers (measurement
+            # §4.8.5, 2026-11-29): the fridge and one when not said.
+            leftover_place = (
+                parse_enum(StorageLocation, leftover_location, field="location") or StorageLocation.FRIDGE
+            )
+            leftover_count = parse_optional_containers(leftover_containers)
+        except ValidationError as error:
+            return render_fragment(P(str(error), cls="text-red-700"))
         try:
             parsed_cooking = parse_enum(CookingMethod, cooking, field="cooking")
             parsed_final_state = parse_enum(FoodPhysicalState, final_state, field="final_state")
@@ -492,17 +503,17 @@ def setup_adding_routes(rt):
                         ),
                         commit=False,
                     )
-                    if split_method is not None:
+                    for _ in range(leftover_count if split_method is not None else 0):
                         create_fridge_container(
                             connection,
                             FridgeStoreCommand(
                                 user_id=int(user_id),
-                                location=StorageLocation.FRIDGE,
+                                location=leftover_place,
                                 contents=(
                                     FridgeContent(
                                         origin=PortionOrigin(entry_type),
                                         origin_id=entry_id,
-                                        amount=leftover_grams,
+                                        amount=leftover_grams / leftover_count,
                                         cooking=parsed_cooking,
                                         final_state=parsed_final_state,
                                         amount_method=log_defaults["amount_method"],

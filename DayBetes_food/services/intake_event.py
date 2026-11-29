@@ -72,6 +72,7 @@ from DayBetes_food.domain.portion_detail import (
     portion_intake_amount,
     preparation_levels,
     rank_preparation_options,
+    source_has_no_macros,
 )
 from DayBetes_food.errors import ConflictError, NotFoundError, ValidationError
 from DayBetes_food.services.fridge import return_to_fridge, store_plate_leftovers
@@ -788,7 +789,8 @@ def cart_preparation_to_confirm(
     for each missing field (frontend_conventions.md §7.1). Rows with nothing to
     offer are left out, so they show no block. `missing_fields` says what a row
     lacks: a recipe's ingredients use their own (§9.7)."""
-    missing = {p.id: missing_fields(p) for p in portions}
+    # A food without macros asks for no preparation (frontend §9.15).
+    missing = {p.id: () if source_has_no_macros(p.source) else missing_fields(p) for p in portions}
     pending = [p for p in portions if missing[p.id]]
     if not pending:
         return {}

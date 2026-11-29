@@ -98,6 +98,7 @@ def recipe_entry_view(item: RecipeRead) -> dict:
         "extra_meal_types": [meal_type.value for meal_type in item.extra_meal_types],
         "notes": item.notes,
         "servings": item.servings,
+        "is_base": item.is_base,
         "is_published": item.is_published,
         "favorite": item.is_favorite,
         "can_edit": item.can_edit,

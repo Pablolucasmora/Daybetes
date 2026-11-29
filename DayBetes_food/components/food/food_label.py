@@ -9,7 +9,9 @@ text back into them when it is typed at once."""
 
 import json
 
-from fasthtml.common import Div, Input, Label, Option, P, Select, Span, Textarea
+from fasthtml.common import Button, Div, Input, Label, Option, P, Select, Span, Textarea
+
+from DayBetes_food.components.modal import ConfirmActionModal, close_modal_js, modal_confirm_button, open_modal_js
 
 from DayBetes_food.domain.nutrition import SMART_MACROS_MAX_LENGTH
 
@@ -137,11 +139,41 @@ def InlineAutocomplete(
     )
 
 
-def FormHead(kind: str, title, *lines, back=None):
+def _clear_form_control(kind: str):
+    """`Clear` of a create page (frontend §9.1): after a confirmation it empties
+    every field of its form and its draft (static/js/form_drafts.js)."""
+    modal_id = "clear_form_" + "".join(ch if ch.isalnum() else "_" for ch in kind.lower())
+    return (
+        Button(
+            "Clear",
+            type="button",
+            aria_label="Clear every field",
+            cls="text-[13px] font-semibold text-muted underline decoration-line underline-offset-4 bg-transparent border-0 py-1 px-1 cursor-pointer",
+            onclick=open_modal_js(modal_id),
+        ),
+        ConfirmActionModal(
+            modal_id=modal_id,
+            title="Clear the form",
+            question="Every field goes back to empty. This cannot be undone.",
+            yes_button=modal_confirm_button(
+                "Yes",
+                danger=True,
+                onclick=f"dbClearForm(this.closest('form'));{close_modal_js(modal_id)}",
+            ),
+        ),
+    )
+
+
+def FormHead(kind: str, title, *lines, back=None, clearable: bool = False):
     """Back and what is made, then the name as title and, under it, sentences
-    that say who made it and where it goes (`from Casa Pepe`, `into Lunch`)."""
+    that say who made it and where it goes (`from Casa Pepe`, `into Lunch`).
+    `clearable`: a create page, with `Clear` beside what is made."""
     return Div(
-        Div(back, Span(kind, cls="web_section_label"), cls="flex items-center justify-between"),
+        Div(
+            back,
+            Div(*(_clear_form_control(kind) if clearable else ()), Span(kind, cls="web_section_label"), cls="flex items-center gap-2"),
+            cls="flex items-center justify-between",
+        ),
         title,
         *[line for line in lines if line],
         cls="w-full px-1 flex flex-col gap-1.5",
@@ -176,7 +208,8 @@ def _label_row(
         Label(name, cls=name_cls),
         Span(
             (
-                LabelValueInput(field, value, aria_label=name, **convert_attrs)
+                # Clear puts caffeine and alcohol back to 0, as a new form starts (§9.1).
+                LabelValueInput(field, value, aria_label=name, data_reset_value="0", **convert_attrs)
                 if posted
                 else LabelValueInput(
                     field if named else None,

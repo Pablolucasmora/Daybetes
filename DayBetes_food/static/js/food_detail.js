@@ -209,7 +209,11 @@
     var unit = root.getAttribute("data-detail-base-unit") || "g";
     var totalGrams = Math.max(0, toNumber(refs.gramsInput ? refs.gramsInput.value : "0"));
     var leftovers = Math.max(0, totalGrams - Math.max(0, plateGrams));
-    refs.leftovers.textContent = "Will be saved in fridge: " + formatValue(leftovers, 1) + " " + unit;
+    refs.leftovers.textContent = "Will be saved: " + formatValue(leftovers, 1) + " " + unit;
+    // Where the rest goes and in how many containers, only when there is a rest
+    // (frontend §9.4).
+    var choice = root.querySelector("[data-detail-leftovers-choice]");
+    if (choice) choice.style.display = leftovers > 0.05 ? "" : "none";
   }
 
   function platedGramsFromState(root, refs, normalizeInput) {

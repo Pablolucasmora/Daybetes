@@ -48,6 +48,7 @@ from DayBetes_food.components.food.food_widgets import (
     _searchable_autocomplete_input,
 )
 from DayBetes_food.components.food.food_list import MealSelector
+from DayBetes_food.components.cart.cart_shared import CHECKBOX_CLS, check_icon
 from DayBetes_food.components.food.food_label import (
     DetailGroup,
     DetailRow,
@@ -196,10 +197,15 @@ def _values_from_footer(selected: str | None, confidence: str | None = None):
     )
 
 
-def _caffeine_alcohol(caffeine: str = "", alcohol: str = ""):
+def _caffeine_alcohol(caffeine: str = "", alcohol: str = "", *, new: bool = True):
     """Caffeine and alcohol on the label, under the nutrients: at hand, and
-    each one a field of its own. Empty is unknown, not 0; alcohol in grams,
-    not ml."""
+    each one a field of its own; alcohol in grams, not ml. A new food, dish or
+    quick add starts them at 0, the value they almost always have (measurement
+    §6.6, user decision of 2026-11-29); an edit page shows what is saved, where
+    empty is still unknown."""
+    if new:
+        caffeine = caffeine if str(caffeine or "").strip() else "0"
+        alcohol = alcohol if str(alcohol or "").strip() else "0"
     return (("caffeine", "Caffeine", "mg", caffeine), ("alcohol", "Alcohol", "g", alcohol))
 
 
@@ -243,8 +249,13 @@ def _origin_line(origin_options: list[str] | None, value: str | None = None):
     )
 
 
-def _form_back_head(kind: str, title, *lines, back_path: str | None = None):
-    return FormHead(kind, title, *lines, back=_form_back_button(back_path))
+def _form_back_head(kind: str, title, *lines, back_path: str | None = None, clearable: bool = False):
+    return FormHead(kind, title, *lines, back=_form_back_button(back_path), clearable=clearable)
+
+
+def _form_create_head(kind: str, title, *lines):
+    """The head of a create page: it also has `Clear` (frontend §9.1)."""
+    return _form_back_head(kind, title, *lines, clearable=True)
 
 
 def _text(values: dict, key: str) -> str:
@@ -310,7 +321,7 @@ def _catalog_label(values: dict, label_mode: LabelMode, *, named: bool = False):
             ),
         ),
         footer=_values_from_footer(_text(values, "macros_source") or None, _text(values, "macros_confidence")),
-        extras=_caffeine_alcohol(_text(values, "caffeine"), _text(values, "alcohol")),
+        extras=_caffeine_alcohol(_text(values, "caffeine"), _text(values, "alcohol"), new=not named),
     )
 
 
@@ -437,7 +448,7 @@ def _manual_label(values: dict, label_mode: LabelMode, *, named: bool = False, m
             P("", data_manual_mode_hint="true", cls="text-[11px] text-amber-700 min-h-0"),
         ),
         footer=_values_from_footer(_text(values, "macros_source") or None, _text(values, "macros_confidence")),
-        extras=_caffeine_alcohol(_text(values, "caffeine"), _text(values, "alcohol")),
+        extras=_caffeine_alcohol(_text(values, "caffeine"), _text(values, "alcohol"), new=not named),
     )
 
 
@@ -549,7 +560,7 @@ def CreateCatalogPage(
         else None
     )
     form = Form(
-        _form_back_head(
+        _form_create_head(
             "New food",
             _name_title_input(_pv("name"), "Name of the food", CATALOG_NAME_MAX_LENGTH),
             *_catalog_head_lines(data, brand_options, subtype_options),
@@ -624,7 +635,7 @@ def CreateManualPage(
     )
     note = data.get("assistant_note")
     form = Form(
-        _form_back_head(
+        _form_create_head(
             "New dish",
             _name_title_input(_pv("name"), "Name of the dish", MANUAL_INTAKE_NAME_MAX_LENGTH),
             *_manual_head_lines(data, origin_options, subtype_options),
@@ -718,7 +729,7 @@ def QuickAddPage(
         cls="contents",
     )
     content = Div(
-        FormHead("Quick add", None, back=_form_back_button()),
+        FormHead("Quick add", None, back=_form_back_button(), clearable=True),
         form,
         Div(
             HeadLine(
@@ -824,8 +835,24 @@ def _recipe_draft_section(draft: RecipeDraftForm):
     )
 
 
-def _recipe_head_lines(meal_type: str, extra_meal_types, servings: str):
-    """`for` its main meal type, `also` the others, `makes` its servings (frontend §9.1)."""
+def _recipe_base_line(checked: bool):
+    """`Base` with its box: a sauce, dough or batter, one row in the cart
+    (frontend §9.7, measurement §4.7). Unchecked sends nothing: not a base."""
+    return Label(
+        Span(
+            Input(type="checkbox", name="is_base", value="true", checked=checked, cls=CHECKBOX_CLS),
+            check_icon(),
+            cls="relative inline-flex h-5 w-5 shrink-0",
+        ),
+        Span("Base", cls="text-ink font-semibold"),
+        Span("sauce, dough…", cls="text-muted"),
+        cls="flex items-center gap-2 text-base cursor-pointer w-fit",
+    )
+
+
+def _recipe_head_lines(meal_type: str, extra_meal_types, servings: str, is_base: bool = False):
+    """`for` its main meal type, `also` the others, `makes` its servings, and
+    whether it is a base recipe (frontend §9.1, §9.7)."""
     return (
         HeadLine(
             "for",
@@ -844,6 +871,7 @@ def _recipe_head_lines(meal_type: str, extra_meal_types, servings: str):
             LabelValueInput("servings", servings, width="w-10", inputmode="numeric", aria_label="Servings"),
             Span("servings", cls="text-muted"),
         ),
+        _recipe_base_line(is_base),
     )
 
 
@@ -870,7 +898,7 @@ def CreateRecipePage(draft: RecipeDraftForm | None = None, return_to_assistant: 
     the fields prefilled and its ingredients below, all saved together."""
     result_id = "create_recipe_result_page"
     form = Form(
-        _form_back_head(
+        _form_create_head(
             "New recipe",
             _name_title_input(draft.name if draft else "", "Name of the recipe", RECIPE_NAME_MAX_LENGTH),
             *_recipe_head_lines(
@@ -1141,7 +1169,10 @@ def EditRecipePage(
             back_path,
             RECIPE_NAME_MAX_LENGTH,
             *_recipe_head_lines(
-                _text(entry, "meal_type"), entry.get("extra_meal_types") or (), _text(entry, "servings")
+                _text(entry, "meal_type"),
+                entry.get("extra_meal_types") or (),
+                _text(entry, "servings"),
+                bool(entry.get("is_base")),
             ),
         ),
         _recipe_notes_card(_text(entry, "notes"), "edit_recipe_notes"),

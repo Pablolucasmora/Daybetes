@@ -148,6 +148,7 @@ def group_portions(portions):
             portion.is_cooked_weight,
             portion.source_fridge_id,
             portion.ripeness,
+            portion.recipe_group,
         )
         if key not in grouped:
             grouped[key] = {

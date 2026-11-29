@@ -146,6 +146,19 @@ class PortionSourceRead:
     alcohol: float | None = None  # g/100 g
 
 
+def has_no_macros(carbs, fats, proteins) -> bool:
+    """A food without macros, such as water: carbs, fat and protein known and 0
+    (measurement §6.6). An unknown one (None) makes it a normal food. It asks for
+    no preparation and shows only its amount (frontend §9.15)."""
+    return all(value is not None and float(value) == 0.0 for value in (carbs, fats, proteins))
+
+
+def source_has_no_macros(source: PortionSourceRead) -> bool:
+    """`has_no_macros` of the food a portion points to. A source without these
+    values (a quick add's partial read) is a normal food."""
+    return has_no_macros(*(getattr(source, f"{macro}_100g", None) for macro in ("carbs", "fats", "proteins")))
+
+
 @dataclass(frozen=True)
 class PortionDetailRead:
     id: int
@@ -170,6 +183,8 @@ class PortionDetailRead:
     source: PortionSourceRead
     # How the fraction that split its amount was obtained (study §6.3); None = never split.
     split_method: FractionMethod | None = None
+    # Name of the base recipe it came with, a copy (measurement §4.7); None = not from one.
+    recipe_group: str | None = None
 
 
 def check_cooked_weight(origin: PortionOrigin, cooking_factor: float | None, value: bool, *, current: bool = False) -> None:
@@ -214,6 +229,8 @@ class PortionDetailCreate:
     eaten_at: datetime | None = None
     source_fridge_id: int | None = None
     split_method: FractionMethod | None = None
+    # Meal portions only: the base recipe it came with (measurement §4.7).
+    recipe_group: str | None = None
 
 
 @dataclass(frozen=True)

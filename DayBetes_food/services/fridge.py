@@ -195,8 +195,23 @@ def keep_part_in_fridge(
         NotFoundError: the ingredient or a food is not visible anymore.
         ValidationError: an amount leaves the limits.
     """
+    keep_portions_in_fridge(connection, user_id, [portion], keep, location, containers)
+
+
+def keep_portions_in_fridge(
+    connection,
+    user_id: int,
+    portions: list[PortionDetailRead],
+    keep: KeepPart,
+    location: StorageLocation,
+    containers: int,
+    name: str | None = None,
+) -> None:
+    """`keep_part_in_fridge` over several ingredients that are kept together, such
+    as those of a base recipe (measurement §4.7): the same fraction stays in each
+    one, and each container gets the rest of all of them. Same errors."""
     share = (1.0 - keep.fraction) / containers
-    contents = (
+    contents = merge_contents(
         FridgeContent(
             origin=portion.origin,
             origin_id=portion.origin_id,
@@ -206,17 +221,21 @@ def keep_part_in_fridge(
             amount_method=portion.amount_method,
             split_method=combine_split_methods(portion.split_method, keep.split_method),
             is_cooked_weight=portion.is_cooked_weight,
-        ),
+        )
+        for portion in portions
     )
     weight = keep.rest_weight / containers if keep.rest_weight is not None else None
     for _ in range(containers):
         create_fridge_container(
             connection,
-            FridgeStoreCommand(user_id=user_id, location=location, contents=contents, content_weight=weight),
+            FridgeStoreCommand(
+                user_id=user_id, location=location, contents=contents, content_weight=weight, name=name
+            ),
         )
-    update_portion_amount(
-        connection, user_id, portion.id, portion.amount * keep.fraction, commit=False, split_method=keep.split_method
-    )
+    for portion in portions:
+        update_portion_amount(
+            connection, user_id, portion.id, portion.amount * keep.fraction, commit=False, split_method=keep.split_method
+        )
 
 
 def store_plate_leftovers(

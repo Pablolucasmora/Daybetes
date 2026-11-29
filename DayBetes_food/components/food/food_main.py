@@ -47,8 +47,7 @@ def food_main(
             id="food_menu_scrim",
             cls="fixed inset-0 z-[1] backdrop-blur-[1px] opacity-0 invisible transition-opacity duration-200",
         ),
-        QuickCreateButtons(),
-        SearchInput(view),
+        QuickCreateButtons(SearchInput(view)),
         ReviewBanner(view, review_count),
         Filters(view),
         MealSelector(
@@ -60,7 +59,7 @@ def food_main(
         id="food_top_bar",
         cls="""
             flex flex-col items-center
-            justify-between lg:gap-3 md:gap-3 gap-2.5 md:w-2xl lg:w-2xl w-full
+            justify-between lg:gap-3 md:gap-3 gap-2 md:w-2xl lg:w-2xl w-full
             sticky mx-auto
             top-0 pt-2 md:pt-7 lg:pt-7 pb-2
             z-[600]

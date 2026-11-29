@@ -497,6 +497,15 @@ def _ensure_portion_detail_schema(cursor):
     # so no data predates its rule (§12.7). Its CHECKs are added below.
     if not _has_column(cursor, "portion_detail", "ripeness"):
         cursor.execute("ALTER TABLE portion_detail ADD COLUMN ripeness VARCHAR(50);")
+    # Part of the key since 2026-11-29 (measurement §4.7, base recipe). New column:
+    # no row has a value, so no data predates its rule (§12.7).
+    if not _has_column(cursor, "portion_detail", "recipe_group"):
+        cursor.execute("ALTER TABLE portion_detail ADD COLUMN recipe_group VARCHAR(255);")
+    if not _constraint_exists(cursor, "portion_detail", "ck_portion_detail_recipe_group_only_for_event"):
+        cursor.execute(
+            "ALTER TABLE portion_detail ADD CONSTRAINT ck_portion_detail_recipe_group_only_for_event "
+            "CHECK (recipe_group IS NULL OR intake_event_id IS NOT NULL);"
+        )
     # U2 (study §6.3, 2026-11-12): strictly_weighed became amount_method. Its
     # CHECK is added below, with the ripeness ones.
     _replace_boolean_with_list(
@@ -512,7 +521,7 @@ def _ensure_portion_detail_schema(cursor):
             FROM portion_detail
             WHERE plate_id IS NOT NULL
             GROUP BY plate_id, catalog_id, manual_intake_id, cooking, conservation, final_state, is_cooked_weight,
-                     source_fridge_id, ripeness
+                     source_fridge_id, ripeness, recipe_group
             HAVING count(*) > 1
         )
     """
@@ -548,13 +557,16 @@ def _ensure_portion_detail_schema(cursor):
     # The new index is created before the older ones are dropped, so the plate is
     # never left without its key. Each older index is dropped, otherwise it would
     # keep rejecting the pairs the new key allows.
+    # recipe_group is part of it since 2026-11-29 (measurement §4.7): the milk of a
+    # base recipe is not summed with the milk added on its own.
     _create_unique_index_once(
         cursor,
-        "uq_portion_detail_plate_origin_preparation_ripeness",
+        "uq_portion_detail_plate_origin_preparation_group",
         "ON portion_detail (plate_id, catalog_id, manual_intake_id, cooking, conservation, final_state, "
-        "is_cooked_weight, source_fridge_id, ripeness) NULLS NOT DISTINCT WHERE plate_id IS NOT NULL",
+        "is_cooked_weight, source_fridge_id, ripeness, recipe_group) NULLS NOT DISTINCT WHERE plate_id IS NOT NULL",
     )
     for old_index in (
+        "uq_portion_detail_plate_origin_preparation_ripeness",
         "uq_portion_detail_plate_origin_preparation",
         "uq_portion_detail_plate_origin_preparation_cooked",
         "uq_portion_detail_plate_origin_preparation_source",

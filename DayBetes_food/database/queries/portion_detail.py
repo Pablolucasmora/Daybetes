@@ -76,6 +76,7 @@ _PORTION_COLUMNS = """
     pd.offset_minutes,
     pd.eaten_at,
     pd.source_fridge_id,
+    pd.recipe_group,
     pd.created_at,
     pd.updated_at,
     COALESCE(c.name, im.name) AS source_name,
@@ -233,6 +234,8 @@ def create_portion_detail(connection, user_id: int, payload: PortionDetailCreate
         raise ValidationError("offset_only_for_event")
     if payload.source_fridge_id is not None and not is_event:
         raise ValidationError("source_fridge_only_for_event")
+    if payload.recipe_group is not None and not is_event:
+        raise ValidationError("recipe_group_only_for_event")
 
     _ensure_destination_owned(connection, user_id, destination, payload.destination_id)
     if ripeness is not None:
@@ -279,6 +282,7 @@ def create_portion_detail(connection, user_id: int, payload: PortionDetailCreate
         "offset_minutes": offset_minutes,
         "eaten_at": eaten_at,
         "source_fridge_id": payload.source_fridge_id,
+        "recipe_group": payload.recipe_group,
     }
 
     # ON CONFLICT over the partial unique index of 4.6.4 or 4.7: the inference needs
@@ -287,7 +291,7 @@ def create_portion_detail(connection, user_id: int, payload: PortionDetailCreate
     plate_column = "recipe_plate_id" if is_recipe else "plate_id"
     key_columns = f"{plate_column}, catalog_id, manual_intake_id, cooking, conservation, final_state, is_cooked_weight"
     if not is_recipe:
-        key_columns += ", source_fridge_id, ripeness"
+        key_columns += ", source_fridge_id, ripeness, recipe_group"
     conflict = (
         f"ON CONFLICT ({key_columns}) "
         f"WHERE {plate_column} IS NOT NULL "
@@ -301,14 +305,14 @@ def create_portion_detail(connection, user_id: int, payload: PortionDetailCreate
             intake_event_id, recipe_id, fridge_id, plate_id, recipe_plate_id,
             cooking, conservation, final_state, ripeness,
             amount_method, split_method,
-            is_cooked_weight, offset_minutes, eaten_at, source_fridge_id
+            is_cooked_weight, offset_minutes, eaten_at, source_fridge_id, recipe_group
         )
         VALUES (
             %(amount)s, %(catalog_id)s, %(manual_intake_id)s,
             %(intake_event_id)s, %(recipe_id)s, %(fridge_id)s, %(plate_id)s, %(recipe_plate_id)s,
             %(cooking)s, %(conservation)s, %(final_state)s, %(ripeness)s,
             %(amount_method)s, %(split_method)s,
-            %(is_cooked_weight)s, %(offset_minutes)s, %(eaten_at)s, %(source_fridge_id)s
+            %(is_cooked_weight)s, %(offset_minutes)s, %(eaten_at)s, %(source_fridge_id)s, %(recipe_group)s
         )
         {conflict}
         RETURNING id;
@@ -547,6 +551,7 @@ def _find_preparation_sibling(
           AND pd.is_cooked_weight IS NOT DISTINCT FROM %(is_cooked_weight)s
           AND pd.source_fridge_id IS NOT DISTINCT FROM %(source_fridge_id)s
           AND pd.ripeness IS NOT DISTINCT FROM %(ripeness)s
+          AND pd.recipe_group IS NOT DISTINCT FROM %(recipe_group)s
         {_PORTION_OWNED_BY_USER}
         LIMIT 1;
     """
@@ -561,6 +566,7 @@ def _find_preparation_sibling(
         "is_cooked_weight": bool(is_cooked_weight),
         "source_fridge_id": portion.source_fridge_id,
         "ripeness": (ripeness.value if hasattr(ripeness, "value") else ripeness),
+        "recipe_group": portion.recipe_group,
         "user_id": user_id,
     }
     row = _execute_query(connection, query, params, commit=False)

@@ -65,12 +65,15 @@ def ModalFormError(message: str):
     )
 
 
-def ModalLayer(*content, modal_id: str, card_cls: str = "gap-4"):
+def ModalLayer(*content, modal_id: str, card_cls: str = "gap-4", reopen_after_swap: bool = False):
     """Full-page dimmed and blurred layer with a solid card in the middle.
 
     `modal_id` names the layer, which is what `open_modal_js` and
     `close_modal_js` look up. A click outside the card closes it. Every
     pop-up has the same card; `card_cls` only adds spacing or scrolling.
+    `reopen_after_swap`: when an htmx swap replaces it while open, modal.js
+    opens it again, with the same sections unfolded (the `Adjust` of a base
+    recipe, frontend §9.5).
     """
     return Dialog(
         Div(
@@ -97,6 +100,7 @@ def ModalLayer(*content, modal_id: str, card_cls: str = "gap-4"):
             """,
         ),
         cls="db_modal",
+        **({"data_reopen_after_swap": "true"} if reopen_after_swap else {}),
     )
 
 

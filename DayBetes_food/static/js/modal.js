@@ -110,4 +110,42 @@
       if (dialog && dialog.open && layer.classList.contains("opacity-0")) dialog.close();
     }, 200);
   };
+
+  // A pop-up marked `data-reopen-after-swap` (ModalLayer(reopen_after_swap=True))
+  // that an htmx swap replaces while open is opened again, with the same
+  // sections unfolded and at the same scroll: a change inside the `Adjust` of a
+  // base recipe repaints the whole cart card (frontend §9.5).
+  var pending = [];
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var target = event.detail && event.detail.target;
+    if (!target) return;
+    var dialogs = target.querySelectorAll("dialog[data-reopen-after-swap][open]");
+    pending = Array.prototype.map.call(dialogs, function (dialog) {
+      var layer = dialog.querySelector("[id]");
+      var card = dialog.querySelector("[data-modal-card]");
+      return {
+        layerId: layer ? layer.id : null,
+        unfolded: Array.prototype.map.call(dialog.querySelectorAll("details[open][id]"), function (d) { return d.id; }),
+        scroll: card ? card.scrollTop : 0,
+      };
+    });
+  });
+  document.addEventListener("htmx:afterSettle", function () {
+    var reopen = pending;
+    pending = [];
+    reopen.forEach(function (state) {
+      var layer = state.layerId && document.getElementById(state.layerId);
+      if (!layer) return;
+      var dialog = layer.closest("dialog");
+      state.unfolded.forEach(function (id) {
+        var section = document.getElementById(id);
+        if (section && dialog && dialog.contains(section)) section.open = true;
+      });
+      if (dialog && !dialog.open) dialog.showModal();
+      layer.classList.remove("opacity-0");
+      layer.classList.add("opacity-100");
+      var card = dialog && dialog.querySelector("[data-modal-card]");
+      if (card) card.scrollTop = state.scroll;
+    });
+  });
 })();

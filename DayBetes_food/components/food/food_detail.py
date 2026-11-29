@@ -5,6 +5,7 @@ from fasthtml.common import *
 from fasthtml.svg import Circle, Svg
 from fasthtml.svg import Path as SvgPath
 from DayBetes_food.components.cart.cart_shared import CHECKBOX_CLS, MOVE_PLATE_SELECT_CLS, MovePlateIcon, check_icon
+from DayBetes_food.components.cart.cart_components import ContainersField, PillRadio
 from DayBetes_food.components.injection_zone import asset_busted
 from DayBetes_food.components.navigation import back_js
 from DayBetes_food.components.preparation import PreparationToConfirm
@@ -36,7 +37,7 @@ from DayBetes_food.domain.constants import (
     Ripeness,
     StorageLocation,
 )
-from DayBetes_food.domain.portion_detail import RIPENESS_CATEGORY
+from DayBetes_food.domain.portion_detail import RIPENESS_CATEGORY, has_no_macros, source_has_no_macros
 from DayBetes_food.components.food.food_widgets import (
     FILTER_ITEM_CLS,
     _food_back_button,
@@ -447,12 +448,16 @@ def RecipeIngredientRow(
     persist_key = f"recipe_portion_unit_{portion_id}"
     preparation = _recipe_portion_preparation(portion)
     extras = [field for field in (_recipe_cooked_weight_field(recipe_id, portion),) if field]
+    # A food without macros (water) keeps only its amount (frontend §9.15).
+    plain = source_has_no_macros(portion.source)
 
     return Div(
         Div(
             Div(
                 Div(name, cls="text-[15px] font-bold leading-snug"),
-                Span(
+                None
+                if plain
+                else Span(
                     preparation or "Preparation not set",
                     cls=f"text-[12.5px] {'text-muted' if preparation else 'text-gray-400'}",
                 ),
@@ -495,7 +500,9 @@ def RecipeIngredientRow(
                 Span(f"{grams_value:.0f} g", cls="text-[12.5px] text-muted whitespace-nowrap")
                 if base_amount is not None
                 else None,
-                Button(
+                None
+                if plain
+                else Button(
                     "Preparation",
                     type="button",
                     aria_expanded="false",
@@ -539,7 +546,9 @@ def RecipeIngredientRow(
             cls="flex flex-col gap-0.5",
         ),
         # The preparation opens right under the amount, above the rest (§9.7).
-        Div(
+        None
+        if plain
+        else Div(
             Form(
                 Div(
                     Div(
@@ -593,7 +602,9 @@ def RecipeIngredientRow(
             cls="w-full max-w-full relative transition-all duration-300 ease-out overflow-hidden -mt-2.5",
             style="max-height:0px;opacity:0;",
         ),
-        PreparationToConfirm(
+        None
+        if plain
+        else PreparationToConfirm(
             to_confirm,
             name,
             hx_post=f"/food/recipe/{recipe_id}/ingredient/{portion_id}/preparation/confirm",
@@ -855,6 +866,20 @@ def _detail_menu(*items, label: str):
     )
 
 
+def _no_macros_line(per100: dict):
+    """The label of a food without macros: no table of zeros, only its caffeine
+    and alcohol when it has them (frontend §9.15)."""
+    parts = []
+    caffeine = per100.get("caffeine")
+    alcohol = per100.get("alcohol")
+    if caffeine:
+        parts.append(f"{float(caffeine):g} mg caffeine")
+    if alcohol:
+        parts.append(f"{float(alcohol):g} g alcohol")
+    text = "No carbs, fat or protein" + (f" · {' · '.join(parts)} per 100 g" if parts else "")
+    return P(text, cls="w-full text-sm text-muted px-1")
+
+
 def FoodDetailPage(
     user_id: int,
     entry_type: str,
@@ -897,7 +922,14 @@ def FoodDetailPage(
     side_unit_label = "serving" if serving_amount is not None else base_unit
     per100 = summary.get("per100") or {}
     info_rows = summary.get("info_rows") or []
+    # A food without macros (water) shows only its amount (frontend §9.15).
+    plain_food = entry_type != "recipe" and has_no_macros(
+        per100.get("carbs_100g"), per100.get("fats_100g"), per100.get("proteins_100g")
+    )
     subtitle = summary.get("subtitle") or ""
+    if entry_type == "recipe" and entry.get("is_base"):
+        # A base recipe says so under its name (frontend §9.7).
+        subtitle = " · ".join(part for part in ("Base recipe", subtitle) if part)
     state_text = None
     if archivable:
         if is_library:
@@ -1152,10 +1184,31 @@ def FoodDetailPage(
                     cls="text-xs text-gray-600",
                 ),
                 P(
-                    f"Will be saved in fridge: {0.0:.1f} {base_unit}",
+                    f"Will be saved: {0.0:.1f} {base_unit}",
                     id=leftovers_id,
                     data_detail_leftovers="true",
                     cls="text-xs text-gray-600",
+                ),
+                # Where the rest goes, and in how many equal containers (frontend
+                # §9.4, measurement §4.8.5); food_detail.js shows it with a rest.
+                Div(
+                    Div(
+                        *[
+                            PillRadio(
+                                "leftover_location",
+                                location.value,
+                                STORAGE_LABELS[location],
+                                location is StorageLocation.FRIDGE,
+                                compact=True,
+                            )
+                            for location in StorageLocation
+                        ],
+                        cls="flex items-center gap-2",
+                    ),
+                    ContainersField("leftover_containers"),
+                    data_detail_leftovers_choice="true",
+                    cls="flex items-center justify-between gap-2 flex-wrap",
+                    style="display:none;",
                 ),
                 (
                     Div(
@@ -1178,7 +1231,9 @@ def FoodDetailPage(
                     if entry_type == "catalog" and cooking_factor is not None
                     else ""
                 ),
-                Div(
+                None
+                if plain_food
+                else Div(
                     Button(
                         "Preparation",
                         type="button",
@@ -1205,7 +1260,9 @@ def FoodDetailPage(
                     GuideHelpButton("preparation", "preparation"),
                     cls="flex items-center justify-end gap-1.5",
                 ),
-                Div(
+                None
+                if plain_food
+                else Div(
                     Div(
                         Div(
                             _searchable_compact_input(
@@ -1262,23 +1319,25 @@ def FoodDetailPage(
                 # In view, not inside Preparation: its tick fills Preparation's fields
                 # and leaves the summary line below (§9.4).
                 PreparationToConfirm(preparation, entry.get("name") or "this food", scope_id=form_id)
-                if preparation
+                if preparation and not plain_food
                 else None,
                 P(data_prep_summary=form_id, hidden=True, cls="text-xs text-gray-600")
-                if preparation
+                if preparation and not plain_food
                 else None,
                 id=form_id,
                 cls="web_container p-3 rounded-2xl flex flex-col gap-2",
             ),
             cls="w-full",
         ),
-        _amount_method_field(root_id, entry.get("default_amount_method")) if not recipe_mode else "",
+        _amount_method_field(root_id, entry.get("default_amount_method")) if not (recipe_mode or plain_food) else "",
         (
             RecipeMacrosGrid(recipe_id, summary)
             if recipe_mode
+            else _no_macros_line(per100)
+            if plain_food
             else DetailNutritionLabel(per100, default_amount, label_id=f"{root_id}_macros")
         ),
-        RecipeDetailsGrid(recipe_id, summary) if recipe_mode else _detail_info_rows(info_rows),
+        RecipeDetailsGrid(recipe_id, summary) if recipe_mode else "" if plain_food else _detail_info_rows(info_rows),
         recipe_ingredients,
         RecipeNotesSection(entry.get("notes")) if recipe_mode else "",
         *(RecipeAddModal() if recipe_mode else ()),
