@@ -4,6 +4,7 @@ from fasthtml.common import *
 from DayBetes_food.components.cart.cart_main import cart_main, cart_events_list
 from DayBetes_food.components.cart.cart_components import (
     CartCard,
+    ChangeFoodOptions,
     MacrosSummary,
     plate_display_name,
 )
@@ -18,6 +19,9 @@ from DayBetes_food.components.ui import render_fragment, render_page
 import math
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import (
+    get_rescue_entries_suggestions,
+    search_ciqual_foods,
+    search_off_products,
     list_insulin_brands,
     list_open_insulin_pens,
     set_event_default_pen,
@@ -53,6 +57,8 @@ from DayBetes_food.database.queries import (
 from DayBetes_food.domain.constants import (
     CLEAR,
     PathId,
+    PortionDestination,
+    PortionOrigin,
     AmountInputUnit,
     AmountMethod,
     ConservationMethod,
@@ -116,6 +122,7 @@ from DayBetes_food.services.intake_event import (
 )
 from DayBetes_food.domain.recipe import parse_recipe_name
 from DayBetes_food.services.fridge import keep_part_in_fridge
+from DayBetes_food.services.change_food import change_portion_food
 from DayBetes_food.services.recipe_group import (
     delete_group,
     keep_group_part,
@@ -1100,6 +1107,58 @@ def setup_cart_routes(rt):
             response = _card_response(request, connection, int(user_id), event_id)
         response.headers["HX-Trigger"] = json.dumps({"fridgeStored": {"location": storage.value}})
         return response
+
+    # ---- Change the food of a row (frontend §7.1) ----
+
+    @rt("/cart/portion/{portion_id}/change/options")
+    def get(request: Request, portion_id: PathId, q: str = ""):
+        """What `Change food` offers for `q`: the user's foods, then Ciqual and OFF."""
+        if request.headers.get("HX-Request") != "true":
+            return _error(request, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return _error(request, AuthenticationError, _NO_SESSION)
+        search = (q or "").strip()[:100]
+        with get_connection() as connection:
+            try:
+                portion = get_portion_detail(connection, int(user_id), portion_id)
+                if portion.destination is not PortionDestination.INTAKE_EVENT:
+                    raise NotFoundError("portion_not_in_event")
+            except NotFoundError:
+                return _error(request, NotFoundError, _INGREDIENT_GONE)
+            own = ciqual = off = []
+            if search:
+                own = get_rescue_entries_suggestions(connection, int(user_id), search=search, limit=12)
+                ciqual = search_ciqual_foods(connection, int(user_id), search, limit=5)
+                off = search_off_products(connection, int(user_id), search, limit=5)
+        return render_fragment(
+            ChangeFoodOptions(portion_id, portion.destination_id, own, ciqual, off, searching=bool(search))
+        )
+
+    @rt("/cart/portion/{portion_id}/change/{entry_type}/{entry_id}")
+    def post(request: Request, portion_id: PathId, entry_type: str, entry_id: PathId):
+        """Point the row at another food of the user; the rest of the row stays."""
+        if request.headers.get("HX-Request") != "true":
+            return _error(request, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return _error(request, AuthenticationError, _NO_SESSION)
+        try:
+            origin = PortionOrigin(entry_type)
+        except ValueError:
+            return _error(request, ValidationError, "Unknown kind of food.")
+        with get_connection() as connection:
+            try:
+                with connection.transaction():
+                    event_id = change_portion_food(connection, int(user_id), portion_id, origin, entry_id)
+            except NotFoundError as error:
+                message = "That food is no longer available." if str(error) == "Food not found." else _INGREDIENT_GONE
+                return _error(request, NotFoundError, message)
+            except ConflictError:
+                return _error(request, ConflictError, _EVENT_NOT_PLANNED)
+            except ValidationError:
+                return _error(request, ValidationError, _INGREDIENT_AMOUNT_INVALID)
+            return _card_response(request, connection, int(user_id), event_id)
 
     @rt("/cart/portion/{portion_id}/move")
     def post(request: Request, portion_id: PathId, target_plate_id: str = ""):

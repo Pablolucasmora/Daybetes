@@ -68,6 +68,7 @@ from DayBetes_food.domain.intake_plate import (
     eaten_time_text,
     ended_time_text,
 )
+from DayBetes_food.components.data_sources import ciqual_attribution, off_attribution
 from DayBetes_food.components.modal import (
     close_modal_js,
     ConfirmActionModal,
@@ -1322,6 +1323,118 @@ def _KeepPartForm(portion_id: int, card_target: str, modal_id: str, post_url: st
     )
 
 
+_CHANGE_ROW_CLS = """
+    w-full text-left px-3 py-1.5 rounded-lg cursor-pointer
+    bg-control border border-line hover:bg-line-soft
+    transition-colors flex items-center justify-between gap-3
+"""
+
+
+def _change_row(name: str, meta: str, **attrs):
+    return Button(
+        Div(
+            Span(name or "Unnamed", cls="text-sm min-w-0 max-w-full line-clamp-2 break-words font-semibold text-gray-900"),
+            Span(meta, cls="block max-w-full text-[11px] text-gray-500 truncate") if meta else None,
+            cls="flex flex-col items-start min-w-0 flex-1",
+        ),
+        Span("›", aria_hidden="true", cls="shrink-0 text-lg leading-none text-gray-500"),
+        type="button",
+        cls=_CHANGE_ROW_CLS,
+        **attrs,
+    )
+
+
+def ChangeFoodOptions(portion_id: int, event_id: int, own_rows, ciqual_foods, off_products, searching: bool):
+    """Results of `Change food` (frontend §7.1): the user's foods change the row at
+    once; one of Ciqual or Open Food Facts opens its form, which replaces the row
+    when saved."""
+    if not searching:
+        return P("Type the food you meant.", cls="text-xs text-gray-600 px-1")
+    card_target = f"#cart_card_event_{event_id}"
+    blocks = []
+    if own_rows:
+        blocks.append(
+            Div(
+                *[
+                    _change_row(
+                        row["name"],
+                        " · ".join(x for x in (row["subtitle"], f"{float(row['carbs_100g']):g} g carbs / 100 g" if row["carbs_100g"] is not None else "") if x),
+                        aria_label=f"Change to {row['name']}",
+                        hx_post=f"/cart/portion/{portion_id}/change/{row['entry_type']}/{row['entry_id']}",
+                        hx_target=card_target,
+                        hx_swap="outerHTML",
+                        hx_disabled_elt="this",
+                    )
+                    for row in own_rows
+                ],
+                cls="flex flex-col gap-1.5",
+            )
+        )
+    for title, items, query, attribution in (
+        ("From Ciqual", ciqual_foods, lambda f: f"ciqual={f.code}", ciqual_attribution()),
+        ("From Open Food Facts", off_products, lambda p: f"barcode={p.code}", off_attribution()),
+    ):
+        if not items:
+            continue
+        blocks.append(P(title, cls="web_section_label pt-1"))
+        blocks.append(
+            Div(
+                *[
+                    _change_row(
+                        getattr(item, "name_es", None) or getattr(item, "name", None),
+                        " · ".join(
+                            x for x in (getattr(item, "brand", None), f"{float(item.carbs_100g):g} g carbs / 100 g" if item.carbs_100g is not None else "") if x
+                        ),
+                        aria_label=f"Review and change to {getattr(item, 'name_es', None) or getattr(item, 'name', '')}",
+                        hx_get=f"/food/create/catalog/form?{query(item)}&replace_portion={portion_id}",
+                        hx_target="#main_content",
+                        hx_swap="innerHTML",
+                        hx_push_url="true",
+                        **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
+                    )
+                    for item in items
+                ],
+                cls="flex flex-col gap-1.5",
+            )
+        )
+        blocks.append(attribution)
+    if not blocks:
+        return P("No foods match that search.", cls="text-xs text-gray-600 px-1")
+    return Div(*blocks, cls="flex flex-col gap-1.5")
+
+
+def _change_food_section(portion_id: int, item_key: str):
+    """`Change food` at the top of `Adjust` (frontend §7.1), folded: a search whose
+    results come from `/cart/portion/{id}/change/options`."""
+    results_id = f"change_food_results_{item_key}"
+    return Details(
+        Summary(
+            P("Change food", cls="web_section_label"),
+            Span("›", cls="text-lg leading-none text-gray-500 transition-transform group-open:rotate-90"),
+            cls="flex items-center justify-between gap-2 cursor-pointer list-none [&::-webkit-details-marker]:hidden",
+        ),
+        Div(
+            Input(
+                type="search",
+                name="q",
+                placeholder="Search the right food",
+                autocomplete="off",
+                aria_label="Search the food to change to",
+                cls=f"{_FIELD_CLS} w-full",
+                hx_get=f"/cart/portion/{portion_id}/change/options",
+                hx_trigger="input changed delay:300ms, search",
+                hx_target=f"#{results_id}",
+                hx_swap="innerHTML",
+                hx_sync="this:replace",
+                onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}",
+            ),
+            Div(id=results_id, cls="max-h-64 overflow-y-auto flex flex-col gap-1.5"),
+            cls="flex flex-col gap-2 pt-2",
+        ),
+        cls="group pt-1",
+    )
+
+
 def IngredientSettingsModal(event, plate, sample, item_key, ingredient_name, plates, plate_labels, card_target):
     """Everything about an ingredient that is not its amount, in a pop-up:
     how it was prepared, how it was weighed, when it was eaten and its plate.
@@ -1342,6 +1455,7 @@ def IngredientSettingsModal(event, plate, sample, item_key, ingredient_name, pla
             P("Fix anything that was set wrong.", cls="text-sm text-gray-600"),
             cls="flex flex-col gap-0.5",
         ),
+        _change_food_section(portion_id, item_key),
         _settings_group(
             "Preparation",
             Form(

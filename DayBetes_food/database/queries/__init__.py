@@ -81,6 +81,7 @@ from DayBetes_food.database.queries.manual_intake import (
     next_manual_intake_copy_name,
     count_similar_quick_adds,
     get_owned_quick_add,
+    delete_unused_quick_add,
 )
 from DayBetes_food.database.queries.recipe import (
     create_recipe,
@@ -320,6 +321,7 @@ __all__ = [
     "next_manual_intake_copy_name",
     "count_similar_quick_adds",
     "get_owned_quick_add",
+    "delete_unused_quick_add",
     "create_recipe",
     "get_recipe",
     "list_recipes",

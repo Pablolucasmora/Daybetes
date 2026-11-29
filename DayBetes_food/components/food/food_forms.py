@@ -502,6 +502,7 @@ def CreateCatalogPage(
     assistant_note: str | None = None,
     draft_key: str | None = None,
     label_mode: LabelMode = LabelMode.FIELDS,
+    replace_portion: int | None = None,
 ):
     """A food written as its package (frontend §9.1): the name, by its brand,
     its category and subtype, then the nutrition label. The rest is folded
@@ -588,6 +589,8 @@ def CreateCatalogPage(
             if return_to_assistant
             else []
         ),
+        # Opened from `Change food` of a meal row: saving replaces its food (§7.1).
+        *([Input(type="hidden", name="replace_portion", value=str(replace_portion))] if replace_portion else []),
         notices,
         existing_notice,
         _catalog_label(data, label_mode),

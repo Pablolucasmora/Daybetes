@@ -472,3 +472,22 @@ def get_owned_quick_add(connection, user_id: int, manual_intake_id: int) -> Manu
         commit=False,
     )
     return manual_intake_read_from_row(row) if row else None
+
+
+def delete_unused_quick_add(connection, user_id: int, manual_intake_id: int) -> bool:
+    """Delete one of the user's quick adds once no portion points at it: it only
+    exists through its portion (§11.2.3), so a row whose food was changed
+    (frontend §7.1, Change food) leaves nothing behind. False if it is not a
+    quick add of theirs or something still uses it."""
+    row = _execute_query(
+        connection,
+        """
+        DELETE FROM manual_intake entity
+        WHERE entity.id = %(manual_intake_id)s AND entity.created_by = %(user_id)s AND entity.is_quick_add
+          AND NOT EXISTS (SELECT 1 FROM portion_detail pd WHERE pd.manual_intake_id = entity.id)
+        RETURNING entity.id;
+        """,
+        {"manual_intake_id": manual_intake_id, "user_id": user_id},
+        commit=False,
+    )
+    return row is not None
