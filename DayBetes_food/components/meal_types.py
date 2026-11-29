@@ -9,5 +9,6 @@ MEAL_TYPE_LABELS = {
     "snack": "Snack",
     "rescue": "Rescue",
     "exercise": "Exercise",
+    "drink": "Drink",
     "untyped": "No type",
 }

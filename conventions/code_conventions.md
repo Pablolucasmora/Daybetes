@@ -447,6 +447,19 @@ No duplicar validaciones de sesión de forma distinta en cada ruta. Un endpoint 
 - Un bloqueo por rate limit devuelve `429` cuando el cliente necesita distinguirlo; no se devuelve `500` ni un `200` ambiguo.
 - Los mensajes de autenticación no deben revelar si existe un usuario concreto.
 
+### 5.2.1 Atajos del iPhone: token personal (decisión del usuario del 2026-11-29)
+
+Para registrar en segundos un gel o una bebida desde un atajo del iPhone o del Apple Watch, sin abrir la web (`frontend_conventions.md` §9.16). Es la única forma de entrar que no es la sesión del navegador, y por eso es una categoría propia de §5.1: **requiere un token de atajo**.
+
+- **Rutas.** Solo las de `/shortcut/` (`SHORTCUT_PATH_PREFIX`), y solo dos: `GET /shortcut/foods?list=exercise|drinks` (los alimentos de esa pestaña del pop-up del rayo: los que tienen su etiqueta de sistema o ya se comieron en ese tipo de comida, `frontend_conventions.md` §9.6) y `POST /shortcut/log` (registrar una toma). El token no sirve para ninguna otra ruta, ni una sesión del navegador sirve para estas: el middleware las trata aparte.
+- **Cómo viaja.** En la cabecera `Authorization: Bearer <token>`, nunca en la URL ni en el cuerpo. No usa cookies, así que no lleva CSRF (excepción documentada a §5.2): un navegador nunca envía esa cabecera por su cuenta, que es lo que CSRF protege.
+- **El token.** `generate_token()` (48 bytes) y en la base solo su `hash_token` (§11.2.13). Se enseña una vez, al crearlo, y no se puede volver a ver. Uno revocado o que no existe responde `401`, siempre con el mismo mensaje.
+- **Límites** (variables de entorno, §5.2). Por IP, los intentos con un token inválido, con la misma tabla y la misma regla que el login (`auth_rate_limits`, clave `shortcut:<ip>`): `SHORTCUT_AUTH_ATTEMPTS` en `SHORTCUT_AUTH_WINDOW_SECONDS`, y bloqueo de `SHORTCUT_AUTH_BLOCK_SECONDS`. Por usuario, `SHORTCUT_LOG_MAX_PER_HOUR` registros. Al pasarse, `429`.
+- **Respuestas.** JSON, con el formato de error común (§6) y `X-Request-ID`. `GET /shortcut/foods` responde `{"foods": [{"key": "catalog:12", "name": "Gel Maurten"}], "menu": {"Gel Maurten": "catalog:12"}}`: `menu` es lo que el atajo enseña, con los nombres repetidos desambiguados con la marca. `POST /shortcut/log` recibe `{"food": "catalog:12", "list": "exercise", "tapped_at": "<ISO 8601 con zona>", "request_id": "<id del toque>"}` y responde `201` con `{"name": ..., "meal_type": ...}`, o `200` con lo mismo si ese `request_id` ya se registró.
+- **Idempotencia.** `request_id` (de 8 a 64 caracteres de `A-Za-z0-9._:+-`; la app Atajos no sabe generar un UUID, así que es la hora con milisegundos y un número aleatorio) lo genera el atajo una vez por toque y lo reenvía igual si no hubo conexión, así que un reenvío nunca duplica la toma (`uq_intake_event_users_id_shortcut_request_id`).
+- **Hora.** `tapped_at` es la del toque, no la de llegada. Se rechaza (`422`) si es más de 5 minutos futura o de hace más de 7 días.
+- **Registro** (§8.3). Una línea `INFO` por toma con el usuario, el id del token y la lista; nunca el token ni el alimento.
+
 ### 5.3 Ownership dentro de SQL
 
 Las queries de lectura privada y todas las queries mutadoras que operen sobre datos de usuario deben recibir `user_id` e incluirlo en la cláusula SQL correspondiente.
@@ -1034,6 +1047,8 @@ Acordado con el usuario el 2026-11-12. Un chat en el que el usuario cuenta lo qu
   5. **Picoteo**: una línea por cada cosa que se pueda separar (el pan, las aceitunas, las bravas), cada una por su rama. Nunca un único añadido rápido para todo.
 
   Cuando la elección no es obvia, el asistente la dice en su respuesta ("como añadido rápido, porque es de un bar").
+- **Crudo primero** (decisión del usuario del 2026-11-29). Un alimento de `catalog` (no un añadido rápido ni un plato) se elige siempre en su versión cruda, como se compra (en Ciqual, la entrada "crudo"/"cruda"), nunca una cocinada ("al horno", "frito", "cocido") salvo que el usuario la pida. Cómo se cocinó va en la preparación, y el aceite es otro alimento, que se añade cuando el usuario lo dice o se ve en la foto. Así no se cuenta dos veces: una entrada cocinada de Ciqual puede llevar ya la grasa del cocinado, y el pescado o la carne cocinados han perdido agua.
+- **Fotos de un plato cocinado** (decisión del usuario del 2026-11-29). Los gramos que estima el asistente en la foto son gramos cocinados: los da con `is_cooked_weight` en los alimentos que cambian de peso al cocinarse (arroz, pasta, legumbres, patata, carne, pescado), y el servidor los pasa a crudo con el factor de cocción del alimento. Sin factor, se añaden tal cual, sin la marca. Es la única excepción a "solo lo que dice" de **Preparación**: antes, unas patatas al horno vistas en una foto se guardaban como si esos gramos fueran crudos y los hidratos salían por debajo.
 - Un añadido rápido estimado lleva `macros_source = ai_estimate` y la porción `amount_method = ai_estimate`. Los hidratos y el peso son obligatorios; un macro que no estima queda vacío, nunca a cero (§8.9). También acepta `caffeine_mg` y `alcohol_g`, en total como los macros, que quedan vacíos si no los estima (decisión del usuario del 2026-11-28).
 - Las porciones de alimentos de la base llevan el `amount_method` de las reglas de U2, aunque el alimento tenga otro por defecto.
 - **Preparación** (decisiones del usuario del 2026-11-12, solo lo que dice, y del 2026-11-13). Al añadir un alimento a una comida o a un borrador de receta, o al corregirlo, el asistente rellena `cooking`, `final_state`, `conservation`, `ripeness` (solo fruta, solo en comidas) y `is_cooked_weight` únicamente cuando el texto lo dice ("hervido", "a la plancha", "crudo", "pesado cocinado", "de la nevera"). Lo que no se dice queda vacío, como en "no se adivina" (§7.15), y si lo dicho no encaja con ningún valor de la lista, también. Tres reglas lo concretan:
@@ -1607,6 +1622,7 @@ La clasificación de cada tabla se declara en este registro, que es el sitio ún
 | `assistant_message` | **Dependent** de `assistant_conversation`: sus mensajes, de solo inserción (el rol de ejecución no puede modificar ni borrar filas). Contrato completo en §11.2.9. | `CASCADE` desde su conversación. | Decisión del usuario (2026-11-12), §8.12. |
 | `assistant_photo` | **Dependent** de `assistant_message`: las fotos de un mensaje del usuario, de solo inserción. Privada. Contrato completo en §11.2.10. | `CASCADE` desde su mensaje. | Decisión del usuario (2026-11-18), §8.12. |
 | `assistant_turn` | **Operativa** y privada: un mensaje al asistente respondido en segundo plano, con su estado, para que la página lo consulte. Contrato completo en §11.2.11. | `CASCADE` desde `users` y desde su conversación; `SET NULL` desde su comida. Ninguna ruta la borra. | Decisión del usuario (2026-11-21), §8.12. |
+| `shortcut_token` | **Operativa** y privada: los tokens de los atajos del iPhone de un usuario. Contrato completo en §11.2.13. | Revocar pone `revoked_at`; la fila se queda para ver su último uso. `CASCADE` desde `users`. | Decisión del usuario (2026-11-29), §5.2.1. |
 | `menu_item` | **Non-archivable** y privada: los platos de las cartas de restaurante que DiaBot leyó para un usuario. Contrato completo en §11.2.12. | Físico, solo su propietario (un plato o un sitio entero), y `CASCADE` desde `users`. | Decisión del usuario (2026-11-22), §8.12. |
 
 #### 11.2.2 Contrato de ciclo de vida de `catalog`
@@ -1688,10 +1704,10 @@ Decisiones 2026-10-09 (`conventions/decisions.md`). Las unidades, la entrada de 
 
 Decisión del usuario del 2026-11-05. Una receta es una comida o un plato recurrente que se reutiliza para añadirlo rápido al carrito. Solo hay un tipo de receta, con una o más tandas (`measurement_conventions.md` §4.7). Una comida de base fija que varía cada día es una receta con la base, y lo del día se añade en el carrito.
 
-- **No es histórico.** Lo confirmado referencia a los alimentos, nunca a la receta: cambiarla o borrarla no toca ninguna comida. Tampoco guarda datos del estudio.
+- **No es histórico.** Lo confirmado referencia a los alimentos, nunca a la receta: cambiarla o borrarla no toca ninguna comida. Una receta base deja en sus ingredientes una copia de su nombre (`portion_detail.recipe_group`), no una referencia. Tampoco guarda datos del estudio.
 - **Propietario y visibilidad.** `users_id` es el propietario y es `NOT NULL`; en Python se expone como `user_id` (§3.5). La lee quien la posee o quien la ve publicada. Solo el propietario la edita o la borra. Todo va en SQL: `get_recipe` y `list_recipes` llevan la visibilidad en el `WHERE`, y `update_recipe` y `delete_recipe` al propietario.
 - **Quien no es propietario** la usa, la marca como favorita, la copia y la añade a su carrito. No ve controles de edición (§9.4 de `frontend_conventions.md`).
-- **Campos.** `name` normalizado (`normalize_food_text`, `ck_recipe_name_normalized`); `notes`, texto libre del usuario de hasta `RECIPE_NOTES_MAX_LENGTH` que puede contener toda la preparación; `meal_type` opcional, sin `rescue`, que tiene su propio flujo (`exercise` sí, 2026-11-08), y es el tipo principal: el que toma una comida creada desde la receta; `extra_meal_types`, otros tipos con los que también se come, que solo sirven para encontrarla (decisión 2026-11-06). Necesitan un principal y no lo repiten (`ck_recipe_extra_meal_types_need_main`); `servings` opcional, entero de 1 a 100; `created_at` y `updated_at`. La preparación de cada ingrediente son campos de su porción, no notas.
+- **Campos.** `name` normalizado (`normalize_food_text`, `ck_recipe_name_normalized`); `notes`, texto libre del usuario de hasta `RECIPE_NOTES_MAX_LENGTH` que puede contener toda la preparación; `meal_type` opcional, sin `rescue`, que tiene su propio flujo (`exercise` sí, 2026-11-08), y es el tipo principal: el que toma una comida creada desde la receta; `extra_meal_types`, otros tipos con los que también se come, que solo sirven para encontrarla (decisión 2026-11-06). Necesitan un principal y no lo repiten (`ck_recipe_extra_meal_types_need_main`); `servings` opcional, entero de 1 a 100; `is_base` (`BOOLEAN NOT NULL DEFAULT FALSE`, decisión del usuario del 2026-11-29): una salsa, masa o rebozado que el carrito muestra como una sola fila (`measurement_conventions.md` §4.7, **Receta base**), y que se copia con la receta; `created_at` y `updated_at`. La preparación de cada ingrediente son campos de su porción, no notas.
 - **Editar** es una sustitución completa: un opcional vacío se guarda como `NULL` (§3.4). Gana la última escritura (§6.7, §6.10).
 - **Unicidad.** `uq_recipe_personal_name` por propietario y `uq_recipe_published_name` entre publicadas, sobre `lower(name)`. Una receta no tiene marca, así que el duplicado es solo el nombre. Se puede llamar igual que la receta publicada de otra persona.
 - **Copiar** (§11.2.2) crea una receta personal y editable, en favoritos, con sus tipos de comida, notas, raciones, tandas con ingredientes e ingredientes. No copia etiquetas. La original no se toca.
@@ -1842,6 +1858,16 @@ Una entidad archivable utiliza un campo nullable `deleted_at`.
 Las operaciones se llaman `archive_<entity>` y `restore_<entity>`. Las entidades no archivables utilizan `delete_<entity>` y documentan por qué el borrado físico es correcto.
 
 **Excepción documentada (decisión 2026-09-23)**: la restauración **no se construye por defecto**. Una entidad archivable sin `restore_` queda irreversible; no se le añade salvo que el usuario lo indique expresamente para esa tabla. `catalog` es el primer caso (archivar un ítem no tiene vuelta atrás). Las rutas de restauración ya existentes (p. ej. `intake_event`) se conservan. El caso normal de equivocación se cubre con el **undo** de la última acción destructiva, con una ventana de 15 segundos (`audit/deuda_pendiente.md`, "Undo de la última acción destructiva", 2026-09-23). Consecuencia sobre la unicidad: al no existir `restore_`, el índice único parcial de §11.5 nunca tiene que resolver el conflicto de "restaurar una fila equivalente a otra ya activa".
+
+
+#### 11.2.13 Contrato de `shortcut_token`
+
+Decisión del usuario del 2026-11-29 (§5.2.1).
+
+- **Propietario.** `users_id`, `NOT NULL`; en Python, `user_id` (§3.5). Privada: solo su propietario la ve y la revoca, con la condición en el SQL.
+- **Campos.** `name` (hasta 60 caracteres, normalizado: "iPhone", "Watch"); `token_hash`, `CHAR(64)`, único; `created_at`, `last_used_at` (se escribe en cada uso, como mucho una vez por minuto) y `revoked_at`.
+- **Revocar** es poner `revoked_at`, que no vuelve atrás. No hay borrado: la fila revocada enseña cuándo se usó por última vez.
+- **Auditoría de cambios** (§11.10): no se requiere; los registros que hace quedan en sus comidas (`intake_event.shortcut_request_id`).
 
 ### 11.4 Lecturas y escrituras con visibilidad
 

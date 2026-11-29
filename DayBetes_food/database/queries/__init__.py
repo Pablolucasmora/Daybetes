@@ -81,6 +81,7 @@ from DayBetes_food.database.queries.manual_intake import (
     next_manual_intake_copy_name,
     count_similar_quick_adds,
     get_owned_quick_add,
+    delete_unused_quick_add,
 )
 from DayBetes_food.database.queries.recipe import (
     create_recipe,
@@ -119,6 +120,21 @@ from DayBetes_food.database.queries.user_favorites import (
 )
 from DayBetes_food.database.queries.assistant import list_estimate_rows
 from DayBetes_food.database.queries.assistant import list_calibration_portions
+from DayBetes_food.database.queries.shortcut_token import (
+    create_shortcut_token,
+    list_shortcut_tokens,
+    revoke_shortcut_token,
+    find_active_shortcut_token,
+    touch_shortcut_token,
+    count_recent_shortcut_logs,
+    find_shortcut_event,
+    mark_shortcut_event,
+    accept_shortcut_event,
+    list_shortcut_review,
+    count_shortcut_review,
+    delete_shortcut_tap,
+    list_meal_ids_near,
+)
 from DayBetes_food.database.queries.menu import (
     save_menu_items,
     search_menu_items,
@@ -320,6 +336,7 @@ __all__ = [
     "next_manual_intake_copy_name",
     "count_similar_quick_adds",
     "get_owned_quick_add",
+    "delete_unused_quick_add",
     "create_recipe",
     "get_recipe",
     "list_recipes",
@@ -458,6 +475,19 @@ __all__ = [
     "get_auth_rate_limit",
     "upsert_auth_rate_limit",
     "delete_auth_rate_limit",
+    "create_shortcut_token",
+    "list_shortcut_tokens",
+    "revoke_shortcut_token",
+    "find_active_shortcut_token",
+    "touch_shortcut_token",
+    "count_recent_shortcut_logs",
+    "find_shortcut_event",
+    "mark_shortcut_event",
+    "accept_shortcut_event",
+    "list_shortcut_review",
+    "count_shortcut_review",
+    "delete_shortcut_tap",
+    "list_meal_ids_near",
     "save_menu_items",
     "search_menu_items",
     "list_menu_places",

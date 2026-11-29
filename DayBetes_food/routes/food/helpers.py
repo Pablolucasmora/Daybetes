@@ -71,7 +71,10 @@ from DayBetes_food.domain.constants import (
     parse_enum,
     parse_optional_id,
     ServingMethod,
+    KeepPartMode,
+    StorageLocation,
 )
+from DayBetes_food.domain.fridge import parse_keep_part, parse_optional_containers
 from DayBetes_food.domain.nutrition import (
     NumericRange,
     nutrients_from_smart_text,
@@ -432,7 +435,7 @@ def _catalog_update(req: CatalogItemRequest, brand_id, subtype) -> CatalogItemUp
 
 
 def _parse_recipe_request(
-    *, name, meal_type, extra_meal_types, notes, servings, favorite=None
+    *, name, meal_type, extra_meal_types, notes, servings, favorite=None, is_base=""
 ) -> RecipeRequest:
     """The only parser of the recipe create and edit forms (§7.1, §7.11)."""
     main_meal_type = parse_recipe_meal_type(meal_type)
@@ -443,6 +446,8 @@ def _parse_recipe_request(
         notes=parse_recipe_notes(notes),
         servings=parse_recipe_servings(servings),
         favorite=None if favorite is None else _parse_strict_bool(favorite),
+        # A checkbox: absent is not a base recipe (measurement §4.7).
+        is_base=_parse_strict_bool(is_base),
     )
 
 
@@ -471,11 +476,24 @@ def _parse_recipe_add_request(form, recipe: RecipeRead) -> RecipeAddRequest:
         )
     event_id = parse_optional_id(form.get("intake_event_id"), "meal") or None
     plate_id = parse_optional_id(form.get("plate_id"), "plate") or None
+    # To plate (measurement §4.7): both weights or neither; empty adds it all.
+    cooked_total = str(form.get("cooked_total") or "").strip()
+    plated_grams = str(form.get("plated_grams") or "").strip()
+    to_plate = None
+    location = StorageLocation.FRIDGE
+    containers = 1
+    if cooked_total or plated_grams:
+        to_plate = parse_keep_part(KeepPartMode.WEIGHED, None, cooked_total, plated_grams)
+        location = parse_enum(StorageLocation, str(form.get("leftover_location") or ""), field="location") or location
+        containers = parse_optional_containers(form.get("leftover_containers"))
     return RecipeAddRequest(
         event_id=event_id,
         plate_id=plate_id if event_id else None,
         servings=parse_recipe_add_servings(form.get("servings")) if recipe.servings else None,
         preparations=preparations,
+        to_plate=to_plate,
+        leftover_location=location,
+        leftover_containers=containers,
     )
 
 

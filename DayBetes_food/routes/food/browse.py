@@ -97,6 +97,9 @@ from DayBetes_food.routes.food.helpers import (
 )
 
 
+from DayBetes_food.components.food.shortcut_review import ShortcutReviewSection
+from DayBetes_food.database.queries import list_shortcut_review
+
 def _detail_preparation(connection, user_id, food: PreparationFood) -> dict[str, tuple[str, ...]]:
     """The values offered for the preparation to confirm of a food page
     (frontend_conventions.md §9.4); none without a session."""
@@ -124,7 +127,13 @@ def _food_list_content(connection, view: FoodView, recipe_meal_types, *, search:
         user_id = get_current_user_id()
         if not user_id:
             raise AuthenticationError("Your session has expired.")
-        return (ReviewListContent(list_needs_review(connection, int(user_id))),)
+        taps = list_shortcut_review(connection, int(user_id))
+        entries = list_needs_review(connection, int(user_id))
+        return (
+            # The shortcut's taps first: quick to check (frontend §9.16).
+            ShortcutReviewSection(taps),
+            ReviewListContent(entries) if entries or not taps else None,
+        )
     if view.filter == "fridge":
         # The user's containers, without search or pages: there are never
         # many (frontend_conventions.md §9.8).

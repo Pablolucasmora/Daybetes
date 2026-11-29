@@ -4,6 +4,7 @@ from fasthtml.common import *
 from DayBetes_food.components.cart.cart_main import cart_main, cart_events_list
 from DayBetes_food.components.cart.cart_components import (
     CartCard,
+    ChangeFoodOptions,
     MacrosSummary,
     plate_display_name,
 )
@@ -18,6 +19,9 @@ from DayBetes_food.components.ui import render_fragment, render_page
 import math
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import (
+    get_rescue_entries_suggestions,
+    search_ciqual_foods,
+    search_off_products,
     list_insulin_brands,
     list_open_insulin_pens,
     set_event_default_pen,
@@ -53,6 +57,8 @@ from DayBetes_food.database.queries import (
 from DayBetes_food.domain.constants import (
     CLEAR,
     PathId,
+    PortionDestination,
+    PortionOrigin,
     AmountInputUnit,
     AmountMethod,
     ConservationMethod,
@@ -116,6 +122,14 @@ from DayBetes_food.services.intake_event import (
 )
 from DayBetes_food.domain.recipe import parse_recipe_name
 from DayBetes_food.services.fridge import keep_part_in_fridge
+from DayBetes_food.services.change_food import change_portion_food
+from DayBetes_food.services.recipe_group import (
+    delete_group,
+    keep_group_part,
+    set_group_amount,
+    set_group_amount_method,
+    set_group_offset,
+)
 from DayBetes_food.services.recipe import save_event_as_recipe, save_plate_as_recipe
 from DayBetes_food.errors import (
     AuthenticationError,
@@ -942,6 +956,209 @@ def setup_cart_routes(rt):
             response = _card_response(request, connection, int(user_id), event_id)
         response.headers["HX-Trigger"] = json.dumps({"fridgeStored": {"location": storage.value}})
         return response
+
+    # ---- A base recipe as one row (measurement §4.7, frontend §9.5) ----
+    # Each route names the recipe by one of its ingredients: the group is the
+    # ingredients of that plate with its `recipe_group`, read from the database.
+
+    @rt("/cart/portion/{portion_id}/group/amount")
+    def post(request: Request, portion_id: PathId, amount_value: str = ""):
+        """New grams of a base recipe: every ingredient scales with it."""
+        if request.headers.get("HX-Request") != "true":
+            return _error(request, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return _error(request, AuthenticationError, _NO_SESSION)
+        try:
+            grams = _to_float(amount_value)
+        except (TypeError, ValueError):
+            return _error(request, ValidationError, "The amount is not a valid number.")
+        with get_connection() as connection:
+            try:
+                with connection.transaction():
+                    portion, event_id, _ = lock_meal_portion(connection, int(user_id), portion_id)
+                    set_group_amount(connection, int(user_id), portion, grams)
+                    resync_consumed_snapshot(connection, int(user_id), event_id)
+            except NotFoundError:
+                return _error(request, NotFoundError, _INGREDIENT_GONE)
+            except ConflictError:
+                return _error(request, ConflictError, _EVENT_NOT_PLANNED)
+            except ValidationError:
+                return _error(request, ValidationError, _INGREDIENT_AMOUNT_INVALID)
+            return _card_response(request, connection, int(user_id), event_id)
+
+    @rt("/cart/portion/{portion_id}/group/delete")
+    def post(request: Request, portion_id: PathId):
+        """Delete a base recipe from its plate: all of its ingredients."""
+        if request.headers.get("HX-Request") != "true":
+            return _error(request, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return _error(request, AuthenticationError, _NO_SESSION)
+        with get_connection() as connection:
+            try:
+                with connection.transaction():
+                    portion, event_id, state = lock_meal_portion(connection, int(user_id), portion_id)
+                    delete_group(connection, int(user_id), portion, state)
+                    resync_consumed_snapshot(connection, int(user_id), event_id)
+            except NotFoundError:
+                return _error(request, NotFoundError, _INGREDIENT_GONE)
+            except ConflictError:
+                return _error(request, ConflictError, _EVENT_NOT_PLANNED)
+            return _card_response(request, connection, int(user_id), event_id)
+
+    @rt("/cart/portion/{portion_id}/group/amount_method")
+    def post(request: Request, portion_id: PathId, value: str = ""):
+        """`From` of a base recipe, written to each of its ingredients (U2)."""
+        if request.headers.get("HX-Request") != "true":
+            return _error(request, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return _error(request, AuthenticationError, _NO_SESSION)
+        try:
+            method = parse_enum(AmountMethod, value, field="amount_method")
+        except ValidationError:
+            return _error(request, ValidationError, "The 'Amount from' value could not be read.")
+        with get_connection() as connection:
+            try:
+                with connection.transaction():
+                    portion, event_id, _ = lock_meal_portion(connection, int(user_id), portion_id)
+                    set_group_amount_method(
+                        connection, int(user_id), portion, method.value if method is not None else None
+                    )
+                    resync_consumed_snapshot(connection, int(user_id), event_id)
+            except NotFoundError:
+                return _error(request, NotFoundError, _INGREDIENT_GONE)
+            except ConflictError:
+                return _error(request, ConflictError, _EVENT_NOT_PLANNED)
+            return _card_response(request, connection, int(user_id), event_id)
+
+    @rt("/cart/portion/{portion_id}/group/offset")
+    def post(
+        request: Request,
+        portion_id: PathId,
+        offset_minutes: str = "",
+        eaten_time: str = "",
+        offset_mode: str = OFFSET_MODE_MINUTES,
+    ):
+        """The same offset, or exact time, for every ingredient of a base recipe."""
+        if request.headers.get("HX-Request") != "true":
+            return _error(request, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return _error(request, AuthenticationError, _NO_SESSION)
+        with get_connection() as connection:
+            try:
+                with connection.transaction():
+                    portion, event_id, _ = lock_meal_portion(connection, int(user_id), portion_id)
+                    event = get_intake_event(connection, int(user_id), event_id)
+                    if event is None:
+                        raise NotFoundError("intake_event_not_found")
+                    value, eaten_at = resolve_offset_input(event, offset_mode, offset_minutes, eaten_time)
+                    set_group_offset(connection, int(user_id), portion, value, eaten_at=eaten_at)
+            except NotFoundError:
+                return _error(request, NotFoundError, _INGREDIENT_GONE)
+            except ConflictError:
+                return _error(request, ConflictError, _EVENT_NOT_PLANNED)
+            except ValidationError as error:
+                return _error(request, ValidationError, str(error))
+            return _card_response(request, connection, int(user_id), event_id)
+
+    @rt("/cart/portion/{portion_id}/group/fridge")
+    def post(
+        request: Request,
+        portion_id: PathId,
+        keep_mode: str = "",
+        plate_percent: str = "",
+        cooked_total: str = "",
+        plated_grams: str = "",
+        location: str = "",
+        containers: str = "",
+    ):
+        """Keep part in fridge for a whole base recipe (§7.15): the same fraction of
+        each ingredient stays, and each container gets the rest of all of them."""
+        if request.headers.get("HX-Request") != "true":
+            return _error(request, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return _error(request, AuthenticationError, _NO_SESSION)
+        try:
+            mode = parse_enum(KeepPartMode, keep_mode, field="keep_mode")
+            if mode is None:
+                raise ValidationError("Say how much stays on the plate.")
+            keep = parse_keep_part(mode, plate_percent, cooked_total, plated_grams)
+            storage = parse_enum(StorageLocation, location, field="location")
+            if storage is None:
+                raise ValidationError("Choose the fridge or the freezer.")
+            count = parse_optional_containers(containers)
+        except ValidationError as error:
+            return _error(request, ValidationError, str(error))
+        with get_connection() as connection:
+            try:
+                with connection.transaction():
+                    portion, event_id = lock_planned_portion(connection, int(user_id), portion_id)
+                    keep_group_part(connection, int(user_id), portion, keep, storage, count)
+            except NotFoundError:
+                return _error(request, NotFoundError, _INGREDIENT_GONE)
+            except ConflictError:
+                return _error(request, ConflictError, _EVENT_NOT_PLANNED)
+            except ValidationError as error:
+                return _error(request, ValidationError, str(error))
+            response = _card_response(request, connection, int(user_id), event_id)
+        response.headers["HX-Trigger"] = json.dumps({"fridgeStored": {"location": storage.value}})
+        return response
+
+    # ---- Change the food of a row (frontend §7.1) ----
+
+    @rt("/cart/portion/{portion_id}/change/options")
+    def get(request: Request, portion_id: PathId, q: str = ""):
+        """What `Change food` offers for `q`: the user's foods, then Ciqual and OFF."""
+        if request.headers.get("HX-Request") != "true":
+            return _error(request, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return _error(request, AuthenticationError, _NO_SESSION)
+        search = (q or "").strip()[:100]
+        with get_connection() as connection:
+            try:
+                portion = get_portion_detail(connection, int(user_id), portion_id)
+                if portion.destination is not PortionDestination.INTAKE_EVENT:
+                    raise NotFoundError("portion_not_in_event")
+            except NotFoundError:
+                return _error(request, NotFoundError, _INGREDIENT_GONE)
+            own = ciqual = off = []
+            if search:
+                own = get_rescue_entries_suggestions(connection, int(user_id), search=search, limit=12)
+                ciqual = search_ciqual_foods(connection, int(user_id), search, limit=5)
+                off = search_off_products(connection, int(user_id), search, limit=5)
+        return render_fragment(
+            ChangeFoodOptions(portion_id, portion.destination_id, own, ciqual, off, searching=bool(search))
+        )
+
+    @rt("/cart/portion/{portion_id}/change/{entry_type}/{entry_id}")
+    def post(request: Request, portion_id: PathId, entry_type: str, entry_id: PathId):
+        """Point the row at another food of the user; the rest of the row stays."""
+        if request.headers.get("HX-Request") != "true":
+            return _error(request, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return _error(request, AuthenticationError, _NO_SESSION)
+        try:
+            origin = PortionOrigin(entry_type)
+        except ValueError:
+            return _error(request, ValidationError, "Unknown kind of food.")
+        with get_connection() as connection:
+            try:
+                with connection.transaction():
+                    event_id = change_portion_food(connection, int(user_id), portion_id, origin, entry_id)
+            except NotFoundError as error:
+                message = "That food is no longer available." if str(error) == "Food not found." else _INGREDIENT_GONE
+                return _error(request, NotFoundError, message)
+            except ConflictError:
+                return _error(request, ConflictError, _EVENT_NOT_PLANNED)
+            except ValidationError:
+                return _error(request, ValidationError, _INGREDIENT_AMOUNT_INVALID)
+            return _card_response(request, connection, int(user_id), event_id)
 
     @rt("/cart/portion/{portion_id}/move")
     def post(request: Request, portion_id: PathId, target_plate_id: str = ""):

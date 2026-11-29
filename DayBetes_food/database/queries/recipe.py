@@ -31,7 +31,7 @@ from DayBetes_food.errors import ConflictError, NotFoundError
 
 _RECIPE_COLUMNS = """
     entity.id, entity.users_id, entity.origin_root_id, entity.name, entity.meal_type, entity.extra_meal_types,
-    entity.notes, entity.servings, entity.is_published, entity.created_at, entity.updated_at,
+    entity.notes, entity.servings, entity.is_base, entity.is_published, entity.created_at, entity.updated_at,
     EXISTS (SELECT 1 FROM user_favorites uf
             WHERE uf.user_id = %(visibility_user_id)s AND uf.recipe_id = entity.id) AS is_favorite,
     (entity.users_id = %(visibility_user_id)s) AS can_edit
@@ -55,10 +55,10 @@ def create_recipe(connection, payload: RecipeCreate, commit: bool = True) -> int
     A personal name the owner already uses -> ConflictError (§6.2).
     """
     query = """
-        INSERT INTO recipe (users_id, origin_root_id, meal_type, extra_meal_types, name, notes, servings)
+        INSERT INTO recipe (users_id, origin_root_id, meal_type, extra_meal_types, name, notes, servings, is_base)
         VALUES (
             %(user_id)s, %(origin_root_id)s, %(meal_type)s, %(extra_meal_types)s::varchar[],
-            %(name)s, %(notes)s, %(servings)s
+            %(name)s, %(notes)s, %(servings)s, %(is_base)s
         )
         RETURNING id;
     """
@@ -74,6 +74,7 @@ def create_recipe(connection, payload: RecipeCreate, commit: bool = True) -> int
                 "name": payload.name,
                 "notes": payload.notes,
                 "servings": payload.servings,
+                "is_base": bool(payload.is_base),
             },
             commit=commit,
         )
@@ -177,6 +178,7 @@ def update_recipe(connection, user_id: int, recipe_id: int, payload: RecipeUpdat
         "extra_meal_types": [meal_type.value for meal_type in payload.extra_meal_types],
         "notes": payload.notes,
         "servings": payload.servings,
+        "is_base": bool(payload.is_base),
     }
     query = _build_update_query(
         "recipe",

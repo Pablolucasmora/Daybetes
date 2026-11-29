@@ -1,0 +1,148 @@
+"""Base recipes as one row, To plate of a recipe, foods without macros and the
+caffeine/alcohol defaults (measurement_conventions.md §4.7, §6.6;
+frontend_conventions.md §9.5, §9.7, §9.15)."""
+
+from types import SimpleNamespace
+
+import pytest
+from starlette.datastructures import FormData
+
+from DayBetes_food.components.cart.cart_shared import group_portions
+from DayBetes_food.components.food.food_forms import _caffeine_alcohol
+from DayBetes_food.domain.constants import FractionMethod, PortionDestination, PortionOrigin, StorageLocation
+from DayBetes_food.domain.portion_detail import has_no_macros
+from DayBetes_food.errors import ValidationError
+from DayBetes_food.routes.food.helpers import _parse_recipe_add_request
+from DayBetes_food.services import recipe_group
+from DayBetes_food.services.intake_event import cart_preparation_to_confirm
+
+
+def _source(carbs=10.0, fats=1.0, proteins=2.0):
+    return SimpleNamespace(
+        carbs_100g=carbs, fats_100g=fats, proteins_100g=proteins, is_quick_add=False, subtype=None, category=None
+    )
+
+
+def _portion(portion_id, amount, *, origin_id=1, group=None, plate_id=7, source=None):
+    return SimpleNamespace(
+        id=portion_id,
+        origin=PortionOrigin.CATALOG,
+        origin_id=origin_id,
+        destination=PortionDestination.INTAKE_EVENT,
+        destination_id=99,
+        plate_id=plate_id,
+        amount=amount,
+        cooking=None,
+        conservation=None,
+        final_state=None,
+        is_cooked_weight=False,
+        source_fridge_id=None,
+        ripeness=None,
+        recipe_group=group,
+        source=source or _source(),
+    )
+
+
+# ---- Foods without macros (§6.6) ----
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        ((0, 0, 0), True),
+        ((0.0, 0.0, 0.0), True),
+        ((0, 0, None), False),  # unknown protein: a normal food
+        ((None, None, None), False),
+        ((0, 0.1, 0), False),
+    ],
+)
+def test_a_food_has_no_macros_only_with_three_known_zeros(values, expected):
+    assert has_no_macros(*values) is expected
+
+
+def test_a_food_without_macros_is_never_asked_its_preparation():
+    water = _portion(1, 200, source=_source(0, 0, 0))
+    # Nothing pending: the connection is never used.
+    assert cart_preparation_to_confirm(None, 1, [water]) == {}
+
+
+# ---- Base recipe in the cart (§4.7) ----
+
+
+def test_the_milk_of_a_base_recipe_is_not_merged_with_milk_on_its_own():
+    grouped = group_portions([_portion(1, 100, group="Bechamel"), _portion(2, 50, group=None)])
+    assert [item["total_amount_g"] for item in grouped] == [100, 50]
+
+
+def test_the_grams_of_a_base_recipe_scale_every_ingredient(monkeypatch):
+    portions = [
+        _portion(1, 110, origin_id=1, group="Bechamel"),
+        _portion(2, 40, origin_id=2, group="Bechamel"),
+        _portion(3, 80, origin_id=3, group=None),  # same plate, not in the recipe
+        _portion(4, 30, origin_id=1, group="Bechamel", plate_id=8),  # another plate
+    ]
+    written = {}
+    monkeypatch.setattr(recipe_group, "list_portions_by_event", lambda connection, user_id, event_id: portions)
+    monkeypatch.setattr(
+        recipe_group,
+        "update_portion_amount",
+        lambda connection, user_id, portion_id, amount, commit=True: written.__setitem__(portion_id, amount),
+    )
+    recipe_group.set_group_amount(None, 1, portions[0], 300.0)
+    assert written == pytest.approx({1: 220.0, 2: 80.0})
+
+
+def test_a_base_recipe_needs_a_positive_amount(monkeypatch):
+    portions = [_portion(1, 110, group="Bechamel")]
+    monkeypatch.setattr(recipe_group, "list_portions_by_event", lambda *args: portions)
+    with pytest.raises(ValidationError):
+        recipe_group.set_group_amount(None, 1, portions[0], 0.0)
+
+
+def test_a_loose_ingredient_is_its_own_group():
+    loose = _portion(3, 80)
+    assert recipe_group.group_portions_of(None, 1, loose) == [loose]
+
+
+# ---- To plate of a recipe (§4.7) ----
+
+_RECIPE = SimpleNamespace(servings=None)
+
+
+def test_without_weights_the_whole_recipe_goes_in():
+    request = _parse_recipe_add_request(FormData([("intake_event_id", "0")]), _RECIPE)
+    assert request.to_plate is None
+
+
+def test_to_plate_is_weighed_and_says_where_the_rest_goes():
+    form = FormData(
+        [
+            ("cooked_total", "200"),
+            ("plated_grams", "50"),
+            ("leftover_location", "freezer"),
+            ("leftover_containers", "3"),
+        ]
+    )
+    request = _parse_recipe_add_request(form, _RECIPE)
+    assert request.to_plate.fraction == pytest.approx(0.25)
+    assert request.to_plate.rest_weight == pytest.approx(150.0)
+    assert request.to_plate.split_method is FractionMethod.WEIGHED
+    assert request.leftover_location is StorageLocation.FREEZER
+    assert request.leftover_containers == 3
+
+
+def test_to_plate_needs_both_weights():
+    with pytest.raises(ValidationError):
+        _parse_recipe_add_request(FormData([("cooked_total", "200")]), _RECIPE)
+
+
+# ---- Caffeine and alcohol start at 0 in a new form (§6.6) ----
+
+
+def test_a_new_form_starts_caffeine_and_alcohol_at_zero():
+    assert [value for *_, value in _caffeine_alcohol()] == ["0", "0"]
+    assert [value for *_, value in _caffeine_alcohol("80", "")] == ["80", "0"]
+
+
+def test_an_edit_form_keeps_an_unknown_value_empty():
+    assert [value for *_, value in _caffeine_alcohol("", "", new=False)] == ["", ""]

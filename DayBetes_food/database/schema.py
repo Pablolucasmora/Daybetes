@@ -807,6 +807,24 @@ class DBSchema:
     # Dishes read from restaurant menus (code_conventions.md §8.12, §11.2.12):
     # private, never published, deleted by their owner. Unique index in
     # _ensure_menu_schema (database/bootstrap/).
+    # Tokens of the iPhone shortcuts (code_conventions.md §5.2.1, §11.2.13): only
+    # their hash is kept; revoking sets revoked_at and never comes back.
+    shortcut_token = """
+    CREATE TABLE IF NOT EXISTS shortcut_token (
+        id SERIAL CONSTRAINT pk_shortcut_token PRIMARY KEY,
+        users_id INTEGER NOT NULL
+            CONSTRAINT fk_shortcut_token_users_id_users
+            REFERENCES users(id) ON DELETE CASCADE,
+        name VARCHAR(60) NOT NULL -- "iPhone", "Watch"; normalized
+            CONSTRAINT ck_shortcut_token_name_normalized
+            CHECK (name <> '' AND name = regexp_replace(btrim(name), '\\s+', ' ', 'g')),
+        token_hash CHAR(64) NOT NULL CONSTRAINT uq_shortcut_token_token_hash UNIQUE, -- hash_token of the token, never the token
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        last_used_at TIMESTAMPTZ,
+        revoked_at TIMESTAMPTZ
+    );
+    """
+
     menu_item = f"""
     CREATE TABLE IF NOT EXISTS menu_item (
         id SERIAL CONSTRAINT pk_menu_item PRIMARY KEY,
@@ -927,6 +945,7 @@ class DBSchema:
         name VARCHAR(255) NOT NULL, -- stored normalized (domain/food.normalize_food_text)
         notes TEXT, -- free text; domain limit RECIPE_NOTES_MAX_LENGTH (§7.3)
         servings INTEGER, -- NULL = the recipe is added whole (measurement §4.7)
+        is_base BOOLEAN NOT NULL DEFAULT FALSE, -- a sauce, dough or batter: the cart shows it as one row (measurement §4.7, code §11.2.4)
         is_published BOOLEAN NOT NULL DEFAULT FALSE, -- no interface writes it until phase 2 (§11.4.1)
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1035,6 +1054,9 @@ class DBSchema:
         CONSTRAINT ck_intake_event_rough_fields CHECK (
             is_rough OR (rough_carbs IS NULL AND rough_high_fat IS NULL AND rough_high_protein IS NULL)
         ),
+        shortcut_request_id VARCHAR(64), -- The iPhone shortcut's id of the tap that logged it, unique per user: a resent tap never duplicates (code_conventions.md 5.2.1). NULL = not from the shortcut
+        needs_review BOOLEAN NOT NULL DEFAULT FALSE, -- Logged by the shortcut and not accepted yet (frontend_conventions.md 9.16)
+        CONSTRAINT ck_intake_event_review_from_shortcut CHECK (NOT needs_review OR shortcut_request_id IS NOT NULL),
         notes TEXT, -- Free-text note about the meal, edited from the cart card (input above "Confirm meal"). No physical limit: the 500-character cap is a domain rule (INTAKE_EVENT_NOTES_MAX_LENGTH in domain/intake_event.py), enforced at the boundary with 422 and never truncated (decision 2026-09-10, §7.3)
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1116,6 +1138,9 @@ class DBSchema:
             REFERENCES fridge(id) ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED, -- The container an event portion was taken from (measurement 4.8.4). An eaten portion is clinical history, so a referenced container cannot be deleted (code §11.2.6). Deferred on purpose (code §11.8): RESTRICT, or a non-deferred NO ACTION, is checked inside each cascade, so deleting a user failed when it reached the container before the event portion that references it
         CONSTRAINT ck_portion_detail_source_fridge_only_for_event
             CHECK (source_fridge_id IS NULL OR intake_event_id IS NOT NULL),
+        recipe_group VARCHAR(255), -- The name of the base recipe this meal portion came with, copied when it was added: a copy, not a reference, since a recipe is not history (measurement 4.7, code §11.2.4). Part of the uniqueness key. NULL = not from a base recipe
+        CONSTRAINT ck_portion_detail_recipe_group_only_for_event
+            CHECK (recipe_group IS NULL OR intake_event_id IS NOT NULL),
 
         plate_id INTEGER
             CONSTRAINT fk_portion_detail_plate_id_intake_plate

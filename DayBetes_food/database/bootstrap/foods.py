@@ -873,6 +873,9 @@ def _ensure_recipe_schema(cursor):
             )
     if not _has_column(cursor, "recipe", "servings"):
         cursor.execute("ALTER TABLE recipe ADD COLUMN servings INTEGER;")
+    # Base recipe (measurement §4.7, 2026-11-29): existing recipes are not base.
+    if not _has_column(cursor, "recipe", "is_base"):
+        cursor.execute("ALTER TABLE recipe ADD COLUMN is_base BOOLEAN NOT NULL DEFAULT FALSE;")
     if not _has_column(cursor, "recipe", "extra_meal_types"):
         cursor.execute("ALTER TABLE recipe ADD COLUMN extra_meal_types VARCHAR(50)[] NOT NULL DEFAULT '{}';")
     if not _has_column(cursor, "recipe", "search_name"):

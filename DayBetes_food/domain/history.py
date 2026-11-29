@@ -157,7 +157,7 @@ def insulin_day(injections) -> InsulinDay:
 
 def is_flagged_meal_type(meal_type: MealType | None) -> bool:
     """Types that carry their own pill in the list: the rest read from the time."""
-    return meal_type in (MealType.RESCUE, MealType.EXERCISE)
+    return meal_type in (MealType.RESCUE, MealType.EXERCISE, MealType.DRINK)
 
 
 def month_weeks(year: int, month: int) -> list[list[date | None]]:

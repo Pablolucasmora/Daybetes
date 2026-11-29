@@ -5,14 +5,22 @@
 // z-index of a list inside it only counts within that card: the next card
 // is painted on top. While a list is open, every ancestor that creates a
 // stacking context is raised too. Ancestors that already have their own
-// z-index (sticky headers, the nav) are left alone. A counter per ancestor
+// z-index (sticky headers, the nav) are left alone, except a `z-index: 0`,
+// which only shuts the list in. A counter per ancestor
 // lets two fields share a card: closing one does not lower the other.
 (function () {
   var RAISED_Z = "30"; // under the loading overlay (40) and the nav (50)
 
+  // A positioned `z-index: 0` is a layer too, but one that does not mean to
+  // stay above anything: it is raised like the glass, not left alone.
+  function isZeroLayer(style) {
+    return style.position !== "static" && style.zIndex === "0";
+  }
+
   function createsLayer(style) {
     var backdrop = style.backdropFilter || style.webkitBackdropFilter || "none";
     return (
+      isZeroLayer(style) ||
       backdrop !== "none" ||
       style.filter !== "none" ||
       style.transform !== "none" ||
@@ -48,7 +56,7 @@
       for (var el = root.parentElement; el && el !== document.body; el = el.parentElement) {
         var style = getComputedStyle(el);
         if (!createsLayer(style)) continue;
-        if (!el.__dbRaiseCount && style.zIndex !== "auto") continue;
+        if (!el.__dbRaiseCount && style.zIndex !== "auto" && !isZeroLayer(style)) continue;
         raise(el);
         raised.push(el);
       }

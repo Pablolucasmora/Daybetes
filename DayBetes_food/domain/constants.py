@@ -40,6 +40,9 @@ class MealType(str, Enum):
     # Fuel taken for exercise, whatever the glucose (study_conventions.md §N).
     # Always chosen by hand, like snack and rescue: never by the schedule.
     EXERCISE = "exercise"
+    # Something drunk on its own (a beer, a coffee), logged at the moment; also
+    # chosen by hand, never by the schedule (study_conventions.md §6, N).
+    DRINK = "drink"
 
 
 @unique
@@ -131,6 +134,7 @@ class SystemTag(str, Enum):
     log pop-up and the meal type of the same name (frontend_conventions.md §9.6)."""
     RESCUE = "rescue"
     EXERCISE = "exercise"
+    DRINKS = "drinks"
 
 
 @unique

@@ -503,6 +503,7 @@ def setup_recipes_routes(rt):
         extra_meal_types: list[str] | None = None,
         notes: str = "",
         servings: str = "",
+        is_base: str = "",
     ):
         """Full replacement (§3.4): an empty optional field is stored as NULL. There
         is no way to publish from here until phase 2 (§11.4.1)."""
@@ -518,6 +519,7 @@ def setup_recipes_routes(rt):
                 extra_meal_types=extra_meal_types,
                 notes=notes,
                 servings=servings,
+                is_base=is_base,
             )
         except ValidationError as error:
             # Form validation: 200 + fragment inside the form (§9.5).
@@ -540,6 +542,7 @@ def setup_recipes_routes(rt):
                             extra_meal_types=req.extra_meal_types,
                             notes=req.notes,
                             servings=req.servings,
+                            is_base=req.is_base,
                         ),
                         commit=False,
                     )
@@ -558,6 +561,7 @@ def setup_recipes_routes(rt):
         notes: str = "",
         servings: str = "",
         favorite: str = "",
+        is_base: str = "",
         assistant_message: str = "",
         assistant_tool: str = "",
     ):
@@ -574,6 +578,7 @@ def setup_recipes_routes(rt):
                 notes=notes,
                 servings=servings,
                 favorite=favorite,
+                is_base=is_base,
             )
             draft_message_id = parse_optional_id(assistant_message, "draft") if ASSISTANT_ENABLED else None
         except ValidationError as error:
@@ -586,6 +591,7 @@ def setup_recipes_routes(rt):
             extra_meal_types=req.extra_meal_types,
             notes=req.notes,
             servings=req.servings,
+            is_base=req.is_base,
         )
         with get_connection() as connection:
             try:

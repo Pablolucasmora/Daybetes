@@ -12,9 +12,11 @@ from DayBetes_food.domain.constants import (
     CookingMethod,
     FoodPhysicalState,
     MealType,
+    StorageLocation,
     parse_enum,
 )
 from DayBetes_food.domain.food import normalize_food_text
+from DayBetes_food.domain.fridge import KeepPart
 from DayBetes_food.domain.nutrition import NumericRange, parse_number
 from DayBetes_food.domain.portion_detail import parse_amount_grams
 from DayBetes_food.errors import ValidationError
@@ -29,7 +31,8 @@ RECIPE_ADD_SERVINGS_RANGE = NumericRange(0.01, 100)
 
 # Rescue has its own flow and never carries insulin, so it is not a recipe type
 # (frontend_conventions.md §9.6).
-RECIPE_MEAL_TYPES = tuple(meal_type for meal_type in MealType if meal_type is not MealType.RESCUE)
+# Not rescue, which has its own flow, nor drink, logged on its own at the moment.
+RECIPE_MEAL_TYPES = tuple(meal_type for meal_type in MealType if meal_type not in (MealType.RESCUE, MealType.DRINK))
 
 
 def parse_recipe_name(raw) -> str:
@@ -141,6 +144,7 @@ class RecipeRead:
     updated_at: datetime
     is_favorite: bool  # SQL: in the viewer's favorites
     can_edit: bool  # SQL: owned by the viewer
+    is_base: bool = False  # a sauce or dough: one row in the cart (measurement §4.7)
 
 
 @dataclass(frozen=True)
@@ -154,6 +158,7 @@ class RecipeCreate:
     notes: str | None
     servings: int | None
     extra_meal_types: tuple[MealType, ...] = ()
+    is_base: bool = False
 
 
 @dataclass(frozen=True)
@@ -167,6 +172,7 @@ class RecipeUpdate:
     extra_meal_types: tuple[MealType, ...]
     notes: str | None
     servings: int | None
+    is_base: bool = False
 
 
 @dataclass(frozen=True)
@@ -179,6 +185,7 @@ class RecipeRequest:
     notes: str | None
     servings: int | None
     favorite: bool | None  # None = field absent (edit form)
+    is_base: bool = False
 
 
 @dataclass(frozen=True)
@@ -198,3 +205,8 @@ class RecipeAddRequest:
     plate_id: int | None  # None = new plate; only applies to a recipe with one plate
     servings: float | None  # None = field absent: the recipe has no servings
     preparations: dict[int, PortionPreparation]  # by the recipe portion's id
+    # To plate (measurement §4.7): the weighed part that goes on the plate; the rest
+    # goes into `leftover_containers` new containers. None = all of it to the meal.
+    to_plate: KeepPart | None = None
+    leftover_location: StorageLocation = StorageLocation.FRIDGE
+    leftover_containers: int = 1

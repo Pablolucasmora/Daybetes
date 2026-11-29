@@ -31,6 +31,7 @@ _TAG_COLOR_RE = re.compile(TAG_COLOR_PATTERN)
 SYSTEM_TAG_MEAL_TYPE = {
     SystemTag.RESCUE: MealType.RESCUE,
     SystemTag.EXERCISE: MealType.EXERCISE,
+    SystemTag.DRINKS: MealType.DRINK,
 }
 
 # Color each system tag is created with. Its row stores the key as its name:
@@ -38,6 +39,7 @@ SYSTEM_TAG_MEAL_TYPE = {
 SYSTEM_TAG_COLORS = {
     SystemTag.RESCUE: "#FF0000",
     SystemTag.EXERCISE: "#2563EB",
+    SystemTag.DRINKS: "#9333EA",
 }
 
 

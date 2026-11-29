@@ -12,6 +12,9 @@ from starlette.responses import JSONResponse
 from DayBetes_food.auth.context import reset_current_user_id, set_current_user_id
 from DayBetes_food.auth.cookies import set_auth_cookies
 from DayBetes_food.auth.security import generate_token
+from DayBetes_food.auth.shortcut import authenticate_shortcut, bearer_token
+from DayBetes_food.domain.shortcut import SHORTCUT_PATH_PREFIX
+from DayBetes_food.routes.auth_routes import _client_ip
 from DayBetes_food.auth.service import get_session_with_user, is_csrf_valid, refresh_session
 from DayBetes_food.components.app_head import MANIFEST_PATH
 from DayBetes_food.config import (
@@ -56,6 +59,7 @@ from DayBetes_food.routes import (
     setup_cart_routes,
     setup_history_routes,
     setup_settings_routes,
+    setup_shortcut_routes,
 )
 from DayBetes_food.routes.http_methods import check_single_method_routes, single_method_rt
 
@@ -204,6 +208,28 @@ def _read_session(session_cookie: str):
         return session_row, refreshed
 
 
+async def _shortcut_request(request: Request, call_next):
+    """The iPhone shortcut's routes (code_conventions.md §5.2.1): only a token in
+    `Authorization: Bearer`. No session, no cookies and no CSRF: a browser never
+    sends that header by itself. Its errors are JSON in the §6 format."""
+    try:
+        token_id, user_id = await run_in_threadpool(
+            authenticate_shortcut, bearer_token(request.headers.get("authorization", "")), _client_ip(request)
+        )
+    except AppError as error:
+        rid = _request_id(request)
+        body = error_json_body(error, rid)
+        body["error"]["message"] = str(error)
+        return JSONResponse(body, status_code=error.status_code, headers={"X-Request-ID": rid})
+    request.state.user = {"id": user_id}
+    request.state.shortcut_token_id = token_id
+    ctx_token = set_current_user_id(user_id)
+    try:
+        return await call_next(request)
+    finally:
+        reset_current_user_id(ctx_token)
+
+
 async def auth_security_middleware(request: Request, call_next):
     # Static assets and the manifest are cacheable (Cache-Control: public, see
     # add_response_headers) and may be served from a CDN/edge. If this path
@@ -214,6 +240,8 @@ async def auth_security_middleware(request: Request, call_next):
     path = request.url.path
     if request.method in SAFE_METHODS and (path.startswith(ASSET_PREFIXES) or path == MANIFEST_PATH):
         return await call_next(request)
+    if path.startswith(SHORTCUT_PATH_PREFIX):
+        return await _shortcut_request(request, call_next)
 
     csrf_cookie = request.cookies.get(CSRF_COOKIE_NAME) or generate_token()
     request.state.csrf_token = csrf_cookie
@@ -363,6 +391,7 @@ setup_cart_routes(rt)
 setup_history_routes(rt)
 
 setup_settings_routes(rt)
+setup_shortcut_routes(rt)
 
 # Only when configured: without a key its URLs are 404 (code_conventions.md §8.12).
 if ASSISTANT_ENABLED:

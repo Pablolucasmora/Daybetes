@@ -23,7 +23,7 @@ CONFIDENCE_LABELS = {0: "Not sure", 1: "More or less", 2: "Quite sure"}
 
 
 FILTER_ITEM_CLS = """
-    px-3 py-2
+    px-3 py-1.5 md:py-2
     w-full
     text-xs font-medium
     rounded-full

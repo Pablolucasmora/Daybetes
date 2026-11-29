@@ -119,6 +119,37 @@
     });
   }
 
+  // `Clear` of a create page (frontend_conventions.md §9.1): every field back to
+  // empty, or to its `data-reset-value` (caffeine and alcohol start at 0), and the
+  // draft gone. Hidden fields keep where the form goes (a recipe, a chat), except
+  // the marks of what was filled for the user: a prefill and the `__added` flags.
+  window.dbClearForm = function (form) {
+    form = form || document.querySelector("form[data-draft-key]");
+    if (!form) return;
+    var fields = form.querySelectorAll("input[name], select[name], textarea[name]");
+    for (var i = 0; i < fields.length; i += 1) {
+      var el = fields[i];
+      var type = (el.type || "").toLowerCase();
+      var name = el.name;
+      if (name === "csrf_token" || type === "checkbox" || type === "radio" || type === "file") continue;
+      if (type === "hidden") {
+        if (/__added$/.test(name)) el.value = "0";
+        else if (name === "prefill_source" || name === "prefill_source_id") el.value = "";
+        continue;
+      }
+      if (el.tagName === "SELECT") {
+        var empty = el.querySelector("option[value='']");
+        el.value = empty ? "" : (el.options[0] ? el.options[0].value : "");
+      } else {
+        el.value = el.getAttribute("data-reset-value") || "";
+      }
+      // A searchable field would open its list on `input`.
+      if (!el.hasAttribute("data-searchable-input")) el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    try { window.localStorage.removeItem(form.getAttribute("data-draft-key")); } catch (_) {}
+  };
+
   function bindAll(scope) {
     var root = scope || document;
     var forms = root.querySelectorAll("form[data-draft-key]");

@@ -33,6 +33,7 @@ from DayBetes_food.domain.constants import (
     PortionDestination,
     PortionOrigin,
 )
+from DayBetes_food.domain.fridge import FridgeContent, FridgeStoreCommand, merge_contents
 from DayBetes_food.domain.intake_event import IntakeEventCreate
 from DayBetes_food.domain.intake_plate import IntakePlateCreate, auto_offset_minutes
 from DayBetes_food.domain.manual_intake import ManualIntakeCreate
@@ -51,6 +52,7 @@ from DayBetes_food.domain.recipe import (
 )
 from DayBetes_food.errors import ConflictError, NotFoundError, ValidationError
 from DayBetes_food.time_utils import utc_now
+from DayBetes_food.services.fridge import create_fridge_container
 from DayBetes_food.services.intake_event import cart_preparation_to_confirm
 
 
@@ -191,6 +193,7 @@ def copy_recipe(connection, user_id: int, recipe_id: int) -> int:
                 extra_meal_types=source.extra_meal_types,
                 notes=source.notes,
                 servings=source.servings,
+                is_base=source.is_base,
             ),
             commit=False,
         )
@@ -264,6 +267,12 @@ def add_recipe_to_meal(
         offset = auto_offset_minutes(event.meal_time if event else None, utc_now())
 
         single_plate = len(groups) == 1
+        # To plate (§4.7): this part of each ingredient goes to the meal, the rest
+        # into new containers, as Keep part in fridge (§4.8.5).
+        keep = request.to_plate
+        fraction = keep.fraction if keep else 1.0
+        split_method = keep.split_method if keep else None
+        leftovers = []
         for plate, portions in groups:
             if single_plate and request.plate_id is not None:
                 target = get_intake_plate(connection, user_id, request.plate_id)
@@ -282,6 +291,22 @@ def add_recipe_to_meal(
                 )
             for portion in portions:
                 preparation = request.preparations.get(portion.id)
+                cooking = preparation.cooking if preparation else portion.cooking
+                final_state = preparation.final_state if preparation else portion.final_state
+                amount = scaled_recipe_amount(portion.amount, request.servings, recipe.servings)
+                if keep:
+                    leftovers.append(
+                        FridgeContent(
+                            origin=portion.origin,
+                            origin_id=portion.origin_id,
+                            amount=amount * (1.0 - fraction) / request.leftover_containers,
+                            cooking=cooking,
+                            final_state=final_state,
+                            amount_method=portion.amount_method,
+                            split_method=split_method,
+                            is_cooked_weight=portion.is_cooked_weight,
+                        )
+                    )
                 create_portion_detail(
                     connection,
                     user_id,
@@ -291,14 +316,31 @@ def add_recipe_to_meal(
                         destination=PortionDestination.INTAKE_EVENT,
                         destination_id=event_id,
                         plate_id=target_plate_id,
-                        amount=scaled_recipe_amount(portion.amount, request.servings, recipe.servings),
-                        cooking=preparation.cooking if preparation else portion.cooking,
+                        amount=amount * fraction,
+                        split_method=split_method,
+                        cooking=cooking,
                         conservation=preparation.conservation if preparation else portion.conservation,
-                        final_state=preparation.final_state if preparation else portion.final_state,
+                        final_state=final_state,
                         amount_method=portion.amount_method,
                         is_cooked_weight=portion.is_cooked_weight,
+                        # A base recipe leaves its name, a copy (measurement §4.7).
+                        recipe_group=recipe.name if recipe.is_base else None,
                     ),
                     commit=False,
+                )
+        if keep:
+            contents = merge_contents(leftovers)
+            weight = keep.rest_weight / request.leftover_containers if keep.rest_weight is not None else None
+            for _ in range(request.leftover_containers):
+                create_fridge_container(
+                    connection,
+                    FridgeStoreCommand(
+                        user_id=user_id,
+                        location=request.leftover_location,
+                        contents=contents,
+                        content_weight=weight,
+                        name=recipe.name,
+                    ),
                 )
     return event_id
 

@@ -13,6 +13,7 @@ from DayBetes_food.domain.assistant import DRAFT_MACROS_SOURCE
 from DayBetes_food.domain.food_entry import EDIT_RETURN_REVIEW, edit_return_path, parse_edit_return
 from DayBetes_food.services.intake_event import add_quick_add_to_meal, resolve_target_event
 from DayBetes_food.database.queries import (
+    get_intake_event,
     create_catalog_item,
     get_off_product_by_code,
     get_ciqual_food,
@@ -70,7 +71,8 @@ from DayBetes_food.components.food.food_forms import (
     QuickAddPage,
 )
 from DayBetes_food.database.connection import get_connection
-from DayBetes_food.domain.constants import AssistantDraftSource, LabelMode
+from DayBetes_food.domain.constants import AssistantDraftSource, IntakeEventState, LabelMode
+from DayBetes_food.services.change_food import change_portion_food
 from DayBetes_food.services.recipe import copy_recipe
 from DayBetes_food.services.provisional import convert_provisional, make_quick_add
 from DayBetes_food.errors import (
@@ -119,8 +121,11 @@ def setup_entries_routes(rt):
         assistant_message: str = "",
         assistant_tool: str = "",
         return_to_assistant: str = "",
+        replace_portion: str = "",
     ):
         clean = (barcode or "").strip()
+        # From `Change food` of a meal row (frontend §7.1): saving replaces its food.
+        replaced_portion_id = parse_optional_id(replace_portion, "ingredient")
         target_recipe_id = parse_optional_id(add_to_recipe, "recipe")
         target_plate_id = parse_optional_id(recipe_plate_id, "plate")
         # A draft of the assistant (§8.12, frontend §9.11): only while it exists.
@@ -230,6 +235,7 @@ def setup_entries_routes(rt):
                 # typed in another create form (frontend §9.11).
                 draft_key=f"assistant_{draft_message_id}_{assistant_tool}" if food_draft else None,
                 label_mode=label_mode,
+                replace_portion=replaced_portion_id,
             ),
             show_cart=False,
         )
@@ -817,6 +823,7 @@ def setup_entries_routes(rt):
         add_to_recipe: str = "",
         add_to_recipe_plate: str = "",
         return_to_assistant: str = "",
+        replace_portion: str = "",
     ):
         if request.headers.get("HX-Request") != "true":
             return HTMLResponse(status_code=403)
@@ -852,6 +859,7 @@ def setup_entries_routes(rt):
             )
             target_recipe_id = parse_optional_id(add_to_recipe, "recipe")
             target_plate_id = parse_optional_id(add_to_recipe_plate, "plate")
+            replaced_portion_id = parse_optional_id(replace_portion, "ingredient")
             assistant_conversation_id = (
                 parse_optional_id(return_to_assistant, "conversation") if ASSISTANT_ENABLED else None
             )
@@ -883,9 +891,17 @@ def setup_entries_routes(rt):
                             PortionOrigin.CATALOG,
                             get_catalog_item(connection, int(user_id), created_id),
                         )
+                    replaced_event = None
+                    if replaced_portion_id is not None:
+                        # From `Change food` of a meal row: the new food replaces its food (§7.1).
+                        replaced_event = change_portion_food(
+                            connection, int(user_id), replaced_portion_id, PortionOrigin.CATALOG, created_id
+                        )
             except ValidationError as error:
                 return _error_msg(str(error))
             except NotFoundError:
+                if replaced_portion_id is not None:
+                    return app_error_response(request, NotFoundError, "That meal row no longer exists.")
                 return app_error_response(request, NotFoundError, "Recipe not found.")
             except ConflictError as error:
                 return app_error_response(request, error, str(error))
@@ -899,6 +915,12 @@ def setup_entries_routes(rt):
             return HTMLResponse(
                 "", headers=hx_location(f"/assistant?conversation_id={assistant_conversation_id}")
             )
+        if replaced_event is not None:
+            # Back to where the row is: the cart, or the history for an eaten meal.
+            with get_connection() as connection:
+                event = get_intake_event(connection, int(user_id), replaced_event)
+            eaten = event is not None and event.state is IntakeEventState.CONSUMED
+            return HTMLResponse("", headers=hx_location("/history" if eaten else "/cart"))
         return HTMLResponse("", headers=hx_location("/food"))
 
     @rt("/food/create/manual_intake")
