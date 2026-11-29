@@ -6,7 +6,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from DayBetes_food.domain.constants import PortionOrigin
+# Modules that read the configuration on import are collected at module level:
+# placeholders where it is missing (CI), never a connection. Real values win.
+if not os.getenv("DATABASE_URL"):
+    os.environ["DATABASE_URL"] = "postgresql://unused@localhost/unused"
+    os.environ["DB_INIT_ON_STARTUP"] = "false"
+for _name in ("AUTH_TOKEN_PEPPER", "PASSWORD_PEPPER"):
+    os.environ.setdefault(_name, "unused-in-this-test")
+
+from DayBetes_food.domain.constants import PortionOrigin  # noqa: E402
 
 
 @pytest.fixture
