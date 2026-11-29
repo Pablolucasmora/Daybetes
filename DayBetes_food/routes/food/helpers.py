@@ -115,6 +115,7 @@ from DayBetes_food.domain.manual_intake import (
 )
 from DayBetes_food.domain.portion_detail import (
     PortionDetailCreate,
+    amount_to_grams,
     default_final_state,
     parse_amount_grams,
     one_click_portion_defaults,
@@ -164,7 +165,6 @@ from DayBetes_food.database.connection import get_connection
 from DayBetes_food.domain.constants import AssistantDraftSource
 from DayBetes_food.domain.tag import TagCreate, tag_color_from_name
 from DayBetes_food.domain.recipe import (
-    PortionPreparation,
     RecipeAddRequest,
     RecipeRead,
     RecipeRequest,
@@ -456,56 +456,85 @@ _RECIPE_WITHOUT_INGREDIENTS = "This recipe has no ingredients yet."
 _MEAL_CONFIRMED = "That meal has already been confirmed."
 
 
-def _parse_recipe_add_request(form, recipe: RecipeRead) -> RecipeAddRequest:
-    """The form of the step before adding a recipe (§7.1, §7.7, §7.8). The selectors
-    use "0" for a new meal or plate. Amounts never come from the client (§7.13)."""
-    portion_ids = form.getlist("portion_id")
-    cookings = form.getlist("cooking")
-    final_states = form.getlist("final_state")
-    conservations = form.getlist("conservation")
-    if not len(portion_ids) == len(cookings) == len(final_states) == len(conservations):
-        raise ValidationError("The ingredients of the form are incomplete.")
-    preparations = {}
-    for raw_id, cooking, final_state, conservation in zip(portion_ids, cookings, final_states, conservations):
-        portion_id = parse_optional_id(str(raw_id), "ingredient")
-        if portion_id is None:
-            raise ValidationError("Invalid ingredient.")
-        preparations[portion_id] = PortionPreparation(
-            cooking=parse_enum(CookingMethod, str(cooking), field="cooking"),
-            conservation=parse_enum(ConservationMethod, str(conservation), field="conservation"),
-            final_state=parse_enum(FoodPhysicalState, str(final_state), field="final_state"),
-        )
+def _parse_recipe_add_request(form, recipe: RecipeRead, total_g: float) -> RecipeAddRequest:
+    """The amount card of a recipe's page (frontend §9.7, measurement §4.7), or the
+    `+` of its row, which sends none of it. The selectors use "0" for a new meal or
+    plate. `total_g` is the recipe's grams as written, read from the database: no
+    ingredient amount comes from the client (§7.13).
+
+    - `amount_value` + `amount_unit`: servings (only with servings), g, lb or oz.
+      Empty is one serving, or the whole recipe without servings.
+    - `plate_value` + `plate_unit`: the part that goes on the plate, in % or in g
+      against `cooked_total` (empty, the amount chosen). Empty or all of it: no rest.
+    """
     event_id = parse_optional_id(form.get("intake_event_id"), "meal") or None
     plate_id = parse_optional_id(form.get("plate_id"), "plate") or None
-    # To plate (measurement §4.7): both weights or neither; empty adds it all.
-    cooked_total = str(form.get("cooked_total") or "").strip()
-    plated_grams = str(form.get("plated_grams") or "").strip()
+
+    raw_amount = str(form.get("amount_value") or "").strip()
+    default_unit = AmountInputUnit.PORTION if recipe.servings else AmountInputUnit.GRAMS
+    try:
+        unit = AmountInputUnit(str(form.get("amount_unit") or "").strip() or default_unit.value)
+    except ValueError as error:
+        raise ValidationError("Choose a valid unit.", fields={"amount_unit": "invalid"}) from error
+    servings = None
+    grams = None
+    chosen_g = total_g
+    if not raw_amount:
+        if recipe.servings:
+            servings = 1.0
+            chosen_g = total_g / recipe.servings
+    else:
+        value = _parse_typed_amount(raw_amount)
+        if value is None:
+            raise ValidationError("Amount must be a number.", fields={"amount_value": "invalid"})
+        if unit is AmountInputUnit.PORTION:
+            if not recipe.servings:
+                raise ValidationError("This recipe has no servings. Use grams.", fields={"amount_unit": "invalid"})
+            servings = parse_recipe_add_servings(value)
+            chosen_g = total_g * servings / recipe.servings
+        elif unit is AmountInputUnit.PERCENT:
+            raise ValidationError("Choose a valid unit.", fields={"amount_unit": "invalid"})
+        else:
+            try:
+                grams = parse_amount_grams(amount_to_grams(value, unit, None))
+            except ValidationError as error:
+                raise ValidationError(
+                    "The amount must be greater than 0 g and at most 100000 g.", fields={"amount_value": "invalid"}
+                ) from error
+            chosen_g = grams
+
+    # To plate (measurement §4.7): a % of it, or the plate weighed against the
+    # cooked total; all of it, or nothing said, leaves no rest.
+    raw_plate = str(form.get("plate_value") or "").strip()
+    plate_unit = str(form.get("plate_unit") or AmountInputUnit.PERCENT.value).strip()
     to_plate = None
+    if raw_plate:
+        plated = _parse_typed_amount(raw_plate)
+        if plated is None:
+            raise ValidationError("The amount to plate must be a number.", fields={"plate_value": "invalid"})
+        if plate_unit == AmountInputUnit.PERCENT.value:
+            if plated < 100:
+                to_plate = parse_keep_part(KeepPartMode.PERCENT, plated, None, None)
+        elif plate_unit == AmountInputUnit.GRAMS.value:
+            raw_cooked = str(form.get("cooked_total") or "").strip()
+            cooked = _parse_typed_amount(raw_cooked) if raw_cooked else chosen_g
+            if cooked is None:
+                raise ValidationError("The cooked total must be a number.", fields={"cooked_total": "invalid"})
+            if plated < cooked - _PLATE_DISPLAY_TOLERANCE_G:
+                to_plate = parse_keep_part(KeepPartMode.WEIGHED, None, cooked, plated)
+        else:
+            raise ValidationError("Choose % or g to plate.", fields={"plate_unit": "invalid"})
     location = StorageLocation.FRIDGE
     containers = 1
-    if cooked_total or plated_grams:
-        to_plate = parse_keep_part(KeepPartMode.WEIGHED, None, cooked_total, plated_grams)
+    if to_plate is not None:
         location = parse_enum(StorageLocation, str(form.get("leftover_location") or ""), field="location") or location
         containers = parse_optional_containers(form.get("leftover_containers"))
-    # The amount, in servings or grams (measurement §4.7); without servings only
-    # grams, and empty adds the whole recipe.
-    raw_amount = str(form.get("amount") or "").strip()
-    in_grams = str(form.get("amount_unit") or "") == AmountInputUnit.GRAMS.value or not recipe.servings
-    grams = None
-    servings = None
-    if in_grams and raw_amount:
-        try:
-            grams = parse_amount_grams(_to_float(raw_amount))
-        except ValidationError as error:
-            raise ValidationError("Grams must be greater than 0 and at most 100000.", fields={"amount": "invalid"}) from error
-    elif not in_grams:
-        servings = parse_recipe_add_servings(raw_amount)
     return RecipeAddRequest(
         event_id=event_id,
         plate_id=plate_id if event_id else None,
         servings=servings,
         grams=grams,
-        preparations=preparations,
+        preparations={},
         to_plate=to_plate,
         leftover_location=location,
         leftover_containers=containers,

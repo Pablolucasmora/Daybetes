@@ -52,9 +52,8 @@ from DayBetes_food.components.food.food_detail import (
 )
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.domain.recipe import RecipeCreate, RecipeUpdate
-from DayBetes_food.services.recipe import create_recipe_from_draft, recipe_plates_with_portions
+from DayBetes_food.services.recipe import create_recipe_from_draft
 from DayBetes_food.domain.recipe_plate import parse_recipe_plate_name
-from DayBetes_food.components.food.recipe_add import RecipeAddForm
 from DayBetes_food.errors import (
     AuthenticationError,
     AuthorizationError,
@@ -63,7 +62,6 @@ from DayBetes_food.errors import (
     ValidationError,
 )
 from DayBetes_food.routes.food.helpers import (
-    _RECIPE_WITHOUT_INGREDIENTS,
     _add_ingredient,
     _assistant_recipe_draft,
     _editable_recipe,
@@ -454,23 +452,6 @@ def setup_recipes_routes(rt):
             plate_id,
             lambda connection, user_id: delete_recipe_plate(connection, user_id, plate_id, commit=False),
         )
-
-    @rt("/food/recipe/{recipe_id}/add/form")
-    def get(request: Request, recipe_id: PathId, intake_event_id: str = "", plate_id: str = ""):
-        """The step before adding a recipe to a meal (frontend §9.7)."""
-        if request.headers.get("HX-Request") != "true":
-            return HTMLResponse(status_code=403)
-        user_id = get_current_user_id()
-        if not user_id:
-            return app_error_response(request, AuthenticationError, "Your session has expired.")
-        with get_connection() as connection:
-            recipe = get_recipe(connection, int(user_id), recipe_id)
-            if recipe is None:
-                return app_error_response(request, NotFoundError, "Recipe not found.")
-            groups = recipe_plates_with_portions(connection, int(user_id), recipe_id)
-        if not groups:
-            return app_error_response(request, ConflictError, _RECIPE_WITHOUT_INGREDIENTS)
-        return render_fragment(RecipeAddForm(recipe, groups, intake_event_id, plate_id))
 
     @rt("/food/delete/recipe/{recipe_id}")
     def post(request: Request, recipe_id: PathId):

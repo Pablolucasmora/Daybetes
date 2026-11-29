@@ -24,7 +24,6 @@ from DayBetes_food.components.modal import (
     open_modal_js,
 )
 from DayBetes_food.domain.food import INITIAL_AMOUNT_WITHOUT_SERVING_G
-from DayBetes_food.components.food.recipe_add import RecipeAddModal, recipe_add_open_attrs
 from DayBetes_food.domain.intake_plate import derive_plate_name
 from DayBetes_food.domain.recipe_plate import RECIPE_PLATE_NAME_MAX_LENGTH
 from DayBetes_food.domain.constants import (
@@ -912,7 +911,14 @@ def FoodDetailPage(
     default_serving = summary.get("default_amount_g")
     # R3: the food page uses 100 g as the initial amount when the food has no
     # serving. It is not a serving: the `serving` option is not offered.
-    if archivable and default_serving is None:
+    if entry_type == "recipe":
+        # A recipe's serving is its total over its servings; without servings it
+        # starts whole (measurement §4.7, frontend §9.7).
+        recipe_total = _float_or_zero(default_serving)
+        recipe_servings = entry.get("servings")
+        serving_amount = recipe_total / recipe_servings if recipe_servings and recipe_total > 0 else None
+        default_amount = serving_amount or recipe_total or 100.0
+    elif archivable and default_serving is None:
         serving_amount = None
         default_amount = INITIAL_AMOUNT_WITHOUT_SERVING_G
     else:
@@ -1001,7 +1007,13 @@ def FoodDetailPage(
             "Add to meal",
             type="button",
             cls="web_button w-full px-4 py-3 text-sm md:text-base rounded-2xl bg-black text-white border-black",
-            **recipe_add_open_attrs(recipe_id),
+            hx_post=f"/add_recipe/{recipe_id}",
+            hx_target=f"#{msg_id}",
+            hx_swap="innerHTML",
+            hx_push_url="false",
+            hx_include=f"#meal_selector, #plate_selector, #{form_id}",
+            data_skip_page_loading="true",
+            **{"hx-disabled-elt": "this"},
         )
         if recipe_mode
         else Button(
@@ -1024,7 +1036,11 @@ def FoodDetailPage(
                     f"Save to {STORAGE_LABELS[location].lower()}",
                     type="button",
                     cls="web_button w-full px-4 py-2 text-sm rounded-2xl",
-                    hx_post=f"/food/fridge/store/{entry_type}/{entry['id']}",
+                    hx_post=(
+                        f"/food/fridge/store_recipe/{recipe_id}"
+                        if recipe_mode
+                        else f"/food/fridge/store/{entry_type}/{entry['id']}"
+                    ),
                     hx_vals=json.dumps({"location": location.value}),
                     hx_target=f"#{msg_id}",
                     hx_swap="innerHTML",
@@ -1037,7 +1053,7 @@ def FoodDetailPage(
             ],
             cls="w-full grid grid-cols-2 gap-3",
         )
-        if archivable
+        if archivable or recipe_mode
         else ""
     )
 
@@ -1100,7 +1116,7 @@ def FoodDetailPage(
             cls="flex flex-col gap-1 w-full",
         ),
         meal_selector,
-        "" if recipe_mode else Div(
+        Div(
             Form(
                 Div(
                     Label(
@@ -1177,6 +1193,27 @@ def FoodDetailPage(
                     Input(type="hidden", id=plate_grams_id, value=f"{default_amount:.6f}"),
                     cls="flex items-center gap-2",
                 ),
+                # A cooked recipe weighs differently from its raw ingredients: in g, the
+                # plate is weighed against the cooked total; empty, the amount above
+                # (frontend §9.7).
+                Div(
+                    Label("Cooked total (g)", cls="text-xs text-gray-600", **{"for": f"{root_id}_cooked_total"}),
+                    Input(
+                        type="text",
+                        id=f"{root_id}_cooked_total",
+                        name="cooked_total",
+                        inputmode="decimal",
+                        placeholder="all",
+                        cls="web_input bg-white/60 rounded-lg border border-gray-300 px-2 py-1 w-20 text-base",
+                        oninput=f"dbFoodDetailPlateRefresh('{root_id}')",
+                        onclick="this.select()",
+                    ),
+                    data_detail_cooked_total="true",
+                    cls="flex items-center gap-2",
+                    style="display:none;",
+                )
+                if recipe_mode
+                else None,
                 P(
                     f"Total amount (plate amount): {default_amount:.1f} ({default_amount:.1f}) {base_unit}",
                     id=plate_equivalent_id,
@@ -1232,7 +1269,7 @@ def FoodDetailPage(
                     else ""
                 ),
                 None
-                if plain_food
+                if plain_food or recipe_mode
                 else Div(
                     Button(
                         "Preparation",
@@ -1261,7 +1298,7 @@ def FoodDetailPage(
                     cls="flex items-center justify-end gap-1.5",
                 ),
                 None
-                if plain_food
+                if plain_food or recipe_mode
                 else Div(
                     Div(
                         Div(
@@ -1319,10 +1356,13 @@ def FoodDetailPage(
                 # In view, not inside Preparation: its tick fills Preparation's fields
                 # and leaves the summary line below (§9.4).
                 PreparationToConfirm(preparation, entry.get("name") or "this food", scope_id=form_id)
-                if preparation and not plain_food
+                if preparation and not plain_food and not recipe_mode
                 else None,
                 P(data_prep_summary=form_id, hidden=True, cls="text-xs text-gray-600")
-                if preparation and not plain_food
+                if preparation and not plain_food and not recipe_mode
+                else None,
+                P("Grams are those of the ingredients as written.", cls="text-xs text-gray-600")
+                if recipe_mode
                 else None,
                 id=form_id,
                 cls="web_container p-3 rounded-2xl flex flex-col gap-2",
@@ -1340,7 +1380,6 @@ def FoodDetailPage(
         RecipeDetailsGrid(recipe_id, summary) if recipe_mode else "" if plain_food else _detail_info_rows(info_rows),
         recipe_ingredients,
         RecipeNotesSection(entry.get("notes")) if recipe_mode else "",
-        *(RecipeAddModal() if recipe_mode else ()),
         Div(action_button, cls="w-full"),
         storage_buttons,
         ConfirmActionModal(
@@ -1385,7 +1424,8 @@ def FoodDetailPage(
         # A recipe's unit and plate written as text (frontend §9.7).
         Script(src=asset_busted("/js/inline_fields.js"), defer="defer"),
         Script(src=asset_busted("/js/food_detail.js"), defer="defer"),
-        data_food_detail=None if recipe_mode else "true",
+        Script(src=asset_busted("/js/recipe_add.js"), defer="defer") if recipe_mode else None,
+        data_food_detail="true",
         # Without a saved copy: coming back from its ingredient search must show what
         # was added there (frontend_conventions.md §5, §6).
         hx_history="false" if recipe_mode else None,

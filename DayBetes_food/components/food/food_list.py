@@ -18,7 +18,6 @@ from DayBetes_food.components.modal import (
     modal_confirm_button,
     modal_secondary_button,
 )
-from DayBetes_food.components.food.recipe_add import recipe_add_open_attrs
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.domain.recipe import RECIPE_MEAL_TYPES
 from DayBetes_food.domain.constants import FoodEntryType
@@ -836,10 +835,11 @@ def FoodCard(food, open_url: str | None = None):
             # Shown on archived foods too: they appear because they are favorites
             # and the user must be able to remove them (§11.2.2).
             FavoriteButton(entry_type, food["id"], bool(food.get("favorite"))),
-            (
-                AddButton(label=add_label, **recipe_add_open_attrs(food["id"]))
-                if food["entry_type"] == "recipe"
-                else AddButton(label=add_label, hx_post=add_path)
+            # A recipe goes straight in, as a food: one serving, or all of it
+            # without servings (frontend §9.7).
+            AddButton(
+                label=add_label,
+                hx_post=f"/add_recipe/{food['id']}?quick=1" if food["entry_type"] == "recipe" else add_path,
             ),
             cls="flex items-center gap-2 ml-3",
         ),

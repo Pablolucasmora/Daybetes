@@ -12,7 +12,6 @@ from DayBetes_food.components.food.food_list import (
 )
 
 
-from DayBetes_food.components.food.recipe_add import RecipeAddModal
 
 
 def food_main(
@@ -74,7 +73,7 @@ def food_main(
         ),
         # Outside #food-list, so a new search does not remove an open pop-up.
         FoodActionsModal(),
-        *RecipeAddModal(),
+        Script(src=asset_busted("/js/recipe_add.js"), defer="defer"),
         *FoodFiltersModal(),
         id="food_list_wrapper",
         cls="""md:mb-50 lg:mb-50 mb-36""",

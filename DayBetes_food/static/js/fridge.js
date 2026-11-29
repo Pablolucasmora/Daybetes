@@ -7,7 +7,6 @@
   window.__dbFridgeBootstrapped = true;
 
   var ACTIONS_MODAL_ID = "food_actions_modal";
-  var RECIPE_ADD_MODAL_ID = "recipe_add_modal";
   var LEFTOVERS_MODAL_ID = "cart_leftovers_modal";
   var LEFTOVERS_BODY_ID = "cart_leftovers_body";
   var STORED_NOTICES = { fridge: "Saved to the fridge", freezer: "Saved to the freezer" };
@@ -28,11 +27,9 @@
     notice("Added to your meal");
   });
 
-  // A food or a recipe saved into a new container, from its page, its row or the
-  // recipe's step before adding.
+  // A food or a recipe saved into a new container, from its page or its row.
   document.body.addEventListener("fridgeStored", function (event) {
     closeActions();
-    if (window.dbCloseModal) window.dbCloseModal(RECIPE_ADD_MODAL_ID);
     var location = event && event.detail ? event.detail.location : "";
     notice(STORED_NOTICES[location] || STORED_NOTICES.fridge);
   });

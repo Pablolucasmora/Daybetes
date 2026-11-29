@@ -105,44 +105,46 @@ def test_a_loose_ingredient_is_its_own_group():
     assert recipe_group.group_portions_of(None, 1, loose) == [loose]
 
 
-# ---- To plate of a recipe (§4.7) ----
+# ---- Adding a recipe from its page (§4.7, frontend §9.7) ----
 
 _RECIPE = SimpleNamespace(servings=None)
+_FOUR_SERVINGS = SimpleNamespace(servings=4)
 
 
-def test_without_weights_the_whole_recipe_goes_in():
-    request = _parse_recipe_add_request(FormData([("intake_event_id", "0")]), _RECIPE)
-    assert request.to_plate is None
+def _add(recipe, total_g=1000.0, **fields):
+    return _parse_recipe_add_request(FormData(list(fields.items())), recipe, total_g)
 
 
-def test_to_plate_is_weighed_and_says_where_the_rest_goes():
-    form = FormData(
-        [
-            ("cooked_total", "200"),
-            ("plated_grams", "50"),
-            ("leftover_location", "freezer"),
-            ("leftover_containers", "3"),
-        ]
-    )
-    request = _parse_recipe_add_request(form, _RECIPE)
+def test_the_plus_adds_one_serving_or_the_whole_recipe():
+    assert (_add(_FOUR_SERVINGS).servings, _add(_FOUR_SERVINGS).grams) == (1.0, None)
+    whole = _add(_RECIPE, intake_event_id="0")
+    assert (whole.servings, whole.grams, whole.to_plate) == (None, None, None)
+
+
+def test_a_recipe_is_added_by_servings_or_by_weight():
+    assert _add(_FOUR_SERVINGS, amount_value="1,5", amount_unit="portion").servings == 1.5
+    assert _add(_FOUR_SERVINGS, amount_value="125", amount_unit="g").grams == 125.0
+    assert _add(_RECIPE, amount_value="2", amount_unit="oz").grams == pytest.approx(56.699, abs=0.01)
+    for bad in (dict(amount_value="1", amount_unit="portion"), dict(amount_value="0", amount_unit="g")):
+        with pytest.raises(ValidationError):
+            _add(_RECIPE, **bad)
+
+
+def test_to_plate_in_percent_or_all_of_it():
+    assert _add(_RECIPE, plate_value="100", plate_unit="%").to_plate is None
+    half = _add(_RECIPE, plate_value="50", plate_unit="%", leftover_location="freezer", leftover_containers="2")
+    assert half.to_plate.fraction == pytest.approx(0.5)
+    assert (half.leftover_location, half.leftover_containers) == (StorageLocation.FREEZER, 2)
+
+
+def test_to_plate_in_grams_against_the_cooked_total():
+    request = _add(_RECIPE, plate_value="50", plate_unit="g", cooked_total="200")
     assert request.to_plate.fraction == pytest.approx(0.25)
     assert request.to_plate.rest_weight == pytest.approx(150.0)
     assert request.to_plate.split_method is FractionMethod.WEIGHED
-    assert request.leftover_location is StorageLocation.FREEZER
-    assert request.leftover_containers == 3
-
-
-def test_a_recipe_is_added_by_servings_or_by_grams():
-    with_servings = SimpleNamespace(servings=4)
-    by_servings = _parse_recipe_add_request(FormData([("amount", "1,5"), ("amount_unit", "portion")]), with_servings)
-    assert (by_servings.servings, by_servings.grams) == (1.5, None)
-    by_grams = _parse_recipe_add_request(FormData([("amount", "125"), ("amount_unit", "g")]), with_servings)
-    assert (by_grams.servings, by_grams.grams) == (None, 125.0)
-    # Without servings only grams, and empty adds it whole.
-    assert _parse_recipe_add_request(FormData([("amount", "80")]), _RECIPE).grams == 80.0
-    assert _parse_recipe_add_request(FormData([("amount", "")]), _RECIPE).grams is None
-    with pytest.raises(ValidationError):
-        _parse_recipe_add_request(FormData([("amount", "0"), ("amount_unit", "g")]), with_servings)
+    # Without a cooked total, the amount chosen: one serving of 1000 g is 250 g.
+    assert _add(_FOUR_SERVINGS, plate_value="125", plate_unit="g").to_plate.fraction == pytest.approx(0.5)
+    assert _add(_RECIPE, plate_value="1000", plate_unit="g").to_plate is None
 
 
 def test_grams_share_out_over_the_ingredients_as_written():
@@ -159,11 +161,6 @@ def test_grams_share_out_over_the_ingredients_as_written():
 def test_the_serving_of_a_base_recipe_is_its_total_over_its_servings():
     assert base_recipe_serving_g(250.0, None) == 250.0
     assert base_recipe_serving_g(1000.0, 4) == 250.0
-
-
-def test_to_plate_needs_both_weights():
-    with pytest.raises(ValidationError):
-        _parse_recipe_add_request(FormData([("cooked_total", "200")]), _RECIPE)
 
 
 # ---- Caffeine and alcohol start at 0 in a new form (§6.6) ----
