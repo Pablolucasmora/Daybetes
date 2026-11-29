@@ -30,6 +30,7 @@ from DayBetes_food.database.queries import (
     get_manual_intake,
     get_recipe,
     get_rescue_entries_suggestions,
+    list_viewable_recipe_portions,
     update_intake_event,
     create_intake_event,
     get_intake_event,
@@ -67,6 +68,7 @@ from DayBetes_food.database.connection import get_connection
 from DayBetes_food.domain.constants import IntakeEventState, MealType, SystemTag
 from DayBetes_food.domain.intake_event import ROUGH_CARBS_MAX_G, IntakeEventCreate, IntakeEventUpdate, RoughMealCreate
 from DayBetes_food.domain.intake_plate import IntakePlateCreate
+from DayBetes_food.domain.recipe import recipe_total_grams
 from DayBetes_food.services.recipe import add_base_recipe_portions, add_recipe_to_meal, base_recipe_food
 from DayBetes_food.domain.fridge import FridgeContent, FridgeStoreCommand, parse_optional_containers
 from DayBetes_food.time_utils import local_naive_to_utc_aware, local_now, utc_now
@@ -93,6 +95,11 @@ from DayBetes_food.routes.food.helpers import (
     _to_float,
     _to_int,
 )
+
+
+def _recipe_grams(connection, user_id: int, recipe_id: int) -> float:
+    """A recipe's grams as written (measurement §4.7), from the database (§7.13)."""
+    return recipe_total_grams(portion.amount for portion in list_viewable_recipe_portions(connection, user_id, recipe_id))
 
 
 def setup_adding_routes(rt):
@@ -800,9 +807,11 @@ def setup_adding_routes(rt):
         return response
 
     @rt("/add_recipe/{recipe_id}")
-    async def post(request: Request, recipe_id: PathId):
-        """Add a recipe to a meal (frontend §9.7). Repeating it adds it again: another
-        serving, not a duplicate (§9.6). Form validation answers 200 + fragment (§9.5)."""
+    async def post(request: Request, recipe_id: PathId, quick: str = ""):
+        """Add a recipe to a meal from its page's amount card, or from the `+` of its
+        row (`quick`, which sends no amount) (frontend §9.7). Repeating it adds it
+        again: another serving, not a duplicate (§9.6). Form validation answers
+        200 + fragment (§9.5); the `+`, through the error channel."""
         if request.headers.get("HX-Request") != "true":
             return HTMLResponse(status_code=403)
         user_id = get_current_user_id()
@@ -814,7 +823,7 @@ def setup_adding_routes(rt):
             if recipe is None:
                 return app_error_response(request, NotFoundError, "Recipe not found.")
             try:
-                add_request = _parse_recipe_add_request(form, recipe)
+                add_request = _parse_recipe_add_request(form, recipe, _recipe_grams(connection, int(user_id), recipe_id))
                 event_id = add_recipe_to_meal(
                     connection,
                     int(user_id),
@@ -823,6 +832,8 @@ def setup_adding_routes(rt):
                     default_meal_type=default_meal_type_now(connection, int(user_id)),
                 )
             except ValidationError as error:
+                if quick:
+                    return app_error_response(request, ValidationError, str(error))
                 return _error_msg(str(error))
             except NotFoundError:
                 return app_error_response(request, NotFoundError, "That meal or plate no longer exists.")
@@ -836,9 +847,9 @@ def setup_adding_routes(rt):
 
     @rt("/food/fridge/store_recipe/{recipe_id}")
     async def post(request: Request, recipe_id: PathId):
-        """Save a recipe into a new container from its step before adding, with its
-        servings and preparation (measurement §4.8.5, frontend §9.7). The meal and
-        plate of the form do not apply. Repeating it stores another container (§9.6).
+        """Save a recipe into a new container from its page, with the amount of its
+        card and the recipe's preparation (measurement §4.8.5, frontend §9.7). The
+        meal, the plate and To plate do not apply. Repeating it stores another container (§9.6).
         Form validation answers 200 + fragment (§9.5); on success `fridgeStored`."""
         if request.headers.get("HX-Request") != "true":
             return HTMLResponse(status_code=403)
@@ -858,7 +869,11 @@ def setup_adding_routes(rt):
                 return app_error_response(request, NotFoundError, "Recipe not found.")
             try:
                 store_recipe_in_fridge(
-                    connection, int(user_id), recipe_id, storage, _parse_recipe_add_request(form, recipe)
+                    connection,
+                    int(user_id),
+                    recipe_id,
+                    storage,
+                    _parse_recipe_add_request(form, recipe, _recipe_grams(connection, int(user_id), recipe_id)),
                 )
             except ValidationError as error:
                 return _error_msg(str(error))

@@ -186,15 +186,28 @@
     }
   }
 
-  function updatePlateUnitButton(refs) {
+  function updatePlateUnitButton(refs, root) {
     if (!refs || !refs.plateUnitBtn || !refs.plateUnitInput) return;
     refs.plateUnitBtn.textContent = refs.plateUnitInput.value === "g" ? "g" : "%";
+    // A recipe's cooked total only applies to a plate in grams (frontend §9.7).
+    var cooked = root ? root.querySelector("[data-detail-cooked-total]") : null;
+    if (cooked) cooked.style.display = refs.plateUnitInput.value === "g" ? "" : "none";
   }
 
-  function updatePlateEquivalent(root, refs, plateGrams) {
+  // What a plate in grams is weighed against: a recipe's cooked total when given,
+  // otherwise the amount above (frontend §9.7). Its raw ingredients and the
+  // cooked dish do not weigh the same.
+  function plateBase(root, refs) {
+    var total = Math.max(0, toNumber(refs.gramsInput ? refs.gramsInput.value : "0"));
+    var input = root.querySelector("input[name='cooked_total']");
+    var cooked = input ? parseDisplay(input.value) : 0;
+    return cooked > 0 ? cooked : total;
+  }
+
+  function updatePlateEquivalent(root, refs, plateGrams, baseGrams) {
     if (!refs || !refs.plateEquivalent) return;
     var unit = root.getAttribute("data-detail-base-unit") || "g";
-    var totalGrams = Math.max(0, toNumber(refs.gramsInput ? refs.gramsInput.value : "0"));
+    var totalGrams = Math.max(0, baseGrams);
     refs.plateEquivalent.textContent =
       "Total amount (plate amount): " +
       formatValue(totalGrams, 1) +
@@ -204,10 +217,10 @@
       unit;
   }
 
-  function updateLeftovers(root, refs, plateGrams) {
+  function updateLeftovers(root, refs, plateGrams, baseGrams) {
     if (!refs || !refs.leftovers) return;
     var unit = root.getAttribute("data-detail-base-unit") || "g";
-    var totalGrams = Math.max(0, toNumber(refs.gramsInput ? refs.gramsInput.value : "0"));
+    var totalGrams = Math.max(0, baseGrams);
     var leftovers = Math.max(0, totalGrams - Math.max(0, plateGrams));
     refs.leftovers.textContent = "Will be saved: " + formatValue(leftovers, 1) + " " + unit;
     // Where the rest goes and in how many containers, only when there is a rest
@@ -226,23 +239,28 @@
     var unit = refs.plateUnitInput ? refs.plateUnitInput.value : "%";
     var rawValue = refs.plateValueInput ? parseDisplay(refs.plateValueInput.value) : 100;
     var grams = 0;
+    var base = totalGrams;
+    var shown = 0;
     if (unit === "g") {
-      grams = Math.max(0, Math.min(totalGrams, rawValue));
+      base = plateBase(root, refs);
+      shown = Math.max(0, Math.min(base, rawValue));
       if (shouldNormalize && refs.plateValueInput) {
-        refs.plateValueInput.value = formatValue(grams, 1);
+        refs.plateValueInput.value = formatValue(shown, 1);
       }
+      grams = base > 0 ? (totalGrams * shown) / base : 0;
     } else {
       var pct = Math.max(0, Math.min(100, rawValue));
       if (shouldNormalize && refs.plateValueInput) {
         refs.plateValueInput.value = formatValue(pct, 1);
       }
       grams = (totalGrams * pct) / 100;
+      shown = grams;
     }
     grams = Math.max(0, Math.min(totalGrams, grams));
     refs.plateGramsInput.value = String(grams);
-    updatePlateUnitButton(refs);
-    updatePlateEquivalent(root, refs, grams);
-    updateLeftovers(root, refs, grams);
+    updatePlateUnitButton(refs, root);
+    updatePlateEquivalent(root, refs, shown, base);
+    updateLeftovers(root, refs, shown, base);
     return grams;
   }
 
@@ -282,7 +300,7 @@
     if (!refs.displayInput || !refs.select || !refs.gramsInput) return;
 
     restore(root, refs);
-    updatePlateUnitButton(refs);
+    updatePlateUnitButton(refs, root);
     syncDisplayFromGrams(root, refs);
 
     refs.displayInput.addEventListener("change", function () {
@@ -356,13 +374,13 @@
 
     var total = toNumber(refs.gramsInput ? refs.gramsInput.value : "0");
     var currentPlated = platedGramsFromState(root, refs, false);
+    var fraction = total > 0 ? currentPlated / total : 0;
     if (refs.plateUnitInput.value === "%") {
       refs.plateUnitInput.value = "g";
-      refs.plateValueInput.value = formatValue(currentPlated, 1);
+      refs.plateValueInput.value = formatValue(fraction * plateBase(root, refs), 1);
     } else {
       refs.plateUnitInput.value = "%";
-      var pct = total > 0 ? (currentPlated * 100) / total : 0;
-      refs.plateValueInput.value = formatValue(pct, 1);
+      refs.plateValueInput.value = formatValue(fraction * 100, 1);
     }
     refreshPlate(root, refs, true);
     persist(root, refs);
