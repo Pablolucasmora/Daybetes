@@ -7,6 +7,11 @@
   if (window.__dbSearchableAutocompleteBootstrapped) return;
   window.__dbSearchableAutocompleteBootstrapped = true;
 
+  // Only one list is open at a time: opening one closes the other. A tap on
+  // the next field may not fire a `click` (inline_fields.js cancels the tap
+  // to focus without scrolling), so the outside click alone does not do it.
+  var closeOpenList = null;
+
   function normalize(v) { return String(v || "").trim(); }
   // The copies an older version kept per field, never cleared: they filled the
   // next form with the last food's brand or subtype.
@@ -68,6 +73,12 @@
       box.style.display = "none";
       box.innerHTML = "";
       raise(false);
+      if (closeOpenList === closeBox) closeOpenList = null;
+    }
+
+    function markOpen() {
+      if (closeOpenList && closeOpenList !== closeBox) closeOpenList();
+      closeOpenList = closeBox;
     }
 
     function setAddedFlag(value) {
@@ -163,12 +174,12 @@
           scrollArea.addEventListener("wheel", function (ev) { ev.stopPropagation(); }, { passive: true });
           scrollArea.addEventListener("touchmove", function (ev) { ev.stopPropagation(); }, { passive: true });
         }
+        markOpen();
         raise(true);
+        box.style.display = "block";
       } else {
-        box.innerHTML = "";
-        raise(false);
+        closeBox();
       }
-      box.style.display = rows.length ? "block" : "none";
     }
 
     box.addEventListener("click", function (ev) {
@@ -210,6 +221,10 @@
     });
     input.addEventListener("keydown", function (ev) {
       if (ev.key === "Escape") closeBox();
+    });
+    // Focus moving to any other field closes the list, tap or keyboard.
+    document.addEventListener("focusin", function (ev) {
+      if (box.style.display !== "none" && !root.contains(ev.target)) closeBox();
     });
     document.addEventListener("click", function (ev) {
       var target = ev.target;

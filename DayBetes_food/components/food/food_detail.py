@@ -590,7 +590,7 @@ def RecipeIngredientRow(
             ),
             id=advanced_id,
             data_open="0",
-            cls="w-full max-w-full relative z-0 transition-all duration-300 ease-out overflow-hidden -mt-2.5",
+            cls="w-full max-w-full relative transition-all duration-300 ease-out overflow-hidden -mt-2.5",
             style="max-height:0px;opacity:0;",
         ),
         PreparationToConfirm(
@@ -1256,7 +1256,7 @@ def FoodDetailPage(
                     ),
                     id=advanced_id,
                     data_open="0",
-                    cls="w-full relative z-0 transition-all duration-300 ease-out overflow-hidden",
+                    cls="w-full relative transition-all duration-300 ease-out overflow-hidden",
                     style="max-height:0px;opacity:0;",
                 ),
                 # In view, not inside Preparation: its tick fills Preparation's fields
