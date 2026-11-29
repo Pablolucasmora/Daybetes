@@ -116,6 +116,7 @@ from DayBetes_food.domain.manual_intake import (
 from DayBetes_food.domain.portion_detail import (
     PortionDetailCreate,
     default_final_state,
+    parse_amount_grams,
     one_click_portion_defaults,
     ripeness_applies,
 )
@@ -486,10 +487,24 @@ def _parse_recipe_add_request(form, recipe: RecipeRead) -> RecipeAddRequest:
         to_plate = parse_keep_part(KeepPartMode.WEIGHED, None, cooked_total, plated_grams)
         location = parse_enum(StorageLocation, str(form.get("leftover_location") or ""), field="location") or location
         containers = parse_optional_containers(form.get("leftover_containers"))
+    # The amount, in servings or grams (measurement §4.7); without servings only
+    # grams, and empty adds the whole recipe.
+    raw_amount = str(form.get("amount") or "").strip()
+    in_grams = str(form.get("amount_unit") or "") == AmountInputUnit.GRAMS.value or not recipe.servings
+    grams = None
+    servings = None
+    if in_grams and raw_amount:
+        try:
+            grams = parse_amount_grams(_to_float(raw_amount))
+        except ValidationError as error:
+            raise ValidationError("Grams must be greater than 0 and at most 100000.", fields={"amount": "invalid"}) from error
+    elif not in_grams:
+        servings = parse_recipe_add_servings(raw_amount)
     return RecipeAddRequest(
         event_id=event_id,
         plate_id=plate_id if event_id else None,
-        servings=parse_recipe_add_servings(form.get("servings")) if recipe.servings else None,
+        servings=servings,
+        grams=grams,
         preparations=preparations,
         to_plate=to_plate,
         leftover_location=location,

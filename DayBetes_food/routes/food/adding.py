@@ -67,7 +67,7 @@ from DayBetes_food.database.connection import get_connection
 from DayBetes_food.domain.constants import IntakeEventState, MealType, SystemTag
 from DayBetes_food.domain.intake_event import ROUGH_CARBS_MAX_G, IntakeEventCreate, IntakeEventUpdate, RoughMealCreate
 from DayBetes_food.domain.intake_plate import IntakePlateCreate
-from DayBetes_food.services.recipe import add_recipe_to_meal
+from DayBetes_food.services.recipe import add_base_recipe_portions, add_recipe_to_meal, base_recipe_food
 from DayBetes_food.domain.fridge import FridgeContent, FridgeStoreCommand, parse_optional_containers
 from DayBetes_food.time_utils import local_naive_to_utc_aware, local_now, utc_now
 from DayBetes_food.errors import AuthenticationError, ConflictError, NotFoundError, ValidationError
@@ -142,16 +142,22 @@ def setup_adding_routes(rt):
         if not user_id:
             return app_error_response(request, AuthenticationError, "Your session has expired.")
         try:
-            origin = PortionOrigin(entry_type)
+            kind = FoodEntryType(entry_type)
         except ValueError:
             # Value outside the closed set of the URL: validation_error (§7.7).
             return app_error_response(request, ValidationError, _UNKNOWN_ENTRY_TYPE)
         with get_connection() as connection:
-            item = _get_rescue_food(connection, int(user_id), origin, entry_id)
+            if kind is FoodEntryType.RECIPE:
+                # Only a base recipe is one item (measurement §4.7).
+                base = base_recipe_food(connection, int(user_id), entry_id)
+                if base is None:
+                    return app_error_response(request, NotFoundError, "Food not found.")
+                return render_fragment(RescueLine(kind.value, base.id, base.name, base.serving_g))
+            item = _get_rescue_food(connection, int(user_id), PortionOrigin(kind.value), entry_id)
         if item is None:
             return app_error_response(request, NotFoundError, "Food not found.")
         return render_fragment(
-            RescueLine(origin.value, int(item.id), item.name, item.default_portion, is_fruit=_is_fruit(item))
+            RescueLine(kind.value, int(item.id), item.name, item.default_portion, is_fruit=_is_fruit(item))
         )
 
     @rt("/food/rescue/log")
@@ -196,7 +202,7 @@ def setup_adding_routes(rt):
             entry_types, entry_ids, amount_values, amount_units, ripeness_values
         ):
             try:
-                origin = PortionOrigin(str(raw_type).strip())
+                origin = FoodEntryType(str(raw_type).strip())
                 unit = AmountInputUnit(str(raw_unit).strip())
                 ripeness = parse_enum(Ripeness, str(raw_ripeness), field="ripeness")
             except (ValueError, ValidationError):
@@ -218,7 +224,21 @@ def setup_adding_routes(rt):
             # The foods are read with the SQL visibility rule, and the serving
             # comes from the database, never from the form (§7.13).
             portions = []
-            for origin, origin_id, value, unit, ripeness in lines:
+            recipes = []
+            for kind, origin_id, value, unit, ripeness in lines:
+                if kind is FoodEntryType.RECIPE:
+                    # A base recipe, shared out over its ingredients (measurement §4.7).
+                    base = base_recipe_food(connection, int(user_id), origin_id)
+                    if base is None:
+                        return app_error_response(request, NotFoundError, "Rescue food not found.")
+                    if ripeness is not None:
+                        return _rescue_error(f"{base.name} is not a fruit: it has no ripeness.")
+                    try:
+                        recipes.append((base, parse_amount_grams(amount_to_grams(value, unit, base.serving_g))))
+                    except ValidationError:
+                        return _rescue_error("Each amount must be greater than 0 g and at most 100000 g.")
+                    continue
+                origin = PortionOrigin(kind.value)
                 item = _get_rescue_food(connection, int(user_id), origin, origin_id)
                 if item is None:
                     return app_error_response(request, NotFoundError, "Rescue food not found.")
@@ -276,6 +296,8 @@ def setup_adding_routes(rt):
                             ),
                             commit=False,
                         )
+                    for base, grams in recipes:
+                        add_base_recipe_portions(connection, int(user_id), base, grams, int(event_id), plate_id)
                     # Same confirm as the cart, at 100 % (§6.9.1).
                     confirm_planned_event(connection, int(user_id), int(event_id))
             except NotFoundError:
