@@ -31,7 +31,8 @@ RECIPE_ADD_SERVINGS_RANGE = NumericRange(0.01, 100)
 
 # Rescue has its own flow and never carries insulin, so it is not a recipe type
 # (frontend_conventions.md §9.6).
-RECIPE_MEAL_TYPES = tuple(meal_type for meal_type in MealType if meal_type is not MealType.RESCUE)
+# Not rescue, which has its own flow, nor drink, logged on its own at the moment.
+RECIPE_MEAL_TYPES = tuple(meal_type for meal_type in MealType if meal_type not in (MealType.RESCUE, MealType.DRINK))
 
 
 def parse_recipe_name(raw) -> str:

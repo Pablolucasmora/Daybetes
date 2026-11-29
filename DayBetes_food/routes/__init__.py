@@ -12,6 +12,7 @@ This package contains all route setup functions for different modules:
 - main_routes: Main navigation routes
 - history_routes: History of eaten meals, day by day
 - settings_routes: User settings
+- shortcut_routes: The iPhone shortcut that logs a gel or a drink (token, no session)
 """
 
 from .assistant_routes import setup_assistant_routes
@@ -23,8 +24,10 @@ from .insulin_routes import setup_insulin_routes
 from .main_routes import setup_main_routes
 from .history_routes import setup_history_routes
 from .settings_routes import setup_settings_routes
+from .shortcut_routes import setup_shortcut_routes
 
 __all__ = [
+    'setup_shortcut_routes',
     'setup_assistant_routes',
     'setup_auth_routes',
     'setup_cart_routes', 

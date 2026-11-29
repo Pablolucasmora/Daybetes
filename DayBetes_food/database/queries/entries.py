@@ -471,10 +471,13 @@ def list_needs_review(connection, user_id: int) -> list[ReviewEntry]:
 
 
 def count_needs_review(connection, user_id: int) -> int:
-    """How many provisional foods and dishes the user has (Home, Food, island)."""
+    """How many things the user has to review (Home, Food, island): provisional
+    foods and dishes, and the shortcut's taps (frontend §9.16)."""
     row = _execute_query(
         connection,
-        f"SELECT count(*) AS pending FROM ({_NEEDS_REVIEW_SQL}) entry;",
+        f"SELECT (SELECT count(*) FROM ({_NEEDS_REVIEW_SQL}) entry) + "
+        "(SELECT count(*) FROM intake_event ie WHERE ie.users_id = %(user_id)s AND ie.needs_review "
+        "AND ie.deleted_at IS NULL) AS pending;",
         {"user_id": user_id},
         commit=False,
     )

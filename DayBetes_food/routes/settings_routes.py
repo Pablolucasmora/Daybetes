@@ -76,6 +76,16 @@ def _injection_pens(connection, user_id: int, rows) -> tuple[list, dict]:
     return open_pens, pens_by_id
 
 
+from DayBetes_food.components.settings.shortcuts import (
+    SHORTCUT_TOKENS_ID,
+    new_token_notice,
+    shortcut_tokens_list,
+    shortcuts_settings_page,
+)
+from DayBetes_food.config import SESSION_COOKIE_SECURE
+from DayBetes_food.database.queries import list_shortcut_tokens, revoke_shortcut_token
+from DayBetes_food.services.shortcut import new_shortcut_token
+
 def setup_settings_routes(rt):
     @rt("/settings")
     def get(req):
@@ -97,6 +107,56 @@ def setup_settings_routes(rt):
         if topics is None:
             return app_error_response(request, NotFoundError, "That guide topic does not exist.")
         return render_fragment(GuideModalBody(topics))
+
+    # Settings Shortcuts (frontend_conventions.md §9.16, code_conventions.md §5.2.1).
+
+    def _base_url(req) -> str:
+        """This web's address as the phone reaches it, for the shortcut's URLs."""
+        scheme = "https" if SESSION_COOKIE_SECURE else req.url.scheme
+        return f"{scheme}://{req.headers.get('host') or req.url.netloc}"
+
+    @rt("/settings/shortcuts")
+    def get(req):
+        user_id = get_current_user_id()
+        if not user_id:
+            raise AuthenticationError("Your session has expired.")
+        with get_connection() as connection:
+            tokens = list_shortcut_tokens(connection, int(user_id))
+        return render_page(req, shortcuts_settings_page(tokens, _base_url(req)), show_cart=False)
+
+    @rt("/settings/shortcuts")
+    def post(req: Request, name: str = ""):
+        """A new token: shown once, with the list repainted out of band."""
+        if req.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(req, AuthenticationError, "Your session has expired.")
+        with get_connection() as connection:
+            try:
+                token = new_shortcut_token(connection, int(user_id), name)
+            except ValidationError as error:
+                return app_error_response(req, error, str(error))
+            tokens = list_shortcut_tokens(connection, int(user_id))
+        return render_fragment(
+            (
+                new_token_notice(token),
+                Div(shortcut_tokens_list(tokens), id=SHORTCUT_TOKENS_ID, hx_swap_oob="innerHTML"),
+            )
+        )
+
+    @rt("/settings/shortcuts/{token_id}/revoke")
+    def post(req: Request, token_id: PathId):
+        if req.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(req, AuthenticationError, "Your session has expired.")
+        with get_connection() as connection:
+            if not revoke_shortcut_token(connection, int(user_id), token_id):
+                return app_error_response(req, NotFoundError, "Token not found.")
+            tokens = list_shortcut_tokens(connection, int(user_id))
+        return render_fragment(shortcut_tokens_list(tokens))
 
     # Settings Tags (frontend_conventions.md §9.10).
 

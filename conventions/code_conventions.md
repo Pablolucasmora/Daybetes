@@ -447,6 +447,19 @@ No duplicar validaciones de sesión de forma distinta en cada ruta. Un endpoint 
 - Un bloqueo por rate limit devuelve `429` cuando el cliente necesita distinguirlo; no se devuelve `500` ni un `200` ambiguo.
 - Los mensajes de autenticación no deben revelar si existe un usuario concreto.
 
+### 5.2.1 Atajos del iPhone: token personal (decisión del usuario del 2026-11-29)
+
+Para registrar en segundos un gel o una bebida desde un atajo del iPhone o del Apple Watch, sin abrir la web (`frontend_conventions.md` §9.16). Es la única forma de entrar que no es la sesión del navegador, y por eso es una categoría propia de §5.1: **requiere un token de atajo**.
+
+- **Rutas.** Solo las de `/shortcut/` (`SHORTCUT_PATH_PREFIX`), y solo dos: `GET /shortcut/foods?list=exercise|drinks` (los alimentos de esa pestaña del pop-up del rayo: los que tienen su etiqueta de sistema o ya se comieron en ese tipo de comida, `frontend_conventions.md` §9.6) y `POST /shortcut/log` (registrar una toma). El token no sirve para ninguna otra ruta, ni una sesión del navegador sirve para estas: el middleware las trata aparte.
+- **Cómo viaja.** En la cabecera `Authorization: Bearer <token>`, nunca en la URL ni en el cuerpo. No usa cookies, así que no lleva CSRF (excepción documentada a §5.2): un navegador nunca envía esa cabecera por su cuenta, que es lo que CSRF protege.
+- **El token.** `generate_token()` (48 bytes) y en la base solo su `hash_token` (§11.2.13). Se enseña una vez, al crearlo, y no se puede volver a ver. Uno revocado o que no existe responde `401`, siempre con el mismo mensaje.
+- **Límites** (variables de entorno, §5.2). Por IP, los intentos con un token inválido, con la misma tabla y la misma regla que el login (`auth_rate_limits`, clave `shortcut:<ip>`): `SHORTCUT_AUTH_ATTEMPTS` en `SHORTCUT_AUTH_WINDOW_SECONDS`, y bloqueo de `SHORTCUT_AUTH_BLOCK_SECONDS`. Por usuario, `SHORTCUT_LOG_MAX_PER_HOUR` registros. Al pasarse, `429`.
+- **Respuestas.** JSON, con el formato de error común (§6) y `X-Request-ID`. `GET /shortcut/foods` responde `{"foods": [{"key": "catalog:12", "name": "Gel Maurten"}], "menu": {"Gel Maurten": "catalog:12"}}`: `menu` es lo que el atajo enseña, con los nombres repetidos desambiguados con la marca. `POST /shortcut/log` recibe `{"food": "catalog:12", "list": "exercise", "tapped_at": "<ISO 8601 con zona>", "request_id": "<id del toque>"}` y responde `201` con `{"name": ..., "meal_type": ...}`, o `200` con lo mismo si ese `request_id` ya se registró.
+- **Idempotencia.** `request_id` (de 8 a 64 caracteres de `A-Za-z0-9._:+-`; la app Atajos no sabe generar un UUID, así que es la hora con milisegundos y un número aleatorio) lo genera el atajo una vez por toque y lo reenvía igual si no hubo conexión, así que un reenvío nunca duplica la toma (`uq_intake_event_users_id_shortcut_request_id`).
+- **Hora.** `tapped_at` es la del toque, no la de llegada. Se rechaza (`422`) si es más de 5 minutos futura o de hace más de 7 días.
+- **Registro** (§8.3). Una línea `INFO` por toma con el usuario, el id del token y la lista; nunca el token ni el alimento.
+
 ### 5.3 Ownership dentro de SQL
 
 Las queries de lectura privada y todas las queries mutadoras que operen sobre datos de usuario deben recibir `user_id` e incluirlo en la cláusula SQL correspondiente.
@@ -1609,6 +1622,7 @@ La clasificación de cada tabla se declara en este registro, que es el sitio ún
 | `assistant_message` | **Dependent** de `assistant_conversation`: sus mensajes, de solo inserción (el rol de ejecución no puede modificar ni borrar filas). Contrato completo en §11.2.9. | `CASCADE` desde su conversación. | Decisión del usuario (2026-11-12), §8.12. |
 | `assistant_photo` | **Dependent** de `assistant_message`: las fotos de un mensaje del usuario, de solo inserción. Privada. Contrato completo en §11.2.10. | `CASCADE` desde su mensaje. | Decisión del usuario (2026-11-18), §8.12. |
 | `assistant_turn` | **Operativa** y privada: un mensaje al asistente respondido en segundo plano, con su estado, para que la página lo consulte. Contrato completo en §11.2.11. | `CASCADE` desde `users` y desde su conversación; `SET NULL` desde su comida. Ninguna ruta la borra. | Decisión del usuario (2026-11-21), §8.12. |
+| `shortcut_token` | **Operativa** y privada: los tokens de los atajos del iPhone de un usuario. Contrato completo en §11.2.13. | Revocar pone `revoked_at`; la fila se queda para ver su último uso. `CASCADE` desde `users`. | Decisión del usuario (2026-11-29), §5.2.1. |
 | `menu_item` | **Non-archivable** y privada: los platos de las cartas de restaurante que DiaBot leyó para un usuario. Contrato completo en §11.2.12. | Físico, solo su propietario (un plato o un sitio entero), y `CASCADE` desde `users`. | Decisión del usuario (2026-11-22), §8.12. |
 
 #### 11.2.2 Contrato de ciclo de vida de `catalog`
@@ -1844,6 +1858,16 @@ Una entidad archivable utiliza un campo nullable `deleted_at`.
 Las operaciones se llaman `archive_<entity>` y `restore_<entity>`. Las entidades no archivables utilizan `delete_<entity>` y documentan por qué el borrado físico es correcto.
 
 **Excepción documentada (decisión 2026-09-23)**: la restauración **no se construye por defecto**. Una entidad archivable sin `restore_` queda irreversible; no se le añade salvo que el usuario lo indique expresamente para esa tabla. `catalog` es el primer caso (archivar un ítem no tiene vuelta atrás). Las rutas de restauración ya existentes (p. ej. `intake_event`) se conservan. El caso normal de equivocación se cubre con el **undo** de la última acción destructiva, con una ventana de 15 segundos (`audit/deuda_pendiente.md`, "Undo de la última acción destructiva", 2026-09-23). Consecuencia sobre la unicidad: al no existir `restore_`, el índice único parcial de §11.5 nunca tiene que resolver el conflicto de "restaurar una fila equivalente a otra ya activa".
+
+
+#### 11.2.13 Contrato de `shortcut_token`
+
+Decisión del usuario del 2026-11-29 (§5.2.1).
+
+- **Propietario.** `users_id`, `NOT NULL`; en Python, `user_id` (§3.5). Privada: solo su propietario la ve y la revoca, con la condición en el SQL.
+- **Campos.** `name` (hasta 60 caracteres, normalizado: "iPhone", "Watch"); `token_hash`, `CHAR(64)`, único; `created_at`, `last_used_at` (se escribe en cada uso, como mucho una vez por minuto) y `revoked_at`.
+- **Revocar** es poner `revoked_at`, que no vuelve atrás. No hay borrado: la fila revocada enseña cuándo se usó por última vez.
+- **Auditoría de cambios** (§11.10): no se requiere; los registros que hace quedan en sus comidas (`intake_event.shortcut_request_id`).
 
 ### 11.4 Lecturas y escrituras con visibilidad
 

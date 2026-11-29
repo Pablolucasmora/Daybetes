@@ -869,6 +869,19 @@ Un alimento o plato con hidratos, grasa y proteína a `0` (`measurement_conventi
 - **Receta**: la fila del ingrediente con el nombre, mover de tanda, la papelera y la cantidad, sin `Preparation` ni la preparación por confirmar.
 - En el paso previo de una receta, su línea no despliega la preparación.
 
+### 9.16 Atajo del iPhone para geles y bebidas (decisión del usuario del 2026-11-29)
+
+Seguridad y rutas en `code_conventions.md` §5.2.1; qué se guarda, en `study_conventions.md` §6 (N).
+
+- **Ajustes, `Shortcuts`.** Un botón más en Ajustes abre la página: los tokens con su nombre, cuándo se crearon y su último uso, cada uno con `Revoke` (pide confirmación, en rojo); un campo de nombre y `New token`, que enseña el token una sola vez con `Copy` y un aviso de que no se volverá a ver; y debajo, los pasos para montar los dos atajos (*Gel* y *Drink*) en la app Atajos, con la URL de la web ya puesta.
+- **Revisión.** Las tomas del atajo por revisar entran en el aviso `To review` de Food (§9.3), que suma las dos cosas, y la lista empieza con la sección *From the shortcut*, antes que los alimentos de DiaBot. Cada toma es una tarjeta compacta de una línea: el nombre, la hora y la cantidad en raciones (editable, sin caja, como en el carrito); a la derecha, un botón redondo con ⇄ (`Replace`), uno con ✓ (`Accept`) y la papelera. Debajo, pequeño y en gris, `Add to a meal ›`, que despliega las comidas cercanas (las de 3 horas antes o después de la toma) para pasarla a una de ellas; casi nunca hace falta, así que no destaca.
+  - `Accept` la quita de la lista: deja de estar por revisar.
+  - `Replace` abre un pop-up con los alimentos de su misma lista primero y un buscador para el resto (sin añadidos rápidos); elegir uno cambia el alimento y conserva la cantidad en gramos, como `Change food` (§7.1). Sigue por revisar.
+  - La papelera la borra entera, con confirmación.
+  - `Add to a meal` pasa su porción a la comida elegida, en una tanda propia con su hora como offset, y borra la toma suelta. Queda revisada.
+- Fuera de la lista, una toma por revisar se ve en el histórico como cualquier comida.
+- El pop-up del rayo (§9.6) gana la pestaña `Drinks`, con su tipo de comida; desde ahí no queda por revisar.
+
 ## 10. Movimiento
 
 Decisión 2026-10-10. Animaciones pequeñas para que los cambios se perciban continuos y no a saltos. Están todas en `static/css/input.css`, al final.

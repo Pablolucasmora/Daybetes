@@ -18,7 +18,7 @@ _HEX_RE = re.compile(r"^#([0-9A-Fa-f]{6})$")
 
 # Name shown for each system tag (§3.6): its row is found by its key and its
 # stored name is never shown (code_conventions.md §11.2.8).
-SYSTEM_TAG_LABELS = {SystemTag.RESCUE: "Rescue", SystemTag.EXERCISE: "Exercise"}
+SYSTEM_TAG_LABELS = {SystemTag.RESCUE: "Rescue", SystemTag.EXERCISE: "Exercise", SystemTag.DRINKS: "Drinks"}
 
 
 def tag_label(tag: TagRead) -> str:

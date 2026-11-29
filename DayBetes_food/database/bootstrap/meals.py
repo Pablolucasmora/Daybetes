@@ -313,6 +313,28 @@ def _ensure_intake_event_schema(cursor):
             sql.SQL("ALTER TABLE intake_event ADD CONSTRAINT {} CHECK (" + check + ");").format(sql.Identifier(name))
         )
 
+    # ---- iPhone shortcut (code §5.2.1, decision 2026-11-29) ----
+    # NULL / FALSE in every existing row: nothing came from the shortcut before.
+    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS shortcut_request_id VARCHAR(64);")
+    # Born as UUID the same day; the Shortcuts app cannot make one (code §5.2.1).
+    if (_column_data_type(cursor, "intake_event", "shortcut_request_id") or "").lower() == "uuid":
+        cursor.execute("ALTER TABLE intake_event ALTER COLUMN shortcut_request_id TYPE VARCHAR(64);")
+    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS needs_review BOOLEAN NOT NULL DEFAULT FALSE;")
+    if not _constraint_exists(cursor, "intake_event", "ck_intake_event_review_from_shortcut"):
+        cursor.execute(
+            "ALTER TABLE intake_event ADD CONSTRAINT ck_intake_event_review_from_shortcut "
+            "CHECK (NOT needs_review OR shortcut_request_id IS NOT NULL);"
+        )
+    _create_unique_index_once(
+        cursor,
+        "uq_intake_event_users_id_shortcut_request_id",
+        "ON intake_event (users_id, shortcut_request_id) WHERE shortcut_request_id IS NOT NULL",
+    )
+    # The review list of Food reads only these (frontend §9.16).
+    _create_index_once(
+        cursor, "idx_intake_event_users_id_needs_review", "ON intake_event (users_id) WHERE needs_review"
+    )
+
 
 def _ensure_portion_detail_schema(cursor):
     """portion_detail: evolutionary table hook (§12.1).

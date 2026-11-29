@@ -53,7 +53,8 @@ _INTAKE_EVENT_COLUMNS = """
     is_rough,
     rough_carbs,
     rough_high_fat,
-    rough_high_protein
+    rough_high_protein,
+    needs_review
 """
 
 

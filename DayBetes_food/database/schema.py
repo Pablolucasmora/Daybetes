@@ -807,6 +807,24 @@ class DBSchema:
     # Dishes read from restaurant menus (code_conventions.md §8.12, §11.2.12):
     # private, never published, deleted by their owner. Unique index in
     # _ensure_menu_schema (database/bootstrap/).
+    # Tokens of the iPhone shortcuts (code_conventions.md §5.2.1, §11.2.13): only
+    # their hash is kept; revoking sets revoked_at and never comes back.
+    shortcut_token = """
+    CREATE TABLE IF NOT EXISTS shortcut_token (
+        id SERIAL CONSTRAINT pk_shortcut_token PRIMARY KEY,
+        users_id INTEGER NOT NULL
+            CONSTRAINT fk_shortcut_token_users_id_users
+            REFERENCES users(id) ON DELETE CASCADE,
+        name VARCHAR(60) NOT NULL -- "iPhone", "Watch"; normalized
+            CONSTRAINT ck_shortcut_token_name_normalized
+            CHECK (name <> '' AND name = regexp_replace(btrim(name), '\\s+', ' ', 'g')),
+        token_hash CHAR(64) NOT NULL CONSTRAINT uq_shortcut_token_token_hash UNIQUE, -- hash_token of the token, never the token
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        last_used_at TIMESTAMPTZ,
+        revoked_at TIMESTAMPTZ
+    );
+    """
+
     menu_item = f"""
     CREATE TABLE IF NOT EXISTS menu_item (
         id SERIAL CONSTRAINT pk_menu_item PRIMARY KEY,
@@ -1036,6 +1054,9 @@ class DBSchema:
         CONSTRAINT ck_intake_event_rough_fields CHECK (
             is_rough OR (rough_carbs IS NULL AND rough_high_fat IS NULL AND rough_high_protein IS NULL)
         ),
+        shortcut_request_id VARCHAR(64), -- The iPhone shortcut's id of the tap that logged it, unique per user: a resent tap never duplicates (code_conventions.md 5.2.1). NULL = not from the shortcut
+        needs_review BOOLEAN NOT NULL DEFAULT FALSE, -- Logged by the shortcut and not accepted yet (frontend_conventions.md 9.16)
+        CONSTRAINT ck_intake_event_review_from_shortcut CHECK (NOT needs_review OR shortcut_request_id IS NOT NULL),
         notes TEXT, -- Free-text note about the meal, edited from the cart card (input above "Confirm meal"). No physical limit: the 500-character cap is a domain rule (INTAKE_EVENT_NOTES_MAX_LENGTH in domain/intake_event.py), enforced at the boundary with 422 and never truncated (decision 2026-09-10, §7.3)
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,

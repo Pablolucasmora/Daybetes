@@ -93,6 +93,15 @@ def settings_main(current_user=None):
                 hx_push_url="true",
             ),
             Button(
+                "Shortcuts",
+                type="button",
+                cls="web_button food_entry flex items-center justify-between cursor-pointer text-left",
+                hx_get="/settings/shortcuts",
+                hx_target="#main_content",
+                hx_swap="innerHTML",
+                hx_push_url="true",
+            ),
+            Button(
                 "Guide",
                 type="button",
                 cls="web_button food_entry flex items-center justify-between cursor-pointer text-left",
