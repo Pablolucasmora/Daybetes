@@ -4,6 +4,8 @@ Each function is the root coordinator of its unit of work (§1.1): it opens the
 transaction, so everything is written together or not at all (§2.3).
 """
 
+from dataclasses import dataclass
+
 from DayBetes_food.database.queries import (
     create_intake_event,
     create_intake_plate,
@@ -46,8 +48,11 @@ from DayBetes_food.domain.portion_detail import (
 )
 from DayBetes_food.domain.recipe import (
     RecipeAddRequest,
+    base_recipe_serving_g,
     RecipeCreate,
     recipe_meal_type_from_event,
+    recipe_scale,
+    recipe_total_grams,
     scaled_recipe_amount,
 )
 from DayBetes_food.errors import ConflictError, NotFoundError, ValidationError
@@ -267,6 +272,12 @@ def add_recipe_to_meal(
         offset = auto_offset_minutes(event.meal_time if event else None, utc_now())
 
         single_plate = len(groups) == 1
+        factor = recipe_scale(
+            request.servings,
+            request.grams,
+            recipe.servings,
+            recipe_total_grams(portion.amount for _, portions in groups for portion in portions),
+        )
         # To plate (§4.7): this part of each ingredient goes to the meal, the rest
         # into new containers, as Keep part in fridge (§4.8.5).
         keep = request.to_plate
@@ -293,7 +304,7 @@ def add_recipe_to_meal(
                 preparation = request.preparations.get(portion.id)
                 cooking = preparation.cooking if preparation else portion.cooking
                 final_state = preparation.final_state if preparation else portion.final_state
-                amount = scaled_recipe_amount(portion.amount, request.servings, recipe.servings)
+                amount = scaled_recipe_amount(portion.amount, factor)
                 if keep:
                     leftovers.append(
                         FridgeContent(
@@ -343,6 +354,68 @@ def add_recipe_to_meal(
                     ),
                 )
     return event_id
+
+
+@dataclass(frozen=True)
+class BaseRecipeFood:
+    """A base recipe offered as a food (measurement §4.7): its ingredients as
+    written, their total and its serving."""
+
+    recipe: object
+    portions: list
+    total_g: float
+    serving_g: float
+
+    @property
+    def id(self) -> int:
+        return int(self.recipe.id)
+
+    @property
+    def name(self) -> str:
+        return self.recipe.name
+
+
+def base_recipe_food(connection, user_id: int, recipe_id: int) -> BaseRecipeFood | None:
+    """A base recipe with ingredients that the user sees, or None: a recipe that is
+    not base is not one item, so it is not a food (measurement §4.7)."""
+    recipe = get_recipe(connection, user_id, recipe_id)
+    if recipe is None or not recipe.is_base:
+        return None
+    portions = list_viewable_recipe_portions(connection, user_id, recipe_id)
+    total = recipe_total_grams(portion.amount for portion in portions)
+    if not portions or total <= 0:
+        return None
+    return BaseRecipeFood(recipe, portions, total, base_recipe_serving_g(total, recipe.servings))
+
+
+def add_base_recipe_portions(
+    connection, user_id: int, base: BaseRecipeFood, grams: float, event_id: int, plate_id: int, offset_minutes: int = 0
+) -> None:
+    """Its ingredients into a plate, `grams` shared out in proportion, with the
+    recipe's preparation and its name in `recipe_group` (measurement §4.7). Inside
+    the caller's transaction; the same key in the plate adds up (§4.6.4)."""
+    factor = grams / base.total_g
+    for portion in base.portions:
+        create_portion_detail(
+            connection,
+            user_id,
+            PortionDetailCreate(
+                origin=portion.origin,
+                origin_id=portion.origin_id,
+                destination=PortionDestination.INTAKE_EVENT,
+                destination_id=event_id,
+                plate_id=plate_id,
+                amount=scaled_recipe_amount(portion.amount, factor),
+                offset_minutes=offset_minutes,
+                cooking=portion.cooking,
+                conservation=portion.conservation,
+                final_state=portion.final_state,
+                amount_method=portion.amount_method,
+                is_cooked_weight=portion.is_cooked_weight,
+                recipe_group=base.name,
+            ),
+            commit=False,
+        )
 
 
 def recipe_draft_foods(connection, user_id: int, draft: RecipeDraft) -> dict:

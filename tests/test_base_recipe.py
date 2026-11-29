@@ -11,6 +11,7 @@ from DayBetes_food.components.cart.cart_shared import group_portions
 from DayBetes_food.components.food.food_forms import _caffeine_alcohol
 from DayBetes_food.domain.constants import FractionMethod, PortionDestination, PortionOrigin, StorageLocation
 from DayBetes_food.domain.portion_detail import has_no_macros
+from DayBetes_food.domain.recipe import base_recipe_serving_g, recipe_scale, recipe_total_grams, scaled_recipe_amount
 from DayBetes_food.errors import ValidationError
 from DayBetes_food.routes.food.helpers import _parse_recipe_add_request
 from DayBetes_food.services import recipe_group
@@ -129,6 +130,35 @@ def test_to_plate_is_weighed_and_says_where_the_rest_goes():
     assert request.to_plate.split_method is FractionMethod.WEIGHED
     assert request.leftover_location is StorageLocation.FREEZER
     assert request.leftover_containers == 3
+
+
+def test_a_recipe_is_added_by_servings_or_by_grams():
+    with_servings = SimpleNamespace(servings=4)
+    by_servings = _parse_recipe_add_request(FormData([("amount", "1,5"), ("amount_unit", "portion")]), with_servings)
+    assert (by_servings.servings, by_servings.grams) == (1.5, None)
+    by_grams = _parse_recipe_add_request(FormData([("amount", "125"), ("amount_unit", "g")]), with_servings)
+    assert (by_grams.servings, by_grams.grams) == (None, 125.0)
+    # Without servings only grams, and empty adds it whole.
+    assert _parse_recipe_add_request(FormData([("amount", "80")]), _RECIPE).grams == 80.0
+    assert _parse_recipe_add_request(FormData([("amount", "")]), _RECIPE).grams is None
+    with pytest.raises(ValidationError):
+        _parse_recipe_add_request(FormData([("amount", "0"), ("amount_unit", "g")]), with_servings)
+
+
+def test_grams_share_out_over_the_ingredients_as_written():
+    # Rum 50 g and cola 200 g: 125 g is half of each.
+    total = recipe_total_grams([50, 200])
+    factor = recipe_scale(None, 125.0, None, total)
+    assert (scaled_recipe_amount(50, factor), scaled_recipe_amount(200, factor)) == (25.0, 100.0)
+    assert recipe_scale(2, None, 4, total) == 0.5
+    assert recipe_scale(None, None, 4, total) == 1.0
+    with pytest.raises(ValidationError):
+        scaled_recipe_amount(50, 10_000)
+
+
+def test_the_serving_of_a_base_recipe_is_its_total_over_its_servings():
+    assert base_recipe_serving_g(250.0, None) == 250.0
+    assert base_recipe_serving_g(1000.0, 4) == 250.0
 
 
 def test_to_plate_needs_both_weights():

@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from DayBetes_food.domain.constants import PortionOrigin, SystemTag
+from DayBetes_food.domain.constants import FoodEntryType, SystemTag
 from DayBetes_food.domain.food import normalize_food_text
 from DayBetes_food.errors import ValidationError
 
@@ -35,7 +35,7 @@ class ShortcutLog:
     """`POST /shortcut/log`, parsed (§3.1)."""
 
     tag: SystemTag
-    origin: PortionOrigin
+    entry_type: FoodEntryType  # a food, a dish or a base recipe (measurement §4.7)
     entry_id: int
     tapped_at: datetime
     request_id: str
@@ -62,16 +62,17 @@ def parse_shortcut_list(raw) -> SystemTag:
     return tag
 
 
-def food_key(origin: PortionOrigin | str, entry_id: int) -> str:
-    """How the shortcut names a food: `catalog:12` or `manual_intake:4`."""
-    value = origin.value if isinstance(origin, PortionOrigin) else str(origin)
+def food_key(entry_type: FoodEntryType | str, entry_id: int) -> str:
+    """How the shortcut names a food: `catalog:12`, `manual_intake:4` or, a base
+    recipe, `recipe:7` (§5.2.1)."""
+    value = entry_type.value if isinstance(entry_type, FoodEntryType) else str(entry_type)
     return f"{value}:{int(entry_id)}"
 
 
-def parse_food_key(raw) -> tuple[PortionOrigin, int]:
+def parse_food_key(raw) -> tuple[FoodEntryType, int]:
     origin_text, _, id_text = str(raw or "").partition(":")
     try:
-        origin = PortionOrigin(origin_text)
+        origin = FoodEntryType(origin_text)
         entry_id = int(id_text)
     except ValueError as error:
         raise ValidationError("Unknown food.", fields={"food": "invalid"}) from error
@@ -108,10 +109,10 @@ def parse_request_id(raw) -> str:
 def parse_shortcut_log(payload, now: datetime) -> ShortcutLog:
     if not isinstance(payload, dict):
         raise ValidationError("The body must be a JSON object.")
-    origin, entry_id = parse_food_key(payload.get("food"))
+    entry_type, entry_id = parse_food_key(payload.get("food"))
     return ShortcutLog(
         tag=parse_shortcut_list(payload.get("list")),
-        origin=origin,
+        entry_type=entry_type,
         entry_id=entry_id,
         tapped_at=parse_tapped_at(payload.get("tapped_at"), now),
         request_id=parse_request_id(payload.get("request_id")),

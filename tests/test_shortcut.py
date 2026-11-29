@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from DayBetes_food.auth.shortcut import bearer_token
-from DayBetes_food.domain.constants import MealType, PortionOrigin, SystemTag
+from DayBetes_food.domain.constants import FoodEntryType, MealType, SystemTag
 from DayBetes_food.domain.shortcut import (
     parse_food_key,
     parse_request_id,
@@ -41,9 +41,11 @@ def test_drinks_log_as_drink_meals():
 
 
 def test_a_food_key_names_its_table_and_id():
-    assert parse_food_key("catalog:12") == (PortionOrigin.CATALOG, 12)
-    assert parse_food_key("manual_intake:4") == (PortionOrigin.MANUAL_INTAKE, 4)
-    for bad in ("recipe:1", "catalog:", "catalog:-3", "12"):
+    assert parse_food_key("catalog:12") == (FoodEntryType.CATALOG, 12)
+    assert parse_food_key("manual_intake:4") == (FoodEntryType.MANUAL_INTAKE, 4)
+    # A base recipe is one item too (measurement §4.7).
+    assert parse_food_key("recipe:7") == (FoodEntryType.RECIPE, 7)
+    for bad in ("plate:1", "catalog:", "catalog:-3", "12"):
         with pytest.raises(ValidationError):
             parse_food_key(bad)
 
@@ -68,7 +70,7 @@ def test_a_whole_log_is_parsed():
         {"food": "catalog:93", "list": "exercise", "tapped_at": "2026-11-29T17:59:00Z", "request_id": "202611291759-1234"},
         NOW,
     )
-    assert (log.tag, log.origin, log.entry_id) == (SystemTag.EXERCISE, PortionOrigin.CATALOG, 93)
+    assert (log.tag, log.entry_type, log.entry_id) == (SystemTag.EXERCISE, FoodEntryType.CATALOG, 93)
     with pytest.raises(ValidationError):
         parse_shortcut_log(["not", "an", "object"], NOW)
 

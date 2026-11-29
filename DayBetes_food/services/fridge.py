@@ -51,7 +51,7 @@ from DayBetes_food.domain.fridge import (
     take_split_method,
 )
 from DayBetes_food.domain.portion_detail import PortionDetailCreate, PortionDetailRead, combine_split_methods
-from DayBetes_food.domain.recipe import RecipeAddRequest, scaled_recipe_amount
+from DayBetes_food.domain.recipe import RecipeAddRequest, recipe_scale, recipe_total_grams, scaled_recipe_amount
 from DayBetes_food.errors import ConflictError, NotFoundError, ValidationError
 from DayBetes_food.time_utils import utc_now
 
@@ -157,6 +157,9 @@ def create_recipe_container(
         raise ConflictError("recipe_without_ingredients")
     if not set(request.preparations) <= {portion.id for portion in portions}:
         raise ValidationError("An ingredient is not part of this recipe.")
+    factor = recipe_scale(
+        request.servings, request.grams, recipe.servings, recipe_total_grams(portion.amount for portion in portions)
+    )
     contents = []
     for portion in portions:
         preparation = request.preparations.get(portion.id)
@@ -164,7 +167,7 @@ def create_recipe_container(
             FridgeContent(
                 origin=portion.origin,
                 origin_id=portion.origin_id,
-                amount=scaled_recipe_amount(portion.amount, request.servings, recipe.servings),
+                amount=scaled_recipe_amount(portion.amount, factor),
                 cooking=preparation.cooking if preparation else portion.cooking,
                 final_state=preparation.final_state if preparation else portion.final_state,
                 amount_method=portion.amount_method,

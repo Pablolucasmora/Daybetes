@@ -11,7 +11,7 @@ from DayBetes_food.components.food.shortcut_review import ShortcutTapCard, TapMe
 from DayBetes_food.components.ui import render_fragment
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import get_intake_event, get_rescue_entries_suggestions, list_shortcut_review
-from DayBetes_food.domain.constants import PathId, PortionOrigin
+from DayBetes_food.domain.constants import FoodEntryType, PathId
 from DayBetes_food.domain.tag import SYSTEM_TAG_MEAL_TYPE
 from DayBetes_food.errors import AuthenticationError, AuthorizationError, ConflictError, NotFoundError, ValidationError
 from DayBetes_food.http_errors import app_error_response
@@ -71,7 +71,7 @@ def setup_taps_routes(rt):
 
     @rt("/food/tap/{event_id}/replace/options")
     def get(request: Request, event_id: PathId, q: str = ""):
-        """Its own list first (Exercise or Drinks); with a search, any visible food."""
+        """Its own list first (Exercise or Drinks); with a search, any visible food or base recipe."""
         try:
             user_id = _user(request)
         except (AuthenticationError, AuthorizationError) as error:
@@ -89,9 +89,9 @@ def setup_taps_routes(rt):
     def post(request: Request, event_id: PathId, entry_type: str, entry_id: PathId):
         try:
             user_id = _user(request)
-            origin = PortionOrigin(entry_type)
+            kind = FoodEntryType(entry_type)
             with get_connection() as connection:
-                replace_tap_food(connection, user_id, event_id, origin, entry_id)
+                replace_tap_food(connection, user_id, event_id, kind, entry_id)
                 return _card(connection, user_id, event_id)
         except (AuthenticationError, AuthorizationError) as error:
             return app_error_response(request, error, str(error))
@@ -99,6 +99,8 @@ def setup_taps_routes(rt):
             return app_error_response(request, ValidationError, "Unknown kind of food.")
         except NotFoundError:
             return app_error_response(request, NotFoundError, "That food or tap is no longer available.")
+        except ValidationError as error:
+            return app_error_response(request, ValidationError, str(error))
 
     @rt("/food/tap/{event_id}/delete")
     def post(request: Request, event_id: PathId):

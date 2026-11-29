@@ -9,7 +9,7 @@ from DayBetes_food.components.food.food_shared import STORAGE_LABELS
 from DayBetes_food.components.injection_zone import asset_busted
 from DayBetes_food.components.modal import ModalLayer, close_modal_js
 from DayBetes_food.components.guide import GuideHelpButton
-from DayBetes_food.domain.constants import ConservationMethod, CookingMethod, FoodPhysicalState, StorageLocation
+from DayBetes_food.domain.constants import AmountInputUnit, ConservationMethod, CookingMethod, FoodPhysicalState, StorageLocation
 from DayBetes_food.domain.intake_plate import derive_plate_name
 from DayBetes_food.domain.portion_detail import source_has_no_macros
 
@@ -151,6 +151,44 @@ def _to_plate_fields():
     )
 
 
+def _amount_fields(recipe, groups: list[tuple]):
+    """How much (frontend §9.7, measurement §4.7): servings or grams. Without
+    servings only grams, and empty adds the whole recipe."""
+    total = sum(float(portion.amount or 0.0) for _, portions in groups for portion in portions)
+    if recipe.servings:
+        hint = f"The recipe makes {recipe.servings} servings, {total:.0f} g of ingredients."
+        unit = Select(
+            Option("servings", value=AmountInputUnit.PORTION.value, selected=True),
+            Option("g", value=AmountInputUnit.GRAMS.value),
+            name="amount_unit",
+            aria_label="Unit",
+            cls="web_input bg-white border border-line rounded-lg px-2 py-1.5 text-base w-28 shrink-0",
+        )
+        value, placeholder = "1", ""
+    else:
+        hint = f"Empty adds the whole recipe, {total:.0f} g of ingredients."
+        unit = Span("g", cls="text-sm font-semibold shrink-0 px-1")
+        value, placeholder = "", f"{total:.0f}"
+    return Div(
+        P("Amount", cls="web_section_label"),
+        Div(
+            Input(
+                type="text",
+                name="amount",
+                inputmode="decimal",
+                value=value,
+                placeholder=placeholder,
+                aria_label="Amount",
+                cls=f"{_FIELD_CLS} flex-1",
+            ),
+            unit,
+            cls="flex items-center gap-2",
+        ),
+        P(hint, " For a cooked dish, weigh it with To plate.", cls="text-xs text-gray-600"),
+        cls="flex flex-col gap-1",
+    )
+
+
 def RecipeAddForm(recipe, groups: list[tuple], intake_event_id: str, plate_id: str):
     """`groups` are the `(plate, portions)` of the recipe, without empty plates."""
     several_plates = len(groups) > 1
@@ -178,15 +216,7 @@ def RecipeAddForm(recipe, groups: list[tuple], intake_event_id: str, plate_id: s
         P(f"It goes in as {len(groups)} new plates.", cls="text-xs text-gray-600") if several_plates else "",
         Input(type="hidden", name="intake_event_id", value=intake_event_id),
         Input(type="hidden", name="plate_id", value="" if several_plates else plate_id),
-        (
-            Label(
-                Span(f"Servings (the recipe makes {recipe.servings})", cls="text-xs text-gray-600"),
-                Input(type="text", name="servings", inputmode="decimal", value="1", cls=_FIELD_CLS),
-                cls="flex flex-col gap-1",
-            )
-            if recipe.servings
-            else ""
-        ),
+        _amount_fields(recipe, groups),
         Div(*sections, cls="flex flex-col gap-2"),
         _to_plate_fields(),
         Div(id="recipe_add_error", cls="text-sm text-red-700"),

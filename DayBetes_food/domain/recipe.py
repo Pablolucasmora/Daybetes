@@ -109,18 +109,42 @@ def parse_recipe_add_servings(raw) -> float:
     return servings
 
 
-def scaled_recipe_amount(amount: float, chosen_servings: float | None, recipe_servings: int | None) -> float:
-    """Grams of an ingredient for the chosen servings (§4.7). The server computes it
-    from the recipe, never from an amount the client sends (§7.13)."""
+def recipe_total_grams(amounts) -> float:
+    """The grams of a recipe as written: the sum of its ingredients (§4.7)."""
+    return float(sum(float(amount or 0.0) for amount in amounts))
+
+
+def recipe_scale(
+    chosen_servings: float | None, chosen_grams: float | None, recipe_servings: int | None, total_g: float
+) -> float:
+    """What each ingredient is multiplied by (§4.7): the chosen grams over the
+    recipe's total, or the chosen servings over its servings; 1, the whole recipe,
+    without either. The server computes it from the recipe (§7.13)."""
+    if chosen_grams is not None:
+        if total_g <= 0:
+            raise ValidationError("This recipe has no grams to share out.", fields={"amount": "invalid"})
+        return chosen_grams / total_g
     if chosen_servings is None or recipe_servings is None:
+        return 1.0
+    return chosen_servings / recipe_servings
+
+
+def base_recipe_serving_g(total_g: float, recipe_servings: int | None) -> float:
+    """One serving of a base recipe offered as a food: its total over its servings,
+    or all of it without servings (measurement §4.7)."""
+    return total_g / recipe_servings if recipe_servings else total_g
+
+
+def scaled_recipe_amount(amount: float, factor: float) -> float:
+    """Grams of an ingredient for the chosen amount (§4.7), within the limits."""
+    if factor == 1.0:
         return amount
-    scaled = amount * chosen_servings / recipe_servings
     try:
-        return parse_amount_grams(scaled)
+        return parse_amount_grams(amount * factor)
     except ValidationError as error:
         raise ValidationError(
-            "With these servings an ingredient would be outside the limit of 100000 g.",
-            fields={"servings": "out_of_range"},
+            "With this amount an ingredient would be outside the limit of 100000 g.",
+            fields={"amount": "out_of_range"},
         ) from error
 
 
@@ -210,3 +234,5 @@ class RecipeAddRequest:
     to_plate: KeepPart | None = None
     leftover_location: StorageLocation = StorageLocation.FRIDGE
     leftover_containers: int = 1
+    # In grams instead of servings (§4.7): the ingredients share them out in proportion.
+    grams: float | None = None

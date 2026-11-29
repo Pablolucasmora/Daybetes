@@ -145,20 +145,24 @@ def accept_shortcut_event(connection, user_id: int, event_id: int, commit: bool 
 
 
 def list_shortcut_review(connection, user_id: int) -> list[dict]:
-    """The taps to review, newest first, each with its single portion."""
+    """The taps to review, newest first, one row each: a base recipe is its name
+    and the total of its ingredients, without a serving (measurement §4.7)."""
     return _execute_query_many(
         connection,
         """
         SELECT ie.id AS event_id, ie.meal_time, ie.meal_type,
-               pd.id AS portion_id, pd.amount,
-               COALESCE(c.name, m.name) AS name,
-               COALESCE(c.default_portion, m.default_portion) AS serving_g
+               MIN(pd.id) AS portion_id, SUM(pd.amount) AS amount,
+               COALESCE(MAX(pd.recipe_group), MAX(COALESCE(c.name, m.name))) AS name,
+               CASE WHEN count(*) = 1 AND MAX(pd.recipe_group) IS NULL
+                    THEN MAX(COALESCE(c.default_portion, m.default_portion)) END AS serving_g,
+               bool_or(pd.recipe_group IS NOT NULL) AS is_recipe
         FROM intake_event ie
         JOIN portion_detail pd ON pd.intake_event_id = ie.id
         LEFT JOIN catalog c ON c.id = pd.catalog_id
         LEFT JOIN manual_intake m ON m.id = pd.manual_intake_id
         WHERE ie.users_id = %(user_id)s AND ie.needs_review AND ie.deleted_at IS NULL
-        ORDER BY ie.meal_time DESC, ie.id DESC, pd.id;
+        GROUP BY ie.id, ie.meal_time, ie.meal_type
+        ORDER BY ie.meal_time DESC, ie.id DESC;
         """,
         {"user_id": user_id},
         commit=False,

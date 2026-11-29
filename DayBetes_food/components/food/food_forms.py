@@ -839,7 +839,8 @@ def _recipe_draft_section(draft: RecipeDraftForm):
 
 
 def _recipe_base_line(checked: bool):
-    """`Base` with its box: a sauce, dough or batter, one row in the cart
+    """`One item` with its box: a sauce or dough inside a dish, or a drink taken on
+    its own; one row in the cart, and it can be a food of the quick log lists
     (frontend §9.7, measurement §4.7). Unchecked sends nothing: not a base."""
     return Label(
         Span(
@@ -847,8 +848,8 @@ def _recipe_base_line(checked: bool):
             check_icon(),
             cls="relative inline-flex h-5 w-5 shrink-0",
         ),
-        Span("Base", cls="text-ink font-semibold"),
-        Span("sauce, dough…", cls="text-muted"),
+        Span("One item", cls="text-ink font-semibold"),
+        Span("a sauce, a drink…", cls="text-muted"),
         cls="flex items-center gap-2 text-base cursor-pointer w-fit",
     )
 

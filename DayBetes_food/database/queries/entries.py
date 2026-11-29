@@ -81,6 +81,9 @@ def get_rescue_entries_suggestions(
 
     A food is suggested in the tab of `kind` if this user put that system tag
     on it or already ate it in a meal of the tab's type (rescue or exercise).
+    Base recipes too (measurement §4.7): tagged, or eaten in a meal of that type
+    under their name (`recipe_group`); their serving is their total over their
+    servings, and their carbs are those of their ingredients.
     With an empty search only those are returned, most recently used first.
     With a search, every visible `catalog` and `manual_intake` row whose name or
     brand/origin matches, ignoring case and accents, is returned, suggested
@@ -106,7 +109,29 @@ def get_rescue_entries_suggestions(
             WHERE ie.users_id = %(visibility_user_id)s
               AND ie.meal_type = %(meal_type)s
               AND ie.deleted_at IS NULL
+              -- What went in as a base recipe was the recipe, not each ingredient.
+              AND pd.recipe_group IS NULL
             GROUP BY pd.catalog_id, pd.manual_intake_id
+        ),
+        group_history AS (
+            SELECT pd.recipe_group, MAX(ie.meal_time) AS last_used
+            FROM portion_detail pd
+            INNER JOIN intake_event ie ON ie.id = pd.intake_event_id
+            WHERE ie.users_id = %(visibility_user_id)s
+              AND ie.meal_type = %(meal_type)s
+              AND ie.deleted_at IS NULL
+              AND pd.recipe_group IS NOT NULL
+            GROUP BY pd.recipe_group
+        ),
+        recipe_totals AS (
+            SELECT pd.recipe_id,
+                   SUM(pd.amount) AS total_g,
+                   SUM(pd.amount * COALESCE(rc.carbs_100g, rm.carbs_100g, 0)) / NULLIF(SUM(pd.amount), 0) AS carbs_100g
+            FROM portion_detail pd
+            INNER JOIN recipe r ON r.id = pd.recipe_id AND r.is_base
+            LEFT JOIN catalog rc ON rc.id = pd.catalog_id
+            LEFT JOIN manual_intake rm ON rm.id = pd.manual_intake_id
+            GROUP BY pd.recipe_id
         ),
         catalog_rows AS (
             SELECT
@@ -144,6 +169,25 @@ def get_rescue_entries_suggestions(
             FROM manual_intake m
             LEFT JOIN rescue_history rh ON rh.manual_intake_id = m.id
             WHERE {manual_visibility}
+        ),
+        recipe_rows AS (
+            SELECT
+                'recipe'::text AS entry_type,
+                r.id AS entry_id,
+                r.name AS name,
+                'Recipe'::text AS subtitle,
+                rt.total_g / COALESCE(NULLIF(r.servings, 0), 1) AS serving_g,
+                rt.carbs_100g AS carbs_100g,
+                EXISTS (
+                    SELECT 1 FROM linked_tags lt
+                    INNER JOIN kind_tag kt ON kt.id = lt.tag_id
+                    WHERE lt.recipe_id = r.id AND lt.users_id = %(visibility_user_id)s
+                ) AS is_tagged,
+                gh.last_used
+            FROM recipe r
+            INNER JOIN recipe_totals rt ON rt.recipe_id = r.id AND rt.total_g > 0
+            LEFT JOIN group_history gh ON gh.recipe_group = r.name
+            WHERE r.is_base AND (r.is_published OR r.users_id = %(visibility_user_id)s)
         )
         SELECT entry_type, entry_id, name, subtitle, serving_g, carbs_100g,
                (is_tagged OR last_used IS NOT NULL) AS is_suggested
@@ -151,6 +195,8 @@ def get_rescue_entries_suggestions(
             SELECT * FROM catalog_rows
             UNION ALL
             SELECT * FROM manual_rows
+            UNION ALL
+            SELECT * FROM recipe_rows
         ) src
         WHERE CASE
             WHEN %(q)s = '' THEN (is_tagged OR last_used IS NOT NULL)
