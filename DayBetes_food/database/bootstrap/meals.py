@@ -300,13 +300,18 @@ def _ensure_intake_event_schema(cursor):
     cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS rough_carbs REAL;")
     cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS rough_high_fat BOOLEAN;")
     cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS rough_high_protein BOOLEAN;")
+    # A rough meal that later got its foods keeps its rough fields (study §6.3,
+    # decision 2026-11-30): NULL in every existing row.
+    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS rough_detailed_at TIMESTAMPTZ;")
     for name, check in (
         ("ck_intake_event_rough_carbs", "rough_carbs IS NULL OR (rough_carbs >= 0 AND rough_carbs <= 1000)"),
         ("ck_intake_event_rough_consumed", "NOT is_rough OR state = 'consumed'"),
         (
             "ck_intake_event_rough_fields",
-            "is_rough OR (rough_carbs IS NULL AND rough_high_fat IS NULL AND rough_high_protein IS NULL)",
+            "is_rough OR rough_detailed_at IS NOT NULL "
+            "OR (rough_carbs IS NULL AND rough_high_fat IS NULL AND rough_high_protein IS NULL)",
         ),
+        ("ck_intake_event_rough_detailed", "rough_detailed_at IS NULL OR NOT is_rough"),
     ):
         cursor.execute(sql.SQL("ALTER TABLE intake_event DROP CONSTRAINT IF EXISTS {};").format(sql.Identifier(name)))
         cursor.execute(

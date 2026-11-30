@@ -87,6 +87,24 @@ body {
     overflow-x: clip;
 }
 
+/* Room at the end of every page (decision of the user of 2026-11-30): the
+   last thing of a page can scroll up above the island and the cart button,
+   instead of stopping behind them. One rule for all pages, measured from where
+   the island really reaches (--island-reach, island_indicator.js) plus the cart
+   button that sits above it (components/menu/layout.py, Cart). The chat keeps
+   its own: its composer stands on the island. */
+#main_content {
+    padding-bottom: calc(var(--island-reach, 119px) + 5.5rem);
+}
+@media (min-width: 768px) {
+    #main_content {
+        padding-bottom: calc(var(--island-reach, 147px) + 7.5rem);
+    }
+}
+#main_content:has(#assistant_composer_dock) {
+    padding-bottom: 0;
+}
+
 /* The page next door, ready beside the current one for a swipe (§13,
    swipe_nav.js), right after #main_content: above it and under the island
    and the cart button. Part of the document, not fixed, so Safari draws it

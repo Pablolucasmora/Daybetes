@@ -81,7 +81,6 @@ def _form_page_shell(content, result_id: str, *scripts):
             md:mt-7 lg:mt-7 mt-2
             md:w-xl lg:w-xl w-xs
             w-full mx-auto
-            md:mb-32 lg:mb-32 mb-28
         """,
     )
 

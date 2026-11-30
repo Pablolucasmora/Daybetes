@@ -68,3 +68,38 @@
     bind();
   }
 })();
+
+(function () {
+  // iOS Safari, after the keyboard closes, can leave the layout viewport shifted
+  // against the visual one: fixed elements (the island, the cart button) then
+  // sit in the middle of the page and slide with the scroll until it reaches
+  // the end (reported by the user, 2026-11-30). When no field has the focus any
+  // more and the viewport is still shifted, a scroll of one pixel there and
+  // back makes Safari place them again.
+  var ua = navigator.userAgent || "";
+  var iOS = /iP(hone|ad|od)/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (!iOS || !window.visualViewport) return;
+
+  var TYPING = "input, textarea, select, [contenteditable='true']";
+  var timer = null;
+
+  function realign() {
+    timer = null;
+    var active = document.activeElement;
+    if (active && active.matches && active.matches(TYPING)) return;
+    var vv = window.visualViewport;
+    if (Math.abs(vv.offsetTop) < 1 && Math.abs(window.innerHeight - vv.height) < 2) return;
+    var y = window.scrollY;
+    window.scrollTo(window.scrollX, y + 1);
+    window.scrollTo(window.scrollX, y);
+  }
+
+  function schedule() {
+    if (timer) window.clearTimeout(timer);
+    // After the keyboard's own animation.
+    timer = window.setTimeout(realign, 350);
+  }
+
+  document.addEventListener("focusout", schedule, true);
+  window.visualViewport.addEventListener("resize", schedule);
+})();

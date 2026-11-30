@@ -840,6 +840,21 @@ class DBSchema:
     );
     """
 
+    # What is needed to undo a user's last change (code_conventions.md §11.2.14,
+    # frontend §9.17): one row per user, written by services/undo.py.
+    undo_action = """
+    CREATE TABLE IF NOT EXISTS undo_action (
+        id SERIAL CONSTRAINT pk_undo_action PRIMARY KEY,
+        users_id INTEGER NOT NULL
+            CONSTRAINT fk_undo_action_users_id_users
+            REFERENCES users(id) ON DELETE CASCADE
+            CONSTRAINT uq_undo_action_users_id UNIQUE, -- only the last change can be undone
+        label VARCHAR(100) NOT NULL, -- what the bar says: "Deleted Rice"
+        payload JSONB NOT NULL, -- the rows as they were, by table and scope; never leaves the server
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    """
+
     menu_item = f"""
     CREATE TABLE IF NOT EXISTS menu_item (
         id SERIAL CONSTRAINT pk_menu_item PRIMARY KEY,
@@ -1066,9 +1081,12 @@ class DBSchema:
         rough_high_fat BOOLEAN, -- The rough meal was fatty; NULL = not given (study_conventions.md 6.3)
         rough_high_protein BOOLEAN, -- The rough meal was rich in protein; NULL = not given (study_conventions.md 6.3)
         CONSTRAINT ck_intake_event_rough_consumed CHECK (NOT is_rough OR state = 'consumed'),
+        rough_detailed_at TIMESTAMPTZ, -- When a meal without detail got its foods and became normal; its rough fields stay (study_conventions.md 6.3)
         CONSTRAINT ck_intake_event_rough_fields CHECK (
-            is_rough OR (rough_carbs IS NULL AND rough_high_fat IS NULL AND rough_high_protein IS NULL)
+            is_rough OR rough_detailed_at IS NOT NULL
+            OR (rough_carbs IS NULL AND rough_high_fat IS NULL AND rough_high_protein IS NULL)
         ),
+        CONSTRAINT ck_intake_event_rough_detailed CHECK (rough_detailed_at IS NULL OR NOT is_rough),
         shortcut_request_id VARCHAR(64), -- The iPhone shortcut's id of the tap that logged it, unique per user: a resent tap never duplicates (code_conventions.md 5.2.1). NULL = not from the shortcut
         needs_review BOOLEAN NOT NULL DEFAULT FALSE, -- Logged by the shortcut and not accepted yet (frontend_conventions.md 9.16)
         CONSTRAINT ck_intake_event_review_from_shortcut CHECK (NOT needs_review OR shortcut_request_id IS NOT NULL),

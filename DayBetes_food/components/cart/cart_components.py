@@ -1083,7 +1083,9 @@ def PlateHeader(event, plate, display_name, card_target, has_portions=False):
         ConfirmActionModal(
             modal_id=confirm_id,
             title="Delete plate",
-            question="Are you sure you want to delete this plate?",
+            question=(
+                "Delete this plate and everything in it?" if has_portions else "Are you sure you want to delete this plate?"
+            ),
             yes_button=modal_confirm_button(
                 "Yes",
                 danger=True,

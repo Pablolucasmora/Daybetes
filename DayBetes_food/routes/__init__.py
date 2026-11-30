@@ -13,6 +13,7 @@ This package contains all route setup functions for different modules:
 - history_routes: History of eaten meals, day by day
 - settings_routes: User settings
 - shortcut_routes: The iPhone shortcut that logs a gel or a drink (token, no session)
+- undo_routes: Undo the last change that can be undone, and its middleware
 """
 
 from .assistant_routes import setup_assistant_routes
@@ -25,6 +26,7 @@ from .main_routes import setup_main_routes
 from .history_routes import setup_history_routes
 from .settings_routes import setup_settings_routes
 from .shortcut_routes import setup_shortcut_routes
+from .undo_routes import setup_undo_routes
 
 __all__ = [
     'setup_shortcut_routes',
@@ -37,4 +39,5 @@ __all__ = [
     'setup_insulin_routes',
     'setup_main_routes',
     'setup_settings_routes',
+    'setup_undo_routes',
 ]

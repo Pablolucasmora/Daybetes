@@ -319,7 +319,7 @@ def _subpage(title: str, back_to: str, *content):
         ),
         H1(title, cls="text-xl font-bold"),
         *content,
-        cls="flex flex-col items-center gap-4 md:mt-7 lg:mt-7 mt-2 md:w-md lg:w-md w-xs w-full mx-auto md:mb-28 lg:mb-28 mb-24",
+        cls="flex flex-col items-center gap-4 md:mt-7 lg:mt-7 mt-2 md:w-md lg:w-md w-xs w-full mx-auto",
         data_hide_cart="true",
     )
 

@@ -20,7 +20,7 @@ from DayBetes_food.components.modal import (
 )
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.domain.recipe import RECIPE_MEAL_TYPES
-from DayBetes_food.domain.constants import FoodEntryType
+from DayBetes_food.domain.constants import FoodEntryType, IntakeEventState
 from DayBetes_food.time_utils import to_local
 from DayBetes_food.components.food.food_widgets import (
     FILTER_ITEM_CLS,
@@ -35,6 +35,67 @@ def meal_option_label(event) -> str:
     return event.name or (f"Meal {local_meal_time.strftime('%H:%M')}" if local_meal_time else f"Meal {event.id}")
 
 
+def eaten_meal_label(event) -> str:
+    """An eaten meal in the history mode of Food: `Lunch · 28 Nov` (frontend §9.14)."""
+    local_meal_time = to_local(event.meal_time)
+    name = event.name or (event.meal_type.value.capitalize() if event.meal_type else "Meal")
+    return f"{name} · {local_meal_time:%-d %b}" if local_meal_time else name
+
+
+def EatenMealBar(event):
+    """The bar of the history mode (frontend §9.14): where foods are going and
+    `Done`, which ends the mode and goes back to the meal."""
+    return Div(
+        Span(
+            "Adding to ",
+            Span(eaten_meal_label(event), cls="font-semibold text-ink"),
+            Span(" (eaten)", cls="text-muted"),
+            cls="min-w-0 truncate text-sm text-gray-700",
+        ),
+        Button(
+            "Done",
+            type="button",
+            hx_post=f"/food/eaten_meal/{event.id}/done",
+            hx_swap="none",
+            data_skip_page_loading="true",
+            cls="web_button_primary shrink-0 rounded-full px-3 py-1 text-xs",
+        ),
+        id="eaten_meal_bar",
+        cls="flex w-full items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-3 py-2",
+    )
+
+
+def _EatenMealSelector(event, plate_options, selected_plate_id, show_plates):
+    """`Add to` in the history mode: only that meal, sent as `eaten_event_id`, so
+    a request adds to an eaten meal only when it says so (frontend §9.14)."""
+    return Div(
+        EatenMealBar(event),
+        Div(
+            Label("Add to", cls="web_section_label shrink-0", **{"for": "meal_selector"}),
+            Select(
+                Option(eaten_meal_label(event), value=str(event.id), selected=True),
+                id="meal_selector",
+                name="eaten_event_id",
+                data_skip_page_loading="true",
+                aria_label="Meal selector",
+                cls="""
+                bg-white border border-line px-2 py-1 md:py-1.5
+                md:text-sm lg:text-sm text-xs
+                rounded-lg focus:outline-none
+                lg:w-40 md:w-40 w-32
+                """,
+            ),
+            (
+                Div(PlateSelector(plate_options or [], selected_id=selected_plate_id), id="plate_selector_box")
+                if show_plates
+                else ""
+            ),
+            cls="flex items-center justify-center gap-2",
+        ),
+        cls="flex flex-col items-center gap-2 md:w-xl lg:w-xl w-xs mb-1 md:mb-3",
+    )
+
+
 def MealSelector(
     events: list,
     selected_id: int = None,
@@ -42,7 +103,10 @@ def MealSelector(
     selected_plate_id: int = None,
     show_plates: bool = True,
 ):
-    """`show_plates=False` for a recipe with several plates, which creates its own (§7.7)."""
+    """`show_plates=False` for a recipe with several plates, which creates its own (§7.7).
+    A single eaten meal is the history mode of Food (frontend §9.14)."""
+    if len(events) == 1 and events[0].state is IntakeEventState.CONSUMED:
+        return _EatenMealSelector(events[0], plate_options, selected_plate_id, show_plates)
     options = []
     for event in events:
         options.append(

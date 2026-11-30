@@ -374,7 +374,7 @@ def _offset_text(minutes: int | None) -> str:
 
 def RoughMealRow(meal):
     """A meal without detail (study §6.3): its time, name, the `Rough` pill and
-    its rough carbs. It opens no detail yet (pending, study §6.3)."""
+    its rough carbs. It opens its own detail (frontend §9.14)."""
     event = meal.event
     local_time = event_local_time(event)
     return Div(
@@ -388,7 +388,10 @@ def RoughMealRow(meal):
             Span(rough_carbs_text(event), cls=_PILL_CLS),
             cls="w-full flex items-center gap-2",
         ),
-        cls="food_entry w-full! px-3 py-2.5 flex flex-col gap-1",
+        role="button",
+        aria_label=f"Open {meal_name(meal)}",
+        cls="food_entry w-full! px-3 py-2.5 flex flex-col gap-1 cursor-pointer",
+        **_meal_open_attrs(event.id),
     )
 
 
@@ -562,7 +565,6 @@ def history_page(history_day, today: date, days_with_meals: set[date], chart: Hi
             flex flex-col items-center gap-4
             md:mt-7 lg:mt-7 mt-4
             md:w-md lg:w-md w-[90vw]
-            md:mb-28 lg:mb-28 mb-28
         """,
     )
 
@@ -571,7 +573,79 @@ def history_without_user():
     return Div(P("Log in to see your history.", cls="text-sm text-muted"), cls="w-full flex justify-center mt-10")
 
 
-def history_meal_page(card, day: date, plate_id: int | None):
+def AddFoodToEatenMeal(event_id: int):
+    """`+ Add food` of an eaten meal: Food in its history mode (frontend §9.14)."""
+    return Button(
+        "+ Add food",
+        type="button",
+        hx_get=f"/food?eaten_meal={event_id}",
+        hx_target="#main_content",
+        hx_push_url="/food",
+        cls="web_button w-full",
+    )
+
+
+def _history_header(day: date, label: str):
+    return Div(
+        Button(
+            "‹ Back",
+            type="button",
+            cls="text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
+            onclick=back_js(day_url(day)),
+        ),
+        P(label, cls="web_section_label"),
+        cls="w-full px-1 flex items-center justify-between",
+    )
+
+
+ROUGH_DELETE_MODAL_ID = "rough_delete_confirm"
+
+
+def history_rough_page(event, day: date, form):
+    """A meal without detail in the history (frontend §9.14): its form filled in,
+    `+ Add food`, which gives it detail, and `Delete`."""
+    return Div(
+        _history_header(day, "Rough meal"),
+        Div(form, cls="web_container w-full p-4"),
+        AddFoodToEatenMeal(event.id),
+        Button(
+            "Delete meal",
+            type="button",
+            onclick=open_modal_js(ROUGH_DELETE_MODAL_ID),
+            cls="text-sm font-medium text-warning cursor-pointer py-2",
+        ),
+        ModalLayer(
+            Div(
+                P("Delete this rough meal?", cls="text-base font-semibold text-gray-900"),
+                P("You can undo it right after.", cls="text-sm text-muted"),
+                Div(
+                    modal_secondary_button("Cancel", onclick=close_modal_js(ROUGH_DELETE_MODAL_ID), cls="w-full"),
+                    Button(
+                        "Delete",
+                        type="button",
+                        hx_post=f"/history/rough/{event.id}/delete",
+                        hx_swap="none",
+                        data_skip_page_loading="true",
+                        cls="web_button w-full text-warning",
+                    ),
+                    cls="grid grid-cols-2 gap-2",
+                ),
+                cls="flex flex-col gap-3",
+            ),
+            modal_id=ROUGH_DELETE_MODAL_ID,
+        ),
+        Script(
+            "(function(){['rough_carbs_input'].forEach(function(id){var e=document.getElementById(id);"
+            "if(e) e.dispatchEvent(new Event('input',{bubbles:true}));});"
+            "var d=document.getElementById('rough_date_input');"
+            "if(d) d.dispatchEvent(new Event('change',{bubbles:true}));})();"
+        ),
+        data_hide_cart="true",
+        cls="mx-auto flex flex-col items-center gap-4 md:mt-7 lg:mt-7 mt-2 md:w-md lg:w-md w-[90vw]",
+    )
+
+
+def history_meal_page(card, day: date, plate_id: int | None, event_id: int):
     """An eaten meal, with the cart's card (frontend_conventions.md §9.14).
     `Back` goes to its day; opened from a plate, it scrolls down to it."""
     return Div(
@@ -586,6 +660,7 @@ def history_meal_page(card, day: date, plate_id: int | None):
             cls="w-full px-1 flex items-center justify-between",
         ),
         card,
+        AddFoodToEatenMeal(event_id),
         Script(
             f"(function(){{var b=document.getElementById('plate_block_{plate_id}');"
             "if(b) requestAnimationFrame(function(){ b.scrollIntoView({block:'start'}); });})();"
@@ -602,6 +677,5 @@ def history_meal_page(card, day: date, plate_id: int | None):
             flex flex-col items-center gap-4
             md:mt-7 lg:mt-7 mt-2
             md:w-md lg:w-md w-[90vw]
-            md:mb-28 lg:mb-28 mb-28
         """,
     )

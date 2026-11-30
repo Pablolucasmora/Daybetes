@@ -71,7 +71,10 @@ from DayBetes_food.domain.intake_plate import derive_plate_name
 from DayBetes_food.domain.recipe import parse_recipe_meal_types
 from DayBetes_food.time_utils import utc_now
 from DayBetes_food.errors import AuthenticationError, ConflictError, NotFoundError, ValidationError
+from DayBetes_food.routes.navigation import hx_location
+from DayBetes_food.services.eaten_meal import EATEN_MEAL_COOKIE, EATEN_MEAL_COOKIE_SECONDS, eaten_meal_from_cookie
 from DayBetes_food.routes.food.helpers import (
+    add_to_meals,
     LIST_PAGE_SIZE,
     SEARCH_PAGE_SIZE,
     _FAVORITE_MESSAGES,
@@ -240,25 +243,47 @@ def setup_browse_routes(rt):
         favs_mode: str = "",
         recipes_mode: str = "",
         meal_type: str = "",
+        eaten_meal: str = "",
     ):
         """The page opened on the view of its URL (frontend §5): `filter=fridge` is the
         From fridge button of the home page (§9.2), the rest is what Back comes back
-        to. An unknown value is a 422 (code_conventions §7.7)."""
+        to. An unknown value is a 422 (code_conventions §7.7). `eaten_meal` opens the
+        history mode on that eaten meal (§9.14)."""
         view = _food_view(filter, search_mode, food_mode, favs_mode, recipes_mode, meal_type)
         user_id = get_current_user_id()
         events, plate_options, last_used_plate, review_count, list_content = [], [], None, 0, ()
+        eaten = None
         if user_id:
             with get_connection() as connection:
-                events = list_planned_intake_events(connection, int(user_id))
+                if eaten_meal:
+                    eaten = eaten_meal_from_cookie(connection, int(user_id), eaten_meal)
+                    if eaten is None:
+                        raise NotFoundError("That meal is not in your history.")
+                events = [eaten] if eaten else add_to_meals(request, connection, int(user_id))
                 review_count = count_needs_review(connection, int(user_id))
                 # The selector shows the first meal chosen, so its plates are the
                 # ones listed (frontend_conventions.md §6).
                 if events:
                     plate_options, last_used_plate = plate_selector_options(connection, int(user_id), events[0].id)
                 list_content = _food_list_content(connection, view, parse_recipe_meal_types(view.meal_type))
-        return render_page(
+        response = render_page(
             request, food_main(view, events, plate_options, last_used_plate, review_count, list_content)
         )
+        if eaten is not None:
+            response.set_cookie(
+                EATEN_MEAL_COOKIE, str(eaten.id), max_age=EATEN_MEAL_COOKIE_SECONDS,
+                httponly=True, samesite="lax", secure=request.url.scheme == "https",
+            )
+        return response
+
+    @rt("/food/eaten_meal/{event_id}/done")
+    def post(request: Request, event_id: PathId):
+        """`Done` of the history mode: it ends and goes back to the meal (§9.14)."""
+        if request.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        response = HTMLResponse("", headers=hx_location(f"/history/event/{event_id}"))
+        response.delete_cookie(EATEN_MEAL_COOKIE)
+        return response
 
     # Tags of a food, dish or recipe on its detail page (frontend_conventions.md §9.4.1).
 
@@ -427,7 +452,7 @@ def setup_browse_routes(rt):
                     raise NotFoundError("Food not found.")
                 summary = _catalog_detail_summary(item)
                 tags_block = _entry_tags_block(connection, int(user_id), kind, entry_id) if user_id else ""
-                events = list_planned_intake_events(connection, int(user_id)) if user_id else []
+                events = add_to_meals(request, connection, int(user_id)) if user_id else []
                 plate_options, selected_plate_id = (
                     plate_selector_options(connection, int(user_id), events[0].id) if events else ([], None)
                 )
@@ -466,7 +491,7 @@ def setup_browse_routes(rt):
                     raise NotFoundError("Dish not found.")
                 summary = _manual_intake_detail_summary(manual_item)
                 tags_block = _entry_tags_block(connection, int(user_id), kind, entry_id)
-                events = list_planned_intake_events(connection, int(user_id))
+                events = add_to_meals(request, connection, int(user_id))
                 plate_options, selected_plate_id = (
                     plate_selector_options(connection, int(user_id), events[0].id) if events else ([], None)
                 )
@@ -511,7 +536,7 @@ def setup_browse_routes(rt):
             recipe_preparation = (
                 recipe_preparation_to_confirm(connection, int(user_id), recipe_portions) if can_edit else None
             )
-            events = list_planned_intake_events(connection, int(user_id)) if user_id else []
+            events = add_to_meals(request, connection, int(user_id)) if user_id else []
             # The event's plates the selector will show as selected (§7.7):
             # without this the plate selector would be born empty and would
             # only fill in when the meal changed.
@@ -719,7 +744,7 @@ def setup_browse_routes(rt):
             ))
 
     @rt("/food/plate_selector")
-    def get(request: Request, intake_event_id: str = ""):
+    def get(request: Request, intake_event_id: str = "", eaten_event_id: str = ""):
         """Plate selector for the event chosen in the meal selector (§7.7).
 
         It returns empty only when there is no event to list plates from (none

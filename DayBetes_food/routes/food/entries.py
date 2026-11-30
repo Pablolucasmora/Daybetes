@@ -11,7 +11,8 @@ from DayBetes_food.http_errors import app_error_response, request_id
 from DayBetes_food.config import ASSISTANT_ENABLED
 from DayBetes_food.domain.assistant import DRAFT_MACROS_SOURCE
 from DayBetes_food.domain.food_entry import EDIT_RETURN_REVIEW, edit_return_path, parse_edit_return
-from DayBetes_food.services.intake_event import add_quick_add_to_meal, resolve_target_event
+from DayBetes_food.services.eaten_meal import after_eaten_add, resolve_add_target
+from DayBetes_food.services.intake_event import add_quick_add_to_meal
 from DayBetes_food.database.queries import (
     get_intake_event,
     create_catalog_item,
@@ -84,6 +85,7 @@ from DayBetes_food.errors import (
     ValidationError,
 )
 from DayBetes_food.routes.food.helpers import (
+    add_to_meals,
     _ASSISTANT_DRAFT_NOTES,
     _UNKNOWN_ENTRY_TYPE,
     _add_ingredient,
@@ -1026,7 +1028,7 @@ def setup_entries_routes(rt):
         if not user_id:
             raise AuthenticationError("Your session has expired.")
         with get_connection() as connection:
-            events = list_planned_intake_events(connection, int(user_id))
+            events = add_to_meals(request, connection, int(user_id))
             plate_options, selected_plate_id = (
                 plate_selector_options(connection, int(user_id), events[0].id) if events else ([], None)
             )
@@ -1052,8 +1054,10 @@ def setup_entries_routes(rt):
         source_origin: str = "",
         intake_event_id: str = "",
         plate_id: str = "",
+        eaten_event_id: str = "",
     ):
-        """Create the quick-add row and its portion in one transaction (§11.2.3).
+        """Create the quick-add row and its portion in one transaction (§11.2.3),
+        in a planned meal or, from the history mode, an eaten one (frontend §9.14).
 
         Repeating the submit creates another quick add and another portion:
         each submit is a new row, never merged with the previous one (§9.6).
@@ -1081,10 +1085,12 @@ def setup_entries_routes(rt):
         with get_connection() as connection:
             try:
                 with connection.transaction():  # row + portion, all or nothing (§2.3)
-                    event_id, _ = resolve_target_event(connection, int(user_id), parse_optional_id(intake_event_id, "meal"))
+                    event_id, _, eaten = resolve_add_target(connection, int(user_id), intake_event_id, eaten_event_id)
                     add_quick_add_to_meal(
                         connection, int(user_id), req, event_id, parse_optional_id(plate_id, "plate")
                     )
+                    if eaten:
+                        after_eaten_add(connection, int(user_id), event_id)
             except NotFoundError:
                 return app_error_response(request, NotFoundError, "That meal no longer exists.")
             except ConflictError:

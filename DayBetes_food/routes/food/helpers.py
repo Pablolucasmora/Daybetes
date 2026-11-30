@@ -3,7 +3,7 @@ reads that prepare a view and the responses several routes return."""
 
 from fasthtml.common import *
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, time
 import difflib
 import logging
 import re
@@ -23,6 +23,7 @@ from DayBetes_food.domain.assistant import (
     recipe_draft,
 )
 from DayBetes_food.database.queries import (
+    list_planned_intake_events,
     get_assistant_message,
     list_catalog_items,
     search_off_products,
@@ -176,6 +177,9 @@ from DayBetes_food.domain.recipe import (
     parse_recipe_notes,
     parse_recipe_servings,
 )
+from DayBetes_food.domain.intake_event import ROUGH_CARBS_MAX_G
+from DayBetes_food.time_utils import local_naive_to_utc_aware
+from DayBetes_food.services.eaten_meal import EATEN_MEAL_COOKIE, eaten_meal_from_cookie
 from DayBetes_food.services.recipe import recipe_draft_foods, recipe_preparation_to_confirm
 from DayBetes_food.domain.portion_detail import portion_macro_amount
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
@@ -467,7 +471,9 @@ def _parse_recipe_add_request(form, recipe: RecipeRead, total_g: float) -> Recip
     - `plate_value` + `plate_unit`: the part that goes on the plate, in % or in g
       against `cooked_total` (empty, the amount chosen). Empty or all of it: no rest.
     """
-    event_id = parse_optional_id(form.get("intake_event_id"), "meal") or None
+    # The history mode's selector says it is an eaten meal (frontend §9.14).
+    eaten_id = parse_optional_id(form.get("eaten_event_id"), "meal") or None
+    event_id = eaten_id or parse_optional_id(form.get("intake_event_id"), "meal") or None
     plate_id = parse_optional_id(form.get("plate_id"), "plate") or None
 
     raw_amount = str(form.get("amount_value") or "").strip()
@@ -531,6 +537,7 @@ def _parse_recipe_add_request(form, recipe: RecipeRead, total_g: float) -> Recip
         containers = parse_optional_containers(form.get("leftover_containers"))
     return RecipeAddRequest(
         event_id=event_id,
+        eaten=eaten_id is not None,
         plate_id=plate_id if event_id else None,
         servings=servings,
         grams=grams,
@@ -1754,3 +1761,49 @@ def _food_view(filter, search_mode, food_mode, favs_mode, recipes_mode, meal_typ
         recipes_mode=_view_value("recipes_mode", recipes_mode, FOOD_RECIPES_TABS),
         meal_type=",".join(meal.value for meal in meal_types),
     )
+
+
+def add_to_meals(request, connection, user_id: int) -> list:
+    """The meals `Add to` offers: the eaten one of the history mode, while its
+    cookie lasts and the meal is still valid, or the planned ones (frontend §9.14)."""
+    eaten = eaten_meal_from_cookie(connection, user_id, request.cookies.get(EATEN_MEAL_COOKIE))
+    return [eaten] if eaten is not None else list_planned_intake_events(connection, user_id)
+
+
+@dataclass(frozen=True)
+class ParsedRoughForm:
+    """The fields of the Rough tab, or of a rough meal corrected in the history
+    (study §6.3, frontend §9.14), already parsed."""
+
+    carbs: float | None
+    high_fat: bool | None
+    high_protein: bool | None
+    insulin: bool
+    meal_time: datetime
+    local_time: time
+
+
+def parse_rough_form(form) -> ParsedRoughForm:
+    """Raises ValidationError with the message the form shows."""
+    raw_carbs = str(form.get("rough_carbs") or "").strip()
+    carbs = None
+    if raw_carbs:
+        carbs = _to_float(raw_carbs)
+        if carbs is None or not (0 <= carbs <= ROUGH_CARBS_MAX_G):
+            raise ValidationError(f"Carbs must be a number from 0 to {ROUGH_CARBS_MAX_G:.0f} g.")
+    try:
+        high_fat = _parse_optional_flag(form.get("rough_high_fat"))
+        high_protein = _parse_optional_flag(form.get("rough_high_protein"))
+        insulin = _parse_optional_flag(form.get("insulin")) is True
+    except ValidationError as error:
+        raise ValidationError("A field of the rough meal is not valid.") from error
+    meal_t = _parse_hhmm(str(form.get("meal_hour") or ""))
+    try:
+        meal_d = date.fromisoformat(str(form.get("meal_date") or "").strip())
+    except ValueError:
+        meal_d = None
+    if meal_t is None or meal_d is None:
+        raise ValidationError("Choose a valid date and time.")
+    # Any moment is accepted, as in the other tabs (§9.6, decision 2026-09-06).
+    meal_time = local_naive_to_utc_aware(datetime.combine(meal_d, meal_t))
+    return ParsedRoughForm(carbs, high_fat, high_protein, insulin, meal_time, meal_t)

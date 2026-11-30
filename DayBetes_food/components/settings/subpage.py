@@ -12,7 +12,7 @@ _SEARCH_ICON = NotStr(
 )
 
 # The page body under the header: no top margin, so the bar touches the top.
-SUBPAGE_CLS = "flex flex-col items-start gap-4 md:w-md lg:w-md w-full px-4 md:px-0 mx-auto md:mb-28 lg:mb-28 mb-24"
+SUBPAGE_CLS = "flex flex-col items-start gap-4 md:w-md lg:w-md w-full px-4 md:px-0 mx-auto"
 
 
 def SearchField(input_id: str, placeholder: str, **input_attrs):

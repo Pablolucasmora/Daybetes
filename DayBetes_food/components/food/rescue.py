@@ -314,11 +314,27 @@ ROUGH_RULER_STEP_G = 5
 _HIDDEN_PICKER_CLS = "absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
 
 
-def RoughForm(date_value: str, time_value: str, hidden: bool = True, date_label: str = "Today"):
+def RoughForm(
+    date_value: str,
+    time_value: str,
+    hidden: bool = True,
+    date_label: str = "Today",
+    *,
+    carbs: float | None = None,
+    high_fat: bool | None = None,
+    high_protein: bool | None = None,
+    event_id: int | None = None,
+):
     """Rough tab: a meal without detail (study_conventions.md §6.3). The carbs
     guess is the big number in the middle, with a ruler under it; then
     whether it was fatty or rich in protein, and a bar with insulin and the
-    time. It has to be filled in seconds, so there is nothing else (§9.6)."""
+    time. It has to be filled in seconds, so there is nothing else (§9.6).
+
+    With `event_id` it corrects that meal from the history (frontend §9.14):
+    filled in, without the insulin (corrected in its injections) and saved
+    with `Save`."""
+    editing = event_id is not None
+    carbs_text = "" if carbs is None else f"{carbs:g}"
     return Form(
         Div(
             Label(
@@ -326,6 +342,7 @@ def RoughForm(date_value: str, time_value: str, hidden: bool = True, date_label:
                     type="text",
                     name="rough_carbs",
                     id="rough_carbs_input",
+                    value=carbs_text,
                     inputmode="decimal",
                     placeholder="?",
                     autocomplete="off",
@@ -337,7 +354,7 @@ def RoughForm(date_value: str, time_value: str, hidden: bool = True, date_label:
                     onfocus="this.select();",
                     # As wide as what is typed, so the number and "g carbs"
                     # stay centred together (static/js/rescue.js sizes it).
-                    style="width:1.3ch",
+                    style=f"width:{max(1, len(carbs_text)) + 0.3}ch",
                     cls=(
                         "min-w-0 bg-transparent text-center text-5xl font-bold leading-none text-ink tabular-nums "
                         "placeholder:text-line focus:outline-none"
@@ -370,14 +387,16 @@ def RoughForm(date_value: str, time_value: str, hidden: bool = True, date_label:
             cls="rough_ruler",
         ),
         Div(
-            TriStateSegment("rough_high_fat", "High fat", "fats"),
-            TriStateSegment("rough_high_protein", "High protein", "proteins"),
+            TriStateSegment("rough_high_fat", "High fat", "fats", high_fat),
+            TriStateSegment("rough_high_protein", "High protein", "proteins", high_protein),
             cls="flex flex-col gap-2.5",
         ),
         # Insulin and the time share one bar: a white box with the line border
         # of the cart's fields, the cart's own checkbox and the time as text.
         Div(
-            Label(
+            Span("When", cls="text-sm font-medium text-gray-900")
+            if editing
+            else Label(
                 Span(
                     Input(type="checkbox", name="insulin", value="true", aria_label="Insulin", cls=CHECKBOX_CLS),
                     check_icon(),
@@ -409,12 +428,16 @@ def RoughForm(date_value: str, time_value: str, hidden: bool = True, date_label:
             cls="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3 py-2.5",
         ),
         Div(id="rough_form_error", cls="empty:hidden"),
-        Div(
-            modal_secondary_button("Cancel", onclick=close_modal_js(RESCUE_MODAL_ID), cls="w-full"),
-            modal_confirm_button("Log rough meal", onclick="this.form.requestSubmit();", cls="w-full"),
-            cls="grid grid-cols-2 gap-2",
+        (
+            modal_confirm_button("Save", onclick="this.form.requestSubmit();", cls="w-full")
+            if editing
+            else Div(
+                modal_secondary_button("Cancel", onclick=close_modal_js(RESCUE_MODAL_ID), cls="w-full"),
+                modal_confirm_button("Log rough meal", onclick="this.form.requestSubmit();", cls="w-full"),
+                cls="grid grid-cols-2 gap-2",
+            )
         ),
-        hx_post="/food/rescue/rough",
+        hx_post=f"/history/rough/{event_id}" if editing else "/food/rescue/rough",
         hx_target="#rough_form_error",
         hx_swap="innerHTML",
         data_skip_page_loading="true",
@@ -510,6 +533,7 @@ def RescueLine(entry_type: str, entry_id: int, name: str, serving_g: float | Non
                     required=True,
                     placeholder="0",
                     aria_label="Amount",
+                    onfocus="this.select()",
                     cls="web_input w-full min-w-0 border-0 bg-white text-center text-sm font-semibold py-1 focus:scale-100 focus:shadow-none",
                 ),
                 Button("+", type="button", aria_label="More", data_rescue_step="1", cls=_STEP_BUTTON_CLS),

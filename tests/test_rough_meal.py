@@ -105,7 +105,7 @@ def _rough_meal(carbs):
     return SimpleNamespace(event=event, plates=[], portions=[], totals={"carbs": None})
 
 
-def test_a_rough_meal_in_the_history_shows_its_guess_and_opens_nothing(app_config):
+def test_a_rough_meal_in_the_history_shows_its_guess_and_opens_its_detail(app_config):
     from fasthtml.common import to_xml
 
     from DayBetes_food.components.history.history_page import MealRow, meal_name, rough_carbs_text
@@ -116,4 +116,5 @@ def test_a_rough_meal_in_the_history_shows_its_guess_and_opens_nothing(app_confi
     assert rough_carbs_text(_rough_meal(None).event) == "≈ ?"
     html = to_xml(MealRow(meal))
     assert "Rough" in html
-    assert "hx-get" not in html
+    # Its row opens its own detail, to correct it (frontend §9.14, 2026-11-30).
+    assert 'hx-get="/history/event/' in html

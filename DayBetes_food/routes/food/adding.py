@@ -8,6 +8,7 @@ from DayBetes_food.routes.navigation import hx_location
 from DayBetes_food.auth.context import get_current_user_id
 from DayBetes_food.components.ui import render_fragment
 from DayBetes_food.http_errors import app_error_response
+from DayBetes_food.services.eaten_meal import after_eaten_add, reject_leftovers_in_eaten_meal, resolve_add_target
 from DayBetes_food.services.fridge import (
     create_fridge_container,
     list_fridge_items,
@@ -73,6 +74,7 @@ from DayBetes_food.services.recipe import add_base_recipe_portions, add_recipe_t
 from DayBetes_food.domain.fridge import FridgeContent, FridgeStoreCommand, parse_optional_containers
 from DayBetes_food.time_utils import local_naive_to_utc_aware, local_now, utc_now
 from DayBetes_food.errors import AuthenticationError, ConflictError, NotFoundError, ValidationError
+from DayBetes_food.routes.food.helpers import parse_rough_form
 from DayBetes_food.routes.food.helpers import (
     _MEAL_CONFIRMED,
     _PLATE_DISPLAY_TOLERANCE_G,
@@ -321,27 +323,12 @@ def setup_adding_routes(rt):
         if request.headers.get("HX-Request") != "true":
             return HTMLResponse(status_code=403)
         form = await request.form()
-        raw_carbs = str(form.get("rough_carbs") or "").strip()
-        carbs = None
-        if raw_carbs:
-            carbs = _to_float(raw_carbs)
-            if carbs is None or not (0 <= carbs <= ROUGH_CARBS_MAX_G):
-                return _rough_error(f"Carbs must be a number from 0 to {ROUGH_CARBS_MAX_G:.0f} g.")
         try:
-            high_fat = _parse_optional_flag(form.get("rough_high_fat"))
-            high_protein = _parse_optional_flag(form.get("rough_high_protein"))
-            insulin = _parse_optional_flag(form.get("insulin")) is True
-        except ValidationError:
-            return _rough_error("A field of the rough meal is not valid.")
-        meal_t = _parse_hhmm(str(form.get("meal_hour") or ""))
-        try:
-            meal_d = date.fromisoformat(str(form.get("meal_date") or "").strip())
-        except ValueError:
-            meal_d = None
-        if meal_t is None or meal_d is None:
-            return _rough_error("Choose a valid date and time.")
-        # Any moment is accepted, as in the other tabs (§9.6, decision 2026-09-06).
-        meal_time = local_naive_to_utc_aware(datetime.combine(meal_d, meal_t))
+            rough = parse_rough_form(form)
+        except ValidationError as error:
+            return _rough_error(str(error))
+        carbs, high_fat, high_protein, insulin = rough.carbs, rough.high_fat, rough.high_protein, rough.insulin
+        meal_time, meal_t = rough.meal_time, rough.local_time
 
         user_id = get_current_user_id()
         if not user_id:
@@ -387,8 +374,10 @@ def setup_adding_routes(rt):
         amount_method: str | None = None,
         leftover_location: str = "",
         leftover_containers: str = "",
+        eaten_event_id: str = "",
     ):
-        """Add a food or a recipe from its page to a planned event.
+        """Add a food or a recipe from its page to a planned event, or to an eaten
+        one from the history mode (frontend §9.14).
 
         The form sends what the user typed, value + unit, and the server
         converts it (measurement_conventions.md 11, decision 2026-09-22):
@@ -491,7 +480,7 @@ def setup_adding_routes(rt):
 
             try:
                 with connection.transaction():
-                    event_id, _ = resolve_target_event(connection, int(user_id), parse_optional_id(intake_event_id, "meal"))
+                    event_id, _, eaten = resolve_add_target(connection, int(user_id), intake_event_id, eaten_event_id)
                     event_data = get_intake_event(connection, int(user_id), event_id)
                     offset_minutes = new_plate_offset_minutes(event_data)
 
@@ -504,6 +493,7 @@ def setup_adding_routes(rt):
                     # fridge, as the page says (measurement §4.8.5). The split is
                     # weighed when the plate was given in grams, by eye in % (study §6.3).
                     leftover_grams = total_grams - plated_grams
+                    reject_leftovers_in_eaten_meal(eaten, leftover_grams > _PLATE_DISPLAY_TOLERANCE_G)
                     split_method = (
                         None
                         if leftover_grams <= _PLATE_DISPLAY_TOLERANCE_G
@@ -552,6 +542,8 @@ def setup_adding_routes(rt):
                                 ),
                             ),
                         )
+                    if eaten:
+                        after_eaten_add(connection, int(user_id), event_id)
             except NotFoundError:
                 # Another user's or an archived intake_event_id: a nonexistent
                 # resource (§5.4), not a server failure (finding 23).
@@ -560,7 +552,7 @@ def setup_adding_routes(rt):
                 # The event is no longer 'planned'.
                 return app_error_response(request, ConflictError, "That meal has already been confirmed.")
             except ValidationError as error:
-                if "ripeness" in error.fields:
+                if "ripeness" in error.fields or "fridge" in str(error):
                     return render_fragment(P(str(error), cls="text-red-700"))
                 return render_fragment(P("Could not log this food: check the amounts.", cls="text-red-700"))
             return HTMLResponse("", headers=hx_location("/food"))
@@ -651,7 +643,7 @@ def setup_adding_routes(rt):
         return HTMLResponse("", headers={"HX-Trigger": json.dumps({"fridgeStored": {"location": storage.value}})})
 
     @rt("/add_food/{food_id}")
-    def post(request: Request, food_id: PathId, intake_event_id: str = "", plate_id: str = ""):
+    def post(request: Request, food_id: PathId, intake_event_id: str = "", plate_id: str = "", eaten_event_id: str = ""):
         if request.headers.get("HX-Request") != "true":
             return HTMLResponse(status_code=403)
 
@@ -670,7 +662,9 @@ def setup_adding_routes(rt):
             )
             try:
                 with connection.transaction():
-                    event_id, meal_created = resolve_target_event(connection, int(user_id), parse_optional_id(intake_event_id, "meal"))
+                    event_id, meal_created, eaten = resolve_add_target(
+                        connection, int(user_id), intake_event_id, eaten_event_id
+                    )
                     event_data = get_intake_event(connection, int(user_id), event_id)
                     offset_minutes = new_plate_offset_minutes(event_data)
                     target_plate_id = resolve_event_plate(
@@ -690,6 +684,8 @@ def setup_adding_routes(rt):
                         ),
                         commit=False,
                     )
+                    if eaten:
+                        after_eaten_add(connection, int(user_id), event_id)
             except NotFoundError:
                 return app_error_response(request, NotFoundError, "That meal no longer exists.")
             except ConflictError:
@@ -702,7 +698,7 @@ def setup_adding_routes(rt):
             return HTMLResponse("", headers={"HX-Trigger": json.dumps(trigger)})
 
     @rt("/add_manual_intake/{manual_intake_id}")
-    def post(request: Request, manual_intake_id: PathId, intake_event_id: str = "", plate_id: str = ""):
+    def post(request: Request, manual_intake_id: PathId, intake_event_id: str = "", plate_id: str = "", eaten_event_id: str = ""):
         if request.headers.get("HX-Request") != "true":
             return HTMLResponse(status_code=403)
 
@@ -721,7 +717,9 @@ def setup_adding_routes(rt):
             )
             try:
                 with connection.transaction():
-                    event_id, meal_created = resolve_target_event(connection, int(user_id), parse_optional_id(intake_event_id, "meal"))
+                    event_id, meal_created, eaten = resolve_add_target(
+                        connection, int(user_id), intake_event_id, eaten_event_id
+                    )
                     event_data = get_intake_event(connection, int(user_id), event_id)
                     offset_minutes = new_plate_offset_minutes(event_data)
                     target_plate_id = resolve_event_plate(
@@ -741,6 +739,8 @@ def setup_adding_routes(rt):
                         ),
                         commit=False,
                     )
+                    if eaten:
+                        after_eaten_add(connection, int(user_id), event_id)
             except NotFoundError:
                 return app_error_response(request, NotFoundError, "That meal no longer exists.")
             except ConflictError:
@@ -760,6 +760,7 @@ def setup_adding_routes(rt):
         amount_unit: str = AmountInputUnit.PERCENT.value,
         intake_event_id: str = "",
         plate_id: str = "",
+        eaten_event_id: str = "",
     ):
         """Take a part of a container into the meal and plate of the Food header
         (measurement_conventions.md §4.8.3, frontend §9.8). It is discounted now and
@@ -775,6 +776,9 @@ def setup_adding_routes(rt):
         user_id = get_current_user_id()
         if not user_id:
             return app_error_response(request, AuthenticationError, "Your session has expired.")
+        if eaten_event_id:
+            # The fridge is for now, not for a past meal (frontend §9.14).
+            return render_fragment(ModalFormError("The fridge cannot add to a past meal: press Done first."))
         try:
             unit = AmountInputUnit((amount_unit or "").strip())
         except ValueError:

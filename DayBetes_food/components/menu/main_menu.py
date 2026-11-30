@@ -23,7 +23,7 @@ def main_menu(user, latest_event, portions, pens, brands, review_count: int = 0,
                           default_pen_id=default_pen_id,
                       ),
                       cls="""
-                      md:mt-36 lg:mt-36 mt-28 pb-40
+                      md:mt-36 lg:mt-36 mt-28
                       flex flex-col items-center justify-center
                       gap-4
                       """)
