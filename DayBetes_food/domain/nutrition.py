@@ -159,6 +159,63 @@ def validate_nutrient_relations(values: NutrientValues) -> None:
             )
 
 
+# What an AI estimate always brings (measurement_conventions.md §5.6): every
+# nutrient but the energy, which the server computes.
+AI_ESTIMATE_NUTRIENTS = (
+    "carbs_100g",
+    "sugars_100g",
+    "fats_100g",
+    "saturated_100g",
+    "proteins_100g",
+    "fiber_100g",
+    "caffeine",
+    "alcohol",
+)
+# Regulation (EU) 1169/2011, annex XIV: kcal per gram (measurement §5.6).
+_KCAL_PER_GRAM = {"carbs_100g": 4, "fats_100g": 9, "proteins_100g": 4, "fiber_100g": 2, "alcohol": 7}
+# The grams that cannot add up to more than 100 g in 100 g of food.
+_MASS_NUTRIENTS = ("carbs_100g", "fats_100g", "proteins_100g", "fiber_100g", "alcohol")
+
+
+def estimated_kcal_100g(values: NutrientValues) -> float:
+    """kcal per 100 g from the macros of a complete estimate, rounded to 0.1."""
+    return round(sum(getattr(values, field) * factor for field, factor in _KCAL_PER_GRAM.items()), 1)
+
+
+def complete_ai_estimate(values: NutrientValues) -> NutrientValues:
+    """An AI estimate with every nutrient and its computed energy (§5.6).
+
+    Raises:
+        ValidationError: a nutrient is missing, or the macros weigh more than
+            the food.
+    """
+    missing = [field for field in AI_ESTIMATE_NUTRIENTS if getattr(values, field) is None]
+    if missing:
+        raise ValidationError(
+            "An estimate needs every nutrient (a real 0 is fine): missing "
+            + ", ".join(_FIELD_LABELS.get(field, field) for field in missing)
+            + ".",
+            fields={field: "required" for field in missing},
+        )
+    validate_nutrient_relations(values)
+    mass = sum(getattr(values, field) for field in _MASS_NUTRIENTS)
+    if mass > 100:
+        raise ValidationError(
+            f"Carbs, fats, proteins, fiber and alcohol add up to {_display_number(mass)} g per 100 g: "
+            "more than the food itself. Check the values.",
+            fields={"carbs_100g": "relation"},
+        )
+    return NutrientValues(**{**values.__dict__, "calories_100g": estimated_kcal_100g(values)})
+
+
+def with_estimated_kcal(values: NutrientValues) -> NutrientValues:
+    """The computed energy of an estimate when every nutrient is there; as it is
+    otherwise. For drafts saved before the rule, read again by their forms."""
+    if any(getattr(values, field) is None for field in AI_ESTIMATE_NUTRIENTS):
+        return values
+    return NutrientValues(**{**values.__dict__, "calories_100g": estimated_kcal_100g(values)})
+
+
 def parse_nutrients(raw: Mapping[str, str | None]) -> NutrientValues:
     """Parse the nine fields from visible form inputs + relations."""
     values = {}

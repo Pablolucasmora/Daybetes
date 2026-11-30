@@ -27,6 +27,7 @@ from DayBetes_food.database.queries import (
     list_consumed_intake_events_since,
     list_portions_by_events,
     apply_plate_offset_to_portions,
+    correct_quick_add_estimate,
     count_similar_quick_adds,
     create_catalog_item,
     create_food_brand,
@@ -40,7 +41,10 @@ from DayBetes_food.database.queries import (
     get_intake_event,
     get_manual_intake,
     get_mention_suggestions,
+    get_estimate_reference,
+    get_owned_quick_add,
     get_usual_preparation,
+    list_estimate_references,
     save_menu_items,
     search_menu_items,
     get_off_product_by_code,
@@ -94,8 +98,13 @@ from DayBetes_food.domain.assistant import (
     usual_meals,
     parse_quick_replies,
     DRAFT_MACROS_SOURCE,
+    ESTIMATE_REFERENCE_DAYS,
+    ESTIMATE_REFERENCES_MAX,
     REPEAT_MIN_COUNT,
     REPEAT_WINDOW_DAYS,
+    dish_from_ingredients,
+    ingredients_note,
+    parse_estimate_ingredients,
     RepeatSaveAs,
     food_draft_extras,
     food_draft_prefill,
@@ -117,6 +126,7 @@ from DayBetes_food.domain.constants import (
     AssistantDraftSource,
     ConservationMethod,
     CookingMethod,
+    EstimateBasis,
     FoodCategory,
     FoodEntryType,
     FoodPhysicalState,
@@ -162,7 +172,13 @@ from DayBetes_food.domain.manual_intake import (
     parse_quick_add_weight,
     require_carbs,
 )
-from DayBetes_food.domain.nutrition import nutrients_from_totals
+from DayBetes_food.domain.nutrition import (
+    AI_ESTIMATE_NUTRIENTS,
+    NutrientValues,
+    complete_ai_estimate,
+    nutrients_from_totals,
+    validate_nutrient_relations,
+)
 from DayBetes_food.domain.portion_detail import (
     USUAL_PREPARATION_DAYS,
     PortionDetailCreate,
@@ -301,7 +317,10 @@ TOOL_DEFINITIONS = [
         "search_my_foods",
         "Search the user's own foods, dishes and recipes (what they see in DayBetes). "
         "Favorites and the most eaten come first. Returns at most 5 rows: id, type, name, "
-        "brand or origin, carbs per 100 g and serving in grams. Always try this first.",
+        "brand or origin, carbs per 100 g and serving in grams. Always try this first. Also "
+        "past_estimates: your earlier estimates of dishes the user has not saved, one per dish "
+        "and place, with their values per 100 g. One of the same place is reused with "
+        "add_estimate reference_id; one of another place is only a starting point.",
         {"query": {"type": "string", "description": "A few words of the food name, in the user's language."}},
     ),
     _tool(
@@ -407,24 +426,69 @@ TOOL_DEFINITIONS = [
     ),
     _tool(
         "add_estimate",
-        "Last resort, when the food is in none of the databases: add your own estimate as a "
-        "quick add. Weight and carbs are required. Every macro is the total of what was "
-        "eaten, not per 100 g. Leave a macro null when you cannot estimate it; never write "
-        "0 for an unknown value.",
+        "Last resort, when the food is in none of the databases and the user has not saved it: "
+        "add your own estimate as a quick add, with weight_g. One of three ways. (1) reference_id: "
+        "an earlier estimate of the same dish at the same place (past_estimates of "
+        "search_my_foods); its values are reused, so give only the weight and null the "
+        "nutrients. (2) ingredients, when the user says what it has: each with its percent of "
+        "the dish's weight as eaten (adding up to 100) and its ciqual_code from "
+        "search_reference_foods, the entry as it is in the dish (cooked pasta, fried potatoes); "
+        "values_100g only for what Ciqual lacks or for an ingredient without a code; and "
+        "caffeine_mg of the whole. (3) Otherwise the totals of what was eaten, not per 100 g: "
+        "every nutrient, a real 0 where there is none, never null. The server computes the "
+        "energy. To improve a reference with ingredients, send reference_id and ingredients; "
+        "if it was already estimated from ingredients, first ask the user with offer_replies "
+        "and send update_reference true only after a yes. different_dish true only when the "
+        "user says it is another dish with the same name.",
         {
             "name": {"type": "string"},
             "weight_g": {"type": "number"},
-            "carbs_g": {"type": "number"},
             "pieces": {
                 "type": ["integer", "null"],
                 "description": "How many separate pieces the user counted (2 croquetas: 2), so +1 adds one piece.",
             },
+            "reference_id": {
+                "type": ["integer", "null"],
+                "description": "id of a past_estimates entry of the same dish and place: its values are reused.",
+            },
+            "ingredients": {
+                "type": ["array", "null"],
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "ciqual_code": _NULLABLE_TEXT,
+                        "percent": {"type": "number", "description": "Share of the dish's weight as eaten."},
+                        "values_100g": {
+                            "type": ["object", "null"],
+                            "properties": {
+                                "carbs_100g": _NULLABLE_NUMBER,
+                                "sugars_100g": _NULLABLE_NUMBER,
+                                "fats_100g": _NULLABLE_NUMBER,
+                                "saturated_100g": _NULLABLE_NUMBER,
+                                "proteins_100g": _NULLABLE_NUMBER,
+                                "fiber_100g": _NULLABLE_NUMBER,
+                                "alcohol_g_100g": _NULLABLE_NUMBER,
+                            },
+                        },
+                    },
+                    "required": ["name", "percent"],
+                },
+            },
+            "update_reference": {
+                "type": ["boolean", "null"],
+                "description": "True only after the user said yes to updating a reference already made from ingredients.",
+            },
+            "different_dish": {
+                "type": ["boolean", "null"],
+                "description": "True only when the user says it is another dish with the name of an earlier estimate.",
+            },
+            "carbs_g": _NULLABLE_NUMBER,
             "sugars_g": _NULLABLE_NUMBER,
             "fats_g": _NULLABLE_NUMBER,
             "saturated_g": _NULLABLE_NUMBER,
             "proteins_g": _NULLABLE_NUMBER,
             "fiber_g": _NULLABLE_NUMBER,
-            "calories_kcal": _NULLABLE_NUMBER,
             "caffeine_mg": _NULLABLE_NUMBER,
             "alcohol_g": {
                 "type": ["number", "null"],
@@ -452,8 +516,9 @@ TOOL_DEFINITIONS = [
         "source ciqual or open_food_facts: give the code from search_reference_foods; the "
         "form takes the macros from there, so null them. source label: transcribe a "
         "nutrition label from a photo, per 100 g as printed. source estimate: your own "
-        "estimate, only when the user asks for it. With label and estimate, name and "
-        "carbs_100g are required and an unknown nutrient is null, never 0. With any "
+        "estimate, only when the user asks for it. Name and carbs_100g are required. With "
+        "label, a nutrient it does not print is null, never 0; with estimate, give every "
+        "nutrient (a real 0 where there is none) and the server computes the energy. With any "
         "source, also fill category, subtype, initial_state and, for foods weighed raw "
         "that change weight when cooked (rice, pasta, legumes, grains), cooking_factor "
         "(cooked/raw weight); serving_g only if the label prints it or the user says it, "
@@ -494,8 +559,9 @@ TOOL_DEFINITIONS = [
         "without a meal, or when the user asks to review it first (otherwise add_new_dish). A "
         "dish is food someone else prepared (a bar, a restaurant, grandma) or anything the "
         "user calls \"manual\" and wants to keep for next time. Macros per 100 g; name and "
-        "carbs_100g required, an unknown nutrient null, never 0. macros_source: ai_estimate "
-        "when you estimate them, own_estimate when the user gives them, official when they "
+        "carbs_100g required. With ai_estimate, every nutrient (a real 0 where there is none; "
+        "the server computes the energy); from another source, one it lacks is null, never 0. "
+        "macros_source: ai_estimate when you estimate them, own_estimate when the user gives them, official when they "
         "come from the place's menu or website, label from a label. origin: who or where "
         "made it. serving_g: the usual serving. glycemic_index, ig_confidence, "
         "macros_confidence (0 low, 1 medium, 2 high), default_amount_method and favorite "
@@ -579,10 +645,20 @@ TOOL_DEFINITIONS = [
         "update_food",
         "Correct a food already in the meal of this conversation (food_id from the context "
         "or show_meal): its grams, how the amount was obtained, its offset or how it was "
-        "prepared. Omit or null what does not change.",
+        "prepared. For a quick add you estimated, also the values the user corrects, as "
+        "totals of the row's amount (\"it had 30 g of carbs\": carbs_g 30); the rest stay. "
+        "Omit or null what does not change.",
         {
             "food_id": {"type": "integer"},
             "grams": _NULLABLE_NUMBER,
+            "carbs_g": _NULLABLE_NUMBER,
+            "sugars_g": _NULLABLE_NUMBER,
+            "fats_g": _NULLABLE_NUMBER,
+            "saturated_g": _NULLABLE_NUMBER,
+            "proteins_g": _NULLABLE_NUMBER,
+            "fiber_g": _NULLABLE_NUMBER,
+            "caffeine_mg": _NULLABLE_NUMBER,
+            "alcohol_g": _NULLABLE_NUMBER,
             "amount_method": _nullable_enum(AmountMethod),
             "offset_minutes": _OFFSET,
             "eaten_time": _EATEN_TIME,
@@ -597,7 +673,8 @@ TOOL_DEFINITIONS = [
         "One plate unless the user splits it into courses. Each ingredient is either one "
         "of the user's foods or dishes (entry_type and entry_id from search_my_foods or a "
         "\"/\" mention) or, only when the user calls it \"manual\" or \"quick add\", a "
-        "new_dish with your estimated totals for its grams. Before this, a missing "
+        "new_dish with your estimated totals for its grams (with ai_estimate, every "
+        "nutrient, a real 0 where there is none). Before this, a missing "
         "generic or packaged food must be saved with draft_new_food. Preparation as in "
         "add_food: only what the user said, null the rest.",
         {
@@ -635,6 +712,8 @@ TOOL_DEFINITIONS = [
                                                     "proteins_g": _NULLABLE_NUMBER,
                                                     "fiber_g": _NULLABLE_NUMBER,
                                                     "calories_kcal": _NULLABLE_NUMBER,
+                                                    "caffeine_mg": _NULLABLE_NUMBER,
+                                                    "alcohol_g": _NULLABLE_NUMBER,
                                                     "macros_source": {
                                                         "type": "string",
                                                         "enum": ["ai_estimate", "own_estimate"],
@@ -670,8 +749,9 @@ TOOL_DEFINITIONS = [
         "of draft_new_food whenever there is a meal; the user reviews the food later. source "
         "ciqual or open_food_facts: the code from search_reference_foods, and the macros come "
         "from there (null them). source label: transcribe the label of a photo, per 100 g. "
-        "source estimate: your own estimate per 100 g, when it is in no database. Always "
-        "give category and subtype; an unknown nutrient is null, never 0. The amount, "
+        "source estimate: your own estimate per 100 g, when it is in no database, with every "
+        "nutrient (a real 0 where there is none; the server computes the energy). With label, "
+        "a nutrient it does not print is null, never 0. Always give category and subtype. The amount, "
         "amount_method, plate and preparation work as in add_food.",
         {
             "source": {"type": "string", "enum": [source.value for source in AssistantDraftSource]},
@@ -710,7 +790,8 @@ TOOL_DEFINITIONS = [
         "Create a provisional dish and add it to the meal of this conversation in one step: "
         "food someone else prepared (a bar, a restaurant, a relative) that the user wants to "
         "keep, or that repeat_count says they eat often. The user reviews it later. Macros "
-        "per 100 g, as in draft_manual_intake; origin: who or where made it. The amount, "
+        "per 100 g, as in draft_manual_intake; with ai_estimate, every nutrient (a real 0 where "
+        "there is none) and the server computes the energy; origin: who or where made it. The amount, "
         "amount_method, plate and preparation work as in add_food.",
         {
             "name": {"type": "string"},
@@ -725,6 +806,8 @@ TOOL_DEFINITIONS = [
             "saturated_100g": _NULLABLE_NUMBER,
             "proteins_100g": _NULLABLE_NUMBER,
             "fiber_100g": _NULLABLE_NUMBER,
+            "caffeine_mg_100g": _NULLABLE_NUMBER,
+            "alcohol_g_100g": _NULLABLE_NUMBER,
             "macros_source": {"type": "string", "enum": [m.value for m in MANUAL_DRAFT_MACROS_SOURCES]},
             "grams": _NULLABLE_NUMBER,
             "servings": _NULLABLE_NUMBER,
@@ -893,7 +976,31 @@ def _search_my_foods(ctx: ToolContext, tool_input: dict) -> dict:
                 }
             )
             for row in rows
+        ],
+        # Earlier estimates of dishes not saved (§8.12, "Referencias de estimación").
+        "past_estimates": [
+            _compact(
+                {
+                    "reference_id": reference.id,
+                    "name": reference.name,
+                    "origin": reference.origin,
+                    "basis": reference.estimate_basis.value,
+                    "date": f"{to_local(reference.created_at):%Y-%m-%d}",
+                    "carbs_100g": _round(reference.carbs_100g),
+                    "sugars_100g": _round(reference.sugars_100g),
+                    "fats_100g": _round(reference.fats_100g),
+                    "saturated_100g": _round(reference.saturated_100g),
+                    "proteins_100g": _round(reference.proteins_100g),
+                    "fiber_100g": _round(reference.fiber_100g),
+                    "caffeine_mg_100g": _round(reference.caffeine),
+                    "alcohol_g_100g": _round(reference.alcohol),
+                }
+            )
+            for reference in list_estimate_references(
+                ctx.connection, ctx.user_id, query, ESTIMATE_REFERENCE_DAYS, ESTIMATE_REFERENCES_MAX
+            )
         ]
+        or None,
     }
 
 
@@ -1282,8 +1389,9 @@ def _add_recipe(ctx: ToolContext, tool_input: dict) -> dict:
     return {TOOL_RESULT_ADDED: _compact({"name": recipe.name, "servings": servings, "kind": "recipe"})}
 
 
+# A whole-dish estimate: the totals of what was eaten, every nutrient (§8.12,
+# "Estimaciones completas"); the energy is computed (measurement §5.6).
 _ESTIMATE_TOTALS = {
-    "calories_100g": "calories_kcal",
     "carbs_100g": "carbs_g",
     "sugars_100g": "sugars_g",
     "fats_100g": "fats_g",
@@ -1295,29 +1403,164 @@ _ESTIMATE_TOTALS = {
 }
 
 
-def _add_estimate(ctx: ToolContext, tool_input: dict) -> dict:
-    weight = tool_number(tool_input.get("weight_g"), "weight_g", required=True)
+def _estimate_totals(tool_input: dict, names) -> dict:
+    """Field per 100 g -> the model's total, for the given tool input names."""
     totals = {}
     for field_100g, input_name in _ESTIMATE_TOTALS.items():
-        value = tool_number(tool_input.get(input_name), input_name, required=(input_name == "carbs_g"))
+        if input_name not in names:
+            continue
+        value = tool_number(tool_input.get(input_name), input_name)
         if value is not None and value < 0:
             raise ToolInputError(f"{input_name} cannot be negative.")
         totals[field_100g] = value
+    return totals
+
+
+def _same_place(first: str | None, second: str | None) -> bool:
+    """The same `origin` for an estimate group (§8.12): ignoring case, and two
+    empty ones are the same place."""
+    return (first or "").lower() == (second or "").lower()
+
+
+def _reference_text(reference) -> str:
+    when = to_local(reference.created_at)
+    return (
+        f"id {reference.id}, {reference.name}"
+        + (f" ({reference.origin})" if reference.origin else "")
+        + f", {reference.estimate_basis.value}, {when:%Y-%m-%d}, {_round(reference.carbs_100g)} g carbs per 100 g"
+    )
+
+
+def _reference_nutrients(reference) -> NutrientValues:
+    return NutrientValues(
+        calories_100g=reference.calories_100g,
+        carbs_100g=reference.carbs_100g,
+        sugars_100g=reference.sugars_100g,
+        fats_100g=reference.fats_100g,
+        saturated_100g=reference.saturated_100g,
+        proteins_100g=reference.proteins_100g,
+        fiber_100g=reference.fiber_100g,
+        caffeine=reference.caffeine,
+        alcohol=reference.alcohol,
+    )
+
+
+def _estimate_reference(ctx: ToolContext, tool_input: dict, name: str, origin: str | None):
+    """The reference an estimate reuses or improves (§8.12, "Referencias de
+    estimación"), or None to start a group.
+
+    Raises:
+        ToolInputError: an unknown reference or one of another place; or no
+            reference given when there is one of this dish here.
+    """
+    reference_id = tool_input.get("reference_id")
+    if reference_id is not None:
+        reference = get_estimate_reference(ctx.connection, ctx.user_id, tool_id(reference_id, "reference_id"))
+        if reference is None:
+            raise ToolInputError(
+                f"There is no earlier estimate {reference_id}: take reference_id from past_estimates of search_my_foods."
+            )
+        if not _same_place(reference.origin, origin):
+            raise ToolInputError(
+                f"Estimate {reference.id} is of another place ({reference.origin or 'no origin'}): use its values "
+                "only as a starting point, with reference_id null."
+            )
+        return reference
+    if tool_bool(tool_input.get("different_dish"), "different_dish"):
+        return None
+    same = [
+        reference
+        for reference in list_estimate_references(
+            ctx.connection, ctx.user_id, name, ESTIMATE_REFERENCE_DAYS, ESTIMATE_REFERENCES_MAX
+        )
+        if _same_place(reference.origin, origin)
+    ]
+    if same:
+        raise ToolInputError(
+            "There is an earlier estimate of this dish here: "
+            + "; ".join(_reference_text(reference) for reference in same)
+            + ". Reuse it with its reference_id (add ingredients only to improve it), or send "
+            "different_dish true if the user says it is another dish."
+        )
+    return None
+
+
+def _ingredient_estimate(ctx: ToolContext, tool_input: dict, weight_g: float) -> tuple[NutrientValues, tuple]:
+    """The values per 100 g of a dish from its ingredients (measurement §5.6)."""
+    ingredients = parse_estimate_ingredients(tool_input.get("ingredients"))
+    references = {}
+    for ingredient in ingredients:
+        if ingredient.ciqual_code is None or ingredient.ciqual_code in references:
+            continue
+        food = get_ciqual_food(ctx.connection, ingredient.ciqual_code)
+        if food is None:
+            raise ToolInputError(
+                f"There is no Ciqual food {ingredient.ciqual_code} ({ingredient.name}): take the code from "
+                "search_reference_foods, or give its values_100g without a code."
+            )
+        references[ingredient.ciqual_code] = food
+    caffeine = tool_number(tool_input.get("caffeine_mg"), "caffeine_mg")
+    if caffeine is None or caffeine < 0:
+        raise ToolInputError("Give caffeine_mg of the whole dish (0 if it has none): Ciqual has no caffeine.")
+    return dish_from_ingredients(ingredients, references, caffeine * 100 / weight_g), ingredients
+
+
+def _add_estimate(ctx: ToolContext, tool_input: dict) -> dict:
+    weight = tool_number(tool_input.get("weight_g"), "weight_g", required=True)
     try:
         weight_g = parse_quick_add_weight(weight)
-        nutrients = nutrients_from_totals(totals, weight_g)
+        name = parse_manual_intake_name(tool_input.get("name"))
+        origin = parse_manual_intake_origin(tool_input.get("origin"))
+        note = parse_manual_intake_description(tool_input.get("note"))
+        homemade = tool_bool(tool_input.get("homemade"), "homemade")
+        update_reference = bool(tool_bool(tool_input.get("update_reference"), "update_reference"))
+        reference = _estimate_reference(ctx, tool_input, name, origin)
+        description = note
+        if tool_input.get("ingredients") is not None:
+            if reference is not None and reference.estimate_basis is EstimateBasis.USER_CORRECTED:
+                raise ToolInputError(
+                    f"The user corrected this dish ({_reference_text(reference)}): reuse it with reference_id "
+                    "and no ingredients; their correction wins."
+                )
+            if reference is not None and reference.estimate_basis is EstimateBasis.INGREDIENTS and not update_reference:
+                raise ToolInputError(
+                    f"This dish was already estimated from its ingredients ({_reference_text(reference)}). Ask "
+                    "the user with offer_replies whether to update it with these; send update_reference true "
+                    "only after a yes. Otherwise reuse it with reference_id and no ingredients."
+                )
+            nutrients, ingredients = _ingredient_estimate(ctx, tool_input, weight_g)
+            nutrients = complete_ai_estimate(nutrients)
+            basis = EstimateBasis.INGREDIENTS
+            description = ingredients_note(ingredients, note)
+        elif reference is not None:
+            # Same values as the group's reference: only the weight is new.
+            nutrients = _reference_nutrients(reference)
+            basis = reference.estimate_basis
+            description = note or reference.description
+        else:
+            totals = _estimate_totals(tool_input, _ESTIMATE_TOTALS.values())
+            missing = [_ESTIMATE_TOTALS[field] for field, value in totals.items() if value is None]
+            if missing:
+                raise ToolInputError(
+                    "An estimate needs every nutrient, a real 0 where there is none: missing "
+                    + ", ".join(missing)
+                    + "."
+                )
+            nutrients = complete_ai_estimate(nutrients_from_totals(totals, weight_g))
+            basis = EstimateBasis.WHOLE_DISH
         require_carbs(nutrients)
         request = QuickAddRequest(
-            name=parse_manual_intake_name(tool_input.get("name")),
+            name=name,
             weight_g=weight_g,
             nutrients=nutrients,
-            description=parse_manual_intake_description(tool_input.get("note")),
+            description=description,
             # Both are the assistant's estimate (§8.12, study §6.3).
             macros_source=MacrosSource.AI_ESTIMATE,
             amount_method=AmountMethod.AI_ESTIMATE,
-            origin=parse_manual_intake_origin(tool_input.get("origin")),
+            origin=origin,
+            estimate_basis=basis,
+            estimate_reference_id=reference.estimate_group_id if reference is not None else None,
         )
-        homemade = tool_bool(tool_input.get("homemade"), "homemade")
     except ValidationError as error:
         raise ToolInputError(str(error)) from error
     event_id = ctx.target_event()
@@ -1328,9 +1571,12 @@ def _add_estimate(ctx: ToolContext, tool_input: dict) -> dict:
             {
                 "name": request.name,
                 "grams": _round(weight_g),
-                "carbs_g": _round(totals["carbs_100g"]),
+                "carbs_g": _round(nutrients.carbs_100g * weight_g / 100),
                 "amount_method": AmountMethod.AI_ESTIMATE.value,
                 "kind": "estimate",
+                "estimate_basis": basis.value,
+                # The same values as last time: only the weight was estimated now.
+                "same_values_as": reference.id if reference is not None and tool_input.get("ingredients") is None else None,
                 "food_id": portion_id,
                 "pieces": _pieces(tool_input),
             }
@@ -1672,6 +1918,9 @@ def _update_food(ctx: ToolContext, tool_input: dict) -> dict:
             ctx.connection, ctx.user_id, portion_id, PortionDetailUpdate(**preparation), commit=False
         )
         changed.append(_preparation_text(preparation, False))
+    corrected = _correct_estimate(ctx, portion_id, tool_input)
+    if corrected:
+        changed.append(corrected)
     if not changed:
         raise ToolInputError("Nothing to change: give at least one field.")
     result = {TOOL_RESULT_CHANGED: [f"{portion.source.name}: " + ", ".join(changed)]}
@@ -1683,6 +1932,50 @@ def _update_food(ctx: ToolContext, tool_input: dict) -> dict:
         if updated.source.carbs_100g is not None:
             result["carbs_g"] = _round(updated.source.carbs_100g * portion_macro_amount(updated) / 100)
     return result
+
+
+def _correct_estimate(ctx: ToolContext, portion_id: int, tool_input: dict) -> str | None:
+    """The user's correction of an estimated quick add (§8.12, "Referencias de
+    estimación"): the totals they give, of the row's amount as it is now, replace
+    those values; the rest stay, the energy is computed again and the basis
+    becomes user_corrected. None when no value is given."""
+    totals = _estimate_totals(tool_input, _ESTIMATE_TOTALS.values())
+    given = {field: value for field, value in totals.items() if value is not None}
+    if not given:
+        return None
+    try:
+        portion = get_portion_detail(ctx.connection, ctx.user_id, portion_id)
+    except NotFoundError as error:
+        raise ToolInputError(
+            "The food was merged with an equal one of its plate before its values could change: call show_meal."
+        ) from error
+    quick_add = (
+        get_owned_quick_add(ctx.connection, ctx.user_id, portion.origin_id)
+        if portion.origin is PortionOrigin.MANUAL_INTAKE
+        else None
+    )
+    if quick_add is None or quick_add.macros_source is not MacrosSource.AI_ESTIMATE:
+        raise ToolInputError(
+            "Only the values of a quick add you estimated can be corrected here; a food or dish is "
+            "corrected in its own form."
+        )
+    grams = portion_macro_amount(portion)
+    if not grams or grams <= 0:
+        raise ToolInputError("The row has no amount to correct its values against.")
+    try:
+        per_100g = nutrients_from_totals(given, grams)
+        values = {**_reference_nutrients(quick_add).__dict__}
+        values.update({field: getattr(per_100g, field) for field in given})
+        nutrients = NutrientValues(**values)
+        if all(getattr(nutrients, field) is not None for field in AI_ESTIMATE_NUTRIENTS):
+            nutrients = complete_ai_estimate(nutrients)
+        else:
+            validate_nutrient_relations(nutrients)
+        require_carbs(nutrients)
+    except ValidationError as error:
+        raise ToolInputError(str(error)) from error
+    correct_quick_add_estimate(ctx.connection, ctx.user_id, quick_add.id, nutrients)
+    return "values corrected (" + ", ".join(f"{_ESTIMATE_TOTALS[f]} {_round(v):g}" for f, v in given.items()) + ")"
 
 
 def _draft_new_food(ctx: ToolContext, tool_input: dict) -> dict:

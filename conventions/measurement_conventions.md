@@ -524,6 +524,15 @@ Decisión 2026-10-09. No es un índice glucémico medido. Es la **velocidad de a
 - Su fiabilidad se declara en `ig_confidence` (§6.10). En una fase posterior, el valor de un plato que se repite podrá ajustarse a partir de la respuesta glucémica real. Hasta entonces lo actualiza el usuario a mano.
 - `catalog` no tiene este campo (`audit/deuda_pendiente.md`, sección `manual_intake`).
 
+### 5.6 Estimaciones de la IA (decisión del usuario del 2026-11-30)
+
+- **Una estimación es un dato.** Lo que estima la IA es un valor **estimado** (§2), no desconocido. Cuando los valores de un alimento los pone el modelo (`macros_source = ai_estimate`), van **todos**: hidratos, azúcares, grasa, saturadas, proteína, fibra, cafeína y alcohol. Un `0` estimado es conocido, como cualquier `0` (§6.6). La fiabilidad de ese dato la dice `macros_source`, y en los añadidos rápidos también `estimate_basis` (`study_conventions.md` §6.3), no que el campo esté vacío.
+- **Solo en estimaciones enteras.** Si los valores salen de otra fuente (etiqueta, carta, Ciqual, OFF), lo que esa fuente no trae sigue `NULL`: la IA no lo completa, porque `macros_source` es uno por alimento y mezclar fuentes en la misma fila lo haría falso.
+- **Energía calculada.** En una estimación de la IA, las kcal no las da el modelo: las calcula el servidor con los factores del Reglamento (UE) 1169/2011, anexo XIV: `4 × hidratos + 9 × grasa + 4 × proteína + 2 × fibra + 7 × alcohol` (por 100 g, con alcohol en gramos de etanol). Así siempre cuadran con los macros. Se redondean a 0,1 kcal al guardarse, en `domain/nutrition.py` (`estimated_kcal_100g`).
+- **Coherencia.** Además de las relaciones de siempre (azúcares ≤ hidratos, saturadas ≤ grasa), en una estimación hidratos, grasa, proteína, fibra y alcohol no pueden sumar más de 100 g por 100 g. Si no cuadra, se devuelve el error al modelo (`complete_ai_estimate`).
+- **Por ingredientes.** El valor por 100 g de un plato estimado por ingredientes es la media de los valores por 100 g de cada ingrediente, ponderada por su porcentaje del peso del plato (normalizado a 100). Los valores salen de Ciqual, de la entrada como está en el plato; lo que Ciqual no tiene, del modelo (`code_conventions.md` §8.12, **Referencias de estimación**).
+- Las comidas anteriores al 2026-11-30 no se tocan: sus vacíos siguen siendo desconocidos.
+
 ## 6. Confianza y cobertura
 
 ### 6.1 Valores entre cero y uno

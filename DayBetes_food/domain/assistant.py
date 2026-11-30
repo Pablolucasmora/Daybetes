@@ -20,6 +20,7 @@ from datetime import datetime
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from DayBetes_food.domain.catalog import CATALOG_NAME_MAX_LENGTH, parse_barcode, parse_cooking_factor
+from DayBetes_food.domain.ciqual_food import parse_ciqual_code
 from DayBetes_food.domain.constants import (
     ASSISTANT_TURN_PENDING,
     AssistantDraftSource,
@@ -57,10 +58,13 @@ from DayBetes_food.domain.manual_intake import (
 )
 from DayBetes_food.domain.nutrition import (
     NUTRIENT_LIMITS,
+    NumericRange,
     NutrientValues,
     check_number,
+    complete_ai_estimate,
     nutrients_from_totals,
     validate_nutrient_relations,
+    with_estimated_kcal,
 )
 from DayBetes_food.domain.portion_detail import parse_amount_grams
 from DayBetes_food.domain.recipe import (
@@ -116,6 +120,10 @@ TOOL_RESULT_PROVISIONAL = "provisional"
 TOOL_RESULT_REPEAT = "repeat"
 REPEAT_WINDOW_DAYS = 90
 REPEAT_MIN_COUNT = 3  # this one included: the third time in the window
+# Estimate references (§8.12, "Referencias de estimación"): how far back a
+# group of the same dish is offered, and how many groups search_my_foods shows.
+ESTIMATE_REFERENCE_DAYS = 365
+ESTIMATE_REFERENCES_MAX = 5
 
 
 class RepeatSaveAs(str, Enum):
@@ -482,9 +490,13 @@ DRAFT_MACROS_SOURCE = {
 }
 
 
-def _draft_nutrients(tool_input: dict) -> NutrientValues:
+def _draft_nutrients(tool_input: dict, *, ai_estimate: bool = False, strict: bool = True) -> NutrientValues:
     """The nutrients per 100 g of a food or dish draft, checked like the create
     forms' (§7.13): carbs required, an unknown one empty, never 0 (§8.9).
+
+    An AI estimate brings every nutrient and the server computes its energy
+    (measurement §5.6); `strict=False` only computes it, for a draft saved
+    before that rule and read again by its form.
 
     Raises:
         ValidationError: a value out of its limits or inconsistent with the rest.
@@ -497,7 +509,14 @@ def _draft_nutrients(tool_input: dict) -> NutrientValues:
         values[field] = check_number(tool_number(tool_input.get(input_name), input_name), field, NUTRIENT_LIMITS[field])
     nutrients = NutrientValues(**values)
     validate_nutrient_relations(nutrients)
-    return nutrients
+    return _as_estimate(nutrients, ai_estimate=ai_estimate, strict=strict)
+
+
+def _as_estimate(nutrients: NutrientValues, *, ai_estimate: bool, strict: bool) -> NutrientValues:
+    """Measurement §5.6 on the values of an AI estimate; others pass as they are."""
+    if not ai_estimate:
+        return nutrients
+    return complete_ai_estimate(nutrients) if strict else with_estimated_kcal(nutrients)
 
 
 @dataclass(frozen=True)
@@ -571,7 +590,7 @@ def food_draft_extras(tool_input: dict) -> FoodDraftExtras:
     )
 
 
-def food_draft_prefill(tool_input: dict) -> FoodPrefill:
+def food_draft_prefill(tool_input: dict, *, strict: bool = True) -> FoodPrefill:
     """The create-form prefill of a food the model wrote itself (§8.12): read from a
     nutrition label (`label`) or estimated (`estimate`).
 
@@ -587,7 +606,8 @@ def food_draft_prefill(tool_input: dict) -> FoodPrefill:
     serving = tool_number(tool_input.get("serving_g"), "serving_g")
     if serving is not None:
         serving = check_number(serving, "default_portion", FOOD_DEFAULT_PORTION_RANGE)
-    nutrients = _draft_nutrients(tool_input)
+    ai_estimate = tool_input.get("source") == AssistantDraftSource.ESTIMATE.value
+    nutrients = _draft_nutrients(tool_input, ai_estimate=ai_estimate, strict=strict)
     extras = food_draft_extras(tool_input)
     return FoodPrefill(
         barcode=extras.barcode,
@@ -602,6 +622,110 @@ def food_draft_prefill(tool_input: dict) -> FoodPrefill:
         nutrients=nutrients,
         alcohol_source_note=None,
     )
+
+
+# An estimate from its ingredients (§8.12, "Referencias de estimación";
+# measurement §5.6): each ingredient's share of the dish as eaten and its values
+# per 100 g, from Ciqual or, for what Ciqual lacks, from the model.
+ESTIMATE_INGREDIENTS_MAX = 15
+ESTIMATE_PERCENT_TOTAL = NumericRange(95, 105)
+# Tool input name -> NutrientValues field; caffeine goes as the dish's total.
+ESTIMATE_INGREDIENT_VALUES = {
+    "carbs_100g": "carbs_100g",
+    "sugars_100g": "sugars_100g",
+    "fats_100g": "fats_100g",
+    "saturated_100g": "saturated_100g",
+    "proteins_100g": "proteins_100g",
+    "fiber_100g": "fiber_100g",
+    "alcohol_g_100g": "alcohol",
+}
+_INGREDIENT_NAME_MAX_LENGTH = 100
+
+
+@dataclass(frozen=True)
+class EstimateIngredient:
+    name: str
+    ciqual_code: int | None
+    percent: float
+    values: dict  # NutrientValues field -> the model's value per 100 g, or None
+
+
+def parse_estimate_ingredients(raw) -> tuple[EstimateIngredient, ...]:
+    """The ingredients of an estimate, checked (§7.13).
+
+    Raises:
+        ValidationError: not a list of 1 to 15 ingredients, a bad value, or
+            percentages that do not add up to 95-105.
+    """
+    if not isinstance(raw, list) or not 1 <= len(raw) <= ESTIMATE_INGREDIENTS_MAX:
+        raise ValidationError(f"ingredients must be a list of 1 to {ESTIMATE_INGREDIENTS_MAX} ingredients.")
+    ingredients = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValidationError("Each ingredient must be an object.")
+        name = tool_text(item.get("name"), "name", max_length=_INGREDIENT_NAME_MAX_LENGTH, required=True)
+        percent = tool_number(item.get("percent"), "percent", required=True)
+        if not 0 < percent <= 100:
+            raise ValidationError(f"The percent of {name} must be more than 0 and at most 100.")
+        raw_values = item.get("values_100g")
+        if raw_values is not None and not isinstance(raw_values, dict):
+            raise ValidationError(f"values_100g of {name} must be an object.")
+        values = {}
+        for input_name, field in ESTIMATE_INGREDIENT_VALUES.items():
+            number = tool_number((raw_values or {}).get(input_name), input_name)
+            values[field] = check_number(number, field, NUTRIENT_LIMITS[field])
+        code = item.get("ciqual_code")
+        ingredients.append(
+            EstimateIngredient(
+                name=name,
+                ciqual_code=parse_ciqual_code(str(code)) if code not in (None, "") else None,
+                percent=percent,
+                values=values,
+            )
+        )
+    total = sum(ingredient.percent for ingredient in ingredients)
+    if not ESTIMATE_PERCENT_TOTAL.minimum <= total <= ESTIMATE_PERCENT_TOTAL.maximum:
+        raise ValidationError(f"The percentages add up to {total:g}: they must add up to 100.")
+    return tuple(ingredients)
+
+
+def dish_from_ingredients(
+    ingredients: tuple[EstimateIngredient, ...], reference_values: dict, caffeine_100g: float
+) -> NutrientValues:
+    """The values per 100 g of a dish from its ingredients (measurement §5.6): the
+    mean of theirs, weighted by their share, normalized to 100. Each value comes
+    from Ciqual (`reference_values`: code -> NutrientValues) or, where Ciqual
+    has none, from the model.
+
+    Raises:
+        ValidationError: a value neither Ciqual nor the model gives.
+    """
+    total_percent = sum(ingredient.percent for ingredient in ingredients)
+    sums = dict.fromkeys(ESTIMATE_INGREDIENT_VALUES.values(), 0.0)
+    missing = []
+    for ingredient in ingredients:
+        reference = reference_values.get(ingredient.ciqual_code)
+        for input_name, field in ESTIMATE_INGREDIENT_VALUES.items():
+            value = getattr(reference, field) if reference is not None else None
+            if value is None:
+                value = ingredient.values[field]
+            if value is None:
+                missing.append(f"{ingredient.name}: {input_name}")
+                continue
+            sums[field] += value * ingredient.percent / total_percent
+    if missing:
+        raise ValidationError(
+            "Ciqual has no value for these, so give them in values_100g: " + ", ".join(missing) + "."
+        )
+    return NutrientValues(**{field: round(value, 2) for field, value in sums.items()}, caffeine=caffeine_100g)
+
+
+def ingredients_note(ingredients: tuple[EstimateIngredient, ...], note: str | None) -> str:
+    """The notes of a quick add estimated from its ingredients: them with their
+    share, then the model's note, within the column's limit (§7.3)."""
+    listed = "Ingredients: " + ", ".join(f"{i.name} {i.percent:g} %" for i in ingredients) + "."
+    text = f"{listed} {note}" if note else listed
+    return text[:MANUAL_INTAKE_DESCRIPTION_MAX_LENGTH]
 
 
 # A dish draft (§8.12, "Platos manuales", ampliación del 2026-11-15): a reusable
@@ -631,7 +755,7 @@ class ManualIntakeDraft:
     favorite: bool | None
 
 
-def manual_intake_draft(tool_input: dict) -> ManualIntakeDraft:
+def manual_intake_draft(tool_input: dict, *, strict: bool = True) -> ManualIntakeDraft:
     """A dish draft written by the model, checked like the dish create form (§7.13).
 
     Name and carbs per 100 g are required; an unknown nutrient stays empty,
@@ -645,16 +769,16 @@ def manual_intake_draft(tool_input: dict) -> ManualIntakeDraft:
     serving = tool_number(tool_input.get("serving_g"), "serving_g")
     if serving is not None:
         serving = check_number(serving, "default_portion", FOOD_DEFAULT_PORTION_RANGE)
-    nutrients = _draft_nutrients(tool_input)
-    require_carbs(nutrients)
-    glycemic_index = _tool_enum(GlycemicIndex, tool_input.get("glycemic_index"), "glycemic_index")
-    ig_confidence = tool_confidence(tool_input.get("ig_confidence"), "ig_confidence")
-    validate_ig_confidence(glycemic_index, ig_confidence)
     macros_source = _tool_enum(MacrosSource, tool_input.get("macros_source"), "macros_source")
     if macros_source not in MANUAL_DRAFT_MACROS_SOURCES:
         raise ValidationError(
             "macros_source must be one of: " + ", ".join(m.value for m in MANUAL_DRAFT_MACROS_SOURCES) + "."
         )
+    nutrients = _draft_nutrients(tool_input, ai_estimate=macros_source is MacrosSource.AI_ESTIMATE, strict=strict)
+    require_carbs(nutrients)
+    glycemic_index = _tool_enum(GlycemicIndex, tool_input.get("glycemic_index"), "glycemic_index")
+    ig_confidence = tool_confidence(tool_input.get("ig_confidence"), "ig_confidence")
+    validate_ig_confidence(glycemic_index, ig_confidence)
     return ManualIntakeDraft(
         name=name,
         description=tool_text(
@@ -687,6 +811,8 @@ _NEW_DISH_TOTALS = {
     "saturated_100g": "saturated_g",
     "proteins_100g": "proteins_g",
     "fiber_100g": "fiber_g",
+    "caffeine": "caffeine_mg",
+    "alcohol": "alcohol_g",
 }
 NEW_DISH_MACROS_SOURCES = (MacrosSource.AI_ESTIMATE, MacrosSource.OWN_ESTIMATE)
 
@@ -734,7 +860,7 @@ class RecipeDraft:
         return sum(len(plate.ingredients) for plate in self.plates)
 
 
-def _new_dish_draft(raw, grams: float) -> NewDishDraft:
+def _new_dish_draft(raw, grams: float, strict: bool = True) -> NewDishDraft:
     if not isinstance(raw, dict):
         raise ValidationError("new_dish must be an object.")
     totals = {}
@@ -748,10 +874,11 @@ def _new_dish_draft(raw, grams: float) -> NewDishDraft:
     macros_source = _tool_enum(MacrosSource, raw.get("macros_source"), "macros_source") or MacrosSource.AI_ESTIMATE
     if macros_source not in NEW_DISH_MACROS_SOURCES:
         raise ValidationError("macros_source of a new dish must be ai_estimate or own_estimate.")
+    nutrients = _as_estimate(nutrients, ai_estimate=macros_source is MacrosSource.AI_ESTIMATE, strict=strict)
     return NewDishDraft(parse_manual_intake_name(raw.get("name")), nutrients, macros_source)
 
 
-def _ingredient_draft(raw) -> RecipeIngredientDraft:
+def _ingredient_draft(raw, strict: bool = True) -> RecipeIngredientDraft:
     if not isinstance(raw, dict):
         raise ValidationError("Each ingredient must be an object.")
     grams = parse_amount_grams(tool_number(raw.get("grams"), "grams", required=True))
@@ -766,7 +893,7 @@ def _ingredient_draft(raw) -> RecipeIngredientDraft:
             raise ValidationError("entry_type must be catalog or manual_intake.")
         entry_id = tool_id(raw.get("entry_id"), "entry_id")
     else:
-        new_dish = _new_dish_draft(raw["new_dish"], grams)
+        new_dish = _new_dish_draft(raw["new_dish"], grams, strict)
     is_cooked_weight = bool(tool_bool(raw.get("is_cooked_weight"), "is_cooked_weight"))
     if is_cooked_weight and entry_type is not FoodEntryType.CATALOG:
         raise ValidationError("Cooked weight only applies to catalog foods.")
@@ -782,7 +909,7 @@ def _ingredient_draft(raw) -> RecipeIngredientDraft:
     )
 
 
-def recipe_draft(tool_input: dict) -> RecipeDraft:
+def recipe_draft(tool_input: dict, *, strict: bool = True) -> RecipeDraft:
     """A recipe draft written by the model, checked like the recipe form (§7.13).
     It is read again from the stored tool call when the form opens and when it is
     saved, never from the browser.
@@ -804,7 +931,7 @@ def recipe_draft(tool_input: dict) -> RecipeDraft:
         plates.append(
             RecipePlateDraft(
                 name=parse_recipe_plate_name(raw_plate.get("name")),
-                ingredients=tuple(_ingredient_draft(raw) for raw in raw_plate["ingredients"]),
+                ingredients=tuple(_ingredient_draft(raw, strict) for raw in raw_plate["ingredients"]),
             )
         )
     if sum(len(plate.ingredients) for plate in plates) > RECIPE_DRAFT_INGREDIENTS_MAX:

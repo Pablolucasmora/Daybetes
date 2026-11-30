@@ -10,7 +10,7 @@ normalization, subtype limit, default serving) in domain/food.py.
 from dataclasses import dataclass
 from datetime import datetime
 
-from DayBetes_food.domain.constants import AmountMethod, GlycemicIndex, MacrosSource, ServingMethod
+from DayBetes_food.domain.constants import AmountMethod, EstimateBasis, GlycemicIndex, MacrosSource, ServingMethod
 from DayBetes_food.domain.food import FOOD_DEFAULT_PORTION_RANGE, normalize_food_text
 from DayBetes_food.domain.nutrition import NutrientValues, parse_number
 from DayBetes_food.errors import ValidationError
@@ -135,10 +135,20 @@ class ManualIntakeRead:
     is_favorite: bool  # computed in SQL for the viewer
     can_edit: bool  # SQL: owner AND active
     is_listable: bool  # SQL: active AND (published OR own)
+    # AI quick adds only (code §8.12, study §6.3 U1b): what it was estimated from, and its group.
+    estimate_basis: EstimateBasis | None = None
+    estimate_reference_id: int | None = None
 
     @property
     def is_archived(self) -> bool:
         return self.deleted_at is not None
+
+    @property
+    def estimate_group_id(self) -> int | None:
+        """The group of an AI quick add with a basis: its first row (code §8.12)."""
+        if self.estimate_basis is None:
+            return None
+        return self.estimate_reference_id or self.id
 
 
 @dataclass(frozen=True)
@@ -162,6 +172,9 @@ class ManualIntakeCreate:
     is_quick_add: bool = False
     # Provisional: only the assistant creates it so (§8.12, §11.2.3).
     needs_review: bool = False
+    # AI quick adds only (code §8.12, study §6.3 U1b).
+    estimate_basis: EstimateBasis | None = None
+    estimate_reference_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -219,3 +232,6 @@ class QuickAddRequest:
     macros_source: MacrosSource | None = None  # U1, optional (study §6.3)
     origin: str | None = None  # who or where made it; finds repetitions (§8.12)
     amount_method: AmountMethod | None = None  # U2 of the weight, optional
+    # An AI estimate (code §8.12, "Referencias de estimación"): its basis and group.
+    estimate_basis: EstimateBasis | None = None
+    estimate_reference_id: int | None = None
