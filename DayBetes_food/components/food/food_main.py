@@ -76,5 +76,5 @@ def food_main(
         Script(src=asset_busted("/js/recipe_add.js"), defer="defer"),
         *FoodFiltersModal(),
         id="food_list_wrapper",
-        cls="""md:mb-50 lg:mb-50 mb-36""",
+        
     )

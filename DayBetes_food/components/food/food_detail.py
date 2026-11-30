@@ -1456,7 +1456,6 @@ def FoodDetailPage(
             md:mt-7 lg:mt-7 mt-2
             md:w-md lg:w-md w-xs
             w-full mx-auto
-            md:mb-28 lg:mb-28 mb-24
         """,
     )
 
@@ -1563,6 +1562,5 @@ def RecipeIngredientPickerPage(recipe_entry: dict, list_nodes: list, recipe_plat
             md:mt-7 lg:mt-7 mt-2
             md:w-md lg:w-md w-xs
             w-full mx-auto
-            md:mb-28 lg:mb-28 mb-24
         """,
     )

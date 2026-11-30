@@ -128,7 +128,6 @@ def cart_main(
             md:mt-7 lg:mt-7 mt-2
             md:w-md lg:w-md w-[90vw]
             mx-auto
-            md:mb-28 lg:mb-28 mb-24
             transition-[width,margin,padding] duration-150
         """,
         **oob_attrs,

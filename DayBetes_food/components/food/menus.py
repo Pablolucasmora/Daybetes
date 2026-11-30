@@ -360,5 +360,5 @@ def MenusPage(places: list, items: list, *, query: str = "", place: str = "", se
         ),
         MenusList(places, items, query=query, place=place, section=section),
         _place_picker(places, query, place) if places else None,
-        cls="w-full max-w-2xl mx-auto px-4 pb-36 flex flex-col gap-4",
+        cls="w-full max-w-2xl mx-auto px-4 flex flex-col gap-4",
     )
