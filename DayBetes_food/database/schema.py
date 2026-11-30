@@ -17,6 +17,7 @@ from DayBetes_food.domain.constants import (
     YUKA_MIN,
     ConservationMethod,
     CookingMethod,
+    EstimateBasis,
     FoodCategory,
     FoodPhysicalState,
     FridgeCloseReason,
@@ -161,6 +162,16 @@ def manual_intake_check_constraints() -> dict[str, str]:
         ),
         "ck_manual_intake_serving_method": (
             f"serving_method IS NULL OR serving_method IN ({sql_in_list(ServingMethod)})"
+        ),
+        # Estimate references (code §8.12, study §6.3 U1b): only AI quick adds.
+        "ck_manual_intake_estimate_basis": (
+            f"estimate_basis IS NULL OR estimate_basis IN ({sql_in_list(EstimateBasis)})"
+        ),
+        "ck_manual_intake_estimate_basis_quick_add": (
+            f"estimate_basis IS NULL OR (is_quick_add AND macros_source = '{MacrosSource.AI_ESTIMATE.value}')"
+        ),
+        "ck_manual_intake_estimate_reference_needs_basis": (
+            "estimate_reference_id IS NULL OR estimate_basis IS NOT NULL"
         ),
     }
     for field, limits in NUTRIENT_LIMITS.items():
@@ -578,6 +589,10 @@ class DBSchema:
         macros_source VARCHAR(50), -- U1: the dish's data, read live by portions (measurement §6.11)
         default_amount_method VARCHAR(50), -- U2: copied to each new portion (measurement §6.11)
         serving_method VARCHAR(50), -- what its serving is, as a U2 code; the + of a row copies it to the portion (measurement §6.11)
+        estimate_basis VARCHAR(50), -- U1b: what an AI quick add was estimated from (study §6.3)
+        estimate_reference_id INTEGER -- its group: the first quick add of that dish at that place (code §8.12)
+            CONSTRAINT fk_manual_intake_estimate_reference_id_manual_intake
+            REFERENCES manual_intake(id) ON DELETE SET NULL,
         is_quick_add BOOLEAN NOT NULL DEFAULT FALSE,
         needs_review BOOLEAN NOT NULL DEFAULT FALSE, -- provisional, made by the assistant until the owner reviews it (§11.2.2)
         is_published BOOLEAN NOT NULL DEFAULT FALSE,

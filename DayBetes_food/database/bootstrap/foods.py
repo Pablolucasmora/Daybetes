@@ -454,6 +454,20 @@ def _ensure_manual_intake_schema(cursor):
     )
     # What the serving is (study §6.3, decision 2026-11-21); NULL = not said.
     cursor.execute("ALTER TABLE manual_intake ADD COLUMN IF NOT EXISTS serving_method VARCHAR(50);")
+    # Estimate references (code §8.12, study §6.3 U1b, decision 2026-11-30):
+    # existing quick adds stay NULL ("not recorded"); nothing is inferred.
+    cursor.execute("ALTER TABLE manual_intake ADD COLUMN IF NOT EXISTS estimate_basis VARCHAR(50);")
+    if not _has_column(cursor, "manual_intake", "estimate_reference_id"):
+        cursor.execute(
+            "ALTER TABLE manual_intake ADD COLUMN estimate_reference_id INTEGER "
+            "CONSTRAINT fk_manual_intake_estimate_reference_id_manual_intake "
+            "REFERENCES manual_intake(id) ON DELETE SET NULL;"
+        )
+    # Partial index of the FK (§11.7): only AI quick adds have a group.
+    cursor.execute(
+        "CREATE INDEX IF NOT EXISTS idx_manual_intake_estimate_reference_id "
+        "ON manual_intake (estimate_reference_id) WHERE estimate_reference_id IS NOT NULL;"
+    )
     if legacy_ig_scale:
         # Approved data correction (measurement §6.10, §12.7). It only runs while
         # the legacy CHECK existed, dropped in step 3 of this same transaction,
@@ -535,6 +549,7 @@ def _ensure_manual_intake_schema(cursor):
     for name, expected_rule in (
         ("fk_manual_intake_created_by_users", "c"),  # CASCADE
         ("fk_manual_intake_origin_root_id_manual_intake", "n"),  # SET NULL
+        ("fk_manual_intake_estimate_reference_id_manual_intake", "n"),  # SET NULL
     ):
         if delete_rules.get(name) != expected_rule:
             raise RuntimeError(
@@ -544,6 +559,7 @@ def _ensure_manual_intake_schema(cursor):
         "pk_manual_intake",
         "fk_manual_intake_created_by_users",
         "fk_manual_intake_origin_root_id_manual_intake",
+        "fk_manual_intake_estimate_reference_id_manual_intake",
     } | set(manual_intake_check_constraints())
     cursor.execute(
         """

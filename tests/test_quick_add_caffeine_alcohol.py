@@ -63,6 +63,8 @@ def test_the_quick_add_label_offers_caffeine_and_alcohol(app_config):
 
 
 def test_add_estimate_takes_caffeine_and_alcohol_totals(app_config, monkeypatch):
+    """An estimate brings every nutrient (measurement §5.6): caffeine and alcohol
+    too, as totals, and a missing one goes back to the model."""
     from DayBetes_food.services import assistant_tools as tools
 
     added = []
@@ -73,16 +75,22 @@ def test_add_estimate_takes_caffeine_and_alcohol_totals(app_config, monkeypatch)
         lambda connection, user_id, request, event_id, plate_id: added.append(request) or (10, 20),
     )
     monkeypatch.setattr(tools, "count_similar_quick_adds", lambda *args: 1)
+    monkeypatch.setattr(tools, "list_estimate_references", lambda *args: [])
     ctx = SimpleNamespace(connection=None, user_id=1, target_event=lambda: 7)
+    zero = {"sugars_g": 0, "fats_g": 0, "saturated_g": 0, "proteins_g": 0, "fiber_g": 0}
 
     tools._add_estimate(
-        ctx, {"name": "Coffee", "weight_g": 200, "carbs_g": 0, "caffeine_mg": 90, "alcohol_g": None}
+        ctx, {"name": "Coffee", "weight_g": 200, "carbs_g": 0, "caffeine_mg": 90, "alcohol_g": 0, **zero}
     )
     assert added[0].nutrients.caffeine == pytest.approx(45.0)
-    assert added[0].nutrients.alcohol is None
+    assert added[0].nutrients.alcohol == 0
 
+    with pytest.raises(tools.ToolInputError, match="alcohol_g"):
+        tools._add_estimate(ctx, {"name": "Coffee", "weight_g": 200, "carbs_g": 0, "caffeine_mg": 90, **zero})
     with pytest.raises(tools.ToolInputError):
-        tools._add_estimate(ctx, {"name": "Beer", "weight_g": 330, "carbs_g": 10, "alcohol_g": -1})
+        tools._add_estimate(
+            ctx, {"name": "Beer", "weight_g": 330, "carbs_g": 10, "caffeine_mg": 0, "alcohol_g": -1, **zero}
+        )
 
 
 def test_show_meal_gives_caffeine_and_alcohol_of_what_was_eaten_only_when_known(app_config, monkeypatch):

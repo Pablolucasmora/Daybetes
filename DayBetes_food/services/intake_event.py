@@ -622,6 +622,8 @@ def add_quick_add_to_meal(
             default_amount_method=request.amount_method,
             serving_method=None,
             is_quick_add=True,
+            estimate_basis=request.estimate_basis,
+            estimate_reference_id=request.estimate_reference_id,
         ),
         commit=False,
     )

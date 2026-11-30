@@ -265,6 +265,21 @@ class MacrosSource(str, Enum):
     OWN_ESTIMATE = "own_estimate"
 
 
+@unique
+class EstimateBasis(str, Enum):
+    """U1b: what an AI estimate of a quick add was made from (study_conventions.md
+    §6.3, code §8.12 "Referencias de estimación"), from less to more precise;
+    NULL is "not recorded"."""
+
+    WHOLE_DISH = "whole_dish"
+    INGREDIENTS = "ingredients"
+    USER_CORRECTED = "user_corrected"
+
+
+# Rank of each basis: the reference of a group is its highest one.
+ESTIMATE_BASIS_RANK = {EstimateBasis.WHOLE_DISH: 0, EstimateBasis.INGREDIENTS: 1, EstimateBasis.USER_CORRECTED: 2}
+
+
 # U1 prefilled by the source of the create form (study §6.3): the user reviews it.
 PREFILL_MACROS_SOURCE = {
     PrefillSource.OPEN_FOOD_FACTS: MacrosSource.OPEN_FOOD_FACTS,

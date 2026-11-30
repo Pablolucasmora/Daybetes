@@ -820,7 +820,7 @@ def _assistant_food_draft(user_id: int, message_id: int, tool_use_id: str) -> _F
     try:
         source = AssistantDraftSource(tool_input.get("source"))
         extras = food_draft_extras(tool_input)
-        prefill = food_draft_prefill(tool_input) if source in DRAFT_MACROS_SOURCE else None
+        prefill = food_draft_prefill(tool_input, strict=False) if source in DRAFT_MACROS_SOURCE else None
     except (ValueError, ValidationError) as error:
         raise NotFoundError("Draft not found.") from error
     return _FoodDraft(source, str(tool_input.get("code") or ""), prefill, extras)
@@ -855,7 +855,7 @@ def _assistant_recipe_draft(connection, user_id: int, message_id: int, tool_use_
     """
     tool_input = _assistant_draft_input(connection, user_id, message_id, tool_use_id, "draft_recipe")
     try:
-        return recipe_draft(tool_input)
+        return recipe_draft(tool_input, strict=False)
     except ValidationError as error:
         raise NotFoundError("Draft not found.") from error
 
@@ -910,7 +910,7 @@ def _manual_draft_prefill(connection, user_id: int, message_id: int, tool_use_id
     """
     tool_input = _assistant_draft_input(connection, user_id, message_id, tool_use_id, "draft_manual_intake")
     try:
-        draft = manual_intake_draft(tool_input)
+        draft = manual_intake_draft(tool_input, strict=False)
     except ValidationError as error:
         raise NotFoundError("Draft not found.") from error
     nutrients = draft.nutrients

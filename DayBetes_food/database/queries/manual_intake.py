@@ -40,6 +40,7 @@ _MANUAL_INTAKE_COLUMNS = """
     entity.caffeine, entity.alcohol, entity.glycemic_index, entity.ig_confidence,
     entity.macros_confidence, entity.macros_source, entity.default_amount_method, entity.serving_method,
     entity.is_quick_add, entity.needs_review, entity.is_published, entity.created_at, entity.updated_at, entity.deleted_at,
+    entity.estimate_basis, entity.estimate_reference_id,
     EXISTS (SELECT 1 FROM user_favorites uf
             WHERE uf.user_id = %(visibility_user_id)s AND uf.manual_intake_id = entity.id) AS is_favorite,
     (entity.created_by = %(visibility_user_id)s AND entity.deleted_at IS NULL) AS can_edit,
@@ -72,6 +73,8 @@ _MANUAL_INTAKE_CREATE_COLUMNS = (
     "serving_method",
     "is_quick_add",
     "needs_review",
+    "estimate_basis",
+    "estimate_reference_id",
 )
 
 # §6.2: never reveals another user's personal data.
@@ -137,6 +140,8 @@ def create_manual_intake(connection, payload: ManualIntakeCreate, commit: bool =
         "origin_root_id": payload.origin_root_id,
         "is_quick_add": payload.is_quick_add,
         "needs_review": payload.needs_review,
+        "estimate_basis": payload.estimate_basis.value if payload.estimate_basis is not None else None,
+        "estimate_reference_id": payload.estimate_reference_id,
         **_editable_fields(payload),
     }
     query = (
@@ -478,7 +483,31 @@ def delete_unused_quick_add(connection, user_id: int, manual_intake_id: int) -> 
     """Delete one of the user's quick adds once no portion points at it: it only
     exists through its portion (§11.2.3), so a row whose food was changed
     (frontend §7.1, Change food) leaves nothing behind. False if it is not a
-    quick add of theirs or something still uses it."""
+    quick add of theirs or something still uses it.
+
+    The first row of an estimate group leaves its group to the oldest of the
+    rest (code §8.12, "Referencias de estimación"), so the group survives."""
+    _execute_query(
+        connection,
+        """
+        WITH gone AS (
+            SELECT entity.id FROM manual_intake entity
+            WHERE entity.id = %(manual_intake_id)s AND entity.created_by = %(user_id)s
+              AND entity.is_quick_add AND entity.estimate_reference_id IS NULL
+              AND NOT EXISTS (SELECT 1 FROM portion_detail pd WHERE pd.manual_intake_id = entity.id)
+        ),
+        heir AS (
+            SELECT min(member.id) AS id FROM manual_intake member JOIN gone ON member.estimate_reference_id = gone.id
+        )
+        UPDATE manual_intake member
+        SET estimate_reference_id = CASE WHEN member.id = heir.id THEN NULL ELSE heir.id END
+        FROM gone, heir
+        WHERE member.estimate_reference_id = gone.id
+        RETURNING member.id;
+        """,
+        {"manual_intake_id": manual_intake_id, "user_id": user_id},
+        commit=False,
+    )
     row = _execute_query(
         connection,
         """
@@ -488,6 +517,101 @@ def delete_unused_quick_add(connection, user_id: int, manual_intake_id: int) -> 
         RETURNING entity.id;
         """,
         {"manual_intake_id": manual_intake_id, "user_id": user_id},
+        commit=False,
+    )
+    return row is not None
+
+
+# Rank of each estimate basis in SQL (ESTIMATE_BASIS_RANK): the reference of a
+# group is its highest one, and the most recent among equals (code §8.12).
+_ESTIMATE_RANK_SQL = (
+    "CASE entity.estimate_basis WHEN 'user_corrected' THEN 2 WHEN 'ingredients' THEN 1 ELSE 0 END"
+)
+_ESTIMATE_GROUP_SQL = "COALESCE(entity.estimate_reference_id, entity.id)"
+
+
+def list_estimate_references(
+    connection, user_id: int, name: str, days: int, limit: int
+) -> list[ManualIntakeRead]:
+    """The current reference of each of the user's estimate groups with a member
+    of the last `days` days whose name is similar to `name` (the Repeticiones
+    search, code §8.12), the most recently used first. Without pg_trgm the name
+    must match ignoring case."""
+    if _pg_trgm_enabled(connection):
+        name_sql = "similarity(lower(member.name), lower(%(name)s)) >= %(similarity)s"
+    else:
+        name_sql = "lower(member.name) = lower(%(name)s)"
+    rows = _execute_query_many(
+        connection,
+        f"""
+        SELECT refs.* FROM (
+            SELECT DISTINCT ON ({_ESTIMATE_GROUP_SQL}) {_MANUAL_INTAKE_COLUMNS},
+                   (SELECT max(last.created_at) FROM manual_intake last
+                    WHERE COALESCE(last.estimate_reference_id, last.id) = {_ESTIMATE_GROUP_SQL}) AS last_used_at
+            {_MANUAL_INTAKE_FROM}
+            WHERE entity.created_by = %(user_id)s AND entity.is_quick_add AND entity.estimate_basis IS NOT NULL
+              AND {_ESTIMATE_GROUP_SQL} IN (
+                  SELECT COALESCE(member.estimate_reference_id, member.id) FROM manual_intake member
+                  WHERE member.created_by = %(user_id)s AND member.is_quick_add
+                    AND member.estimate_basis IS NOT NULL
+                    AND member.created_at >= NOW() - make_interval(days => %(days)s)
+                    AND {name_sql})
+            ORDER BY {_ESTIMATE_GROUP_SQL}, {_ESTIMATE_RANK_SQL} DESC, entity.created_at DESC, entity.id DESC
+        ) refs
+        ORDER BY refs.last_used_at DESC
+        LIMIT %(limit)s;
+        """,
+        {
+            "user_id": user_id,
+            "visibility_user_id": user_id,
+            "name": name,
+            "days": days,
+            "limit": limit,
+            "similarity": _REPEAT_NAME_SIMILARITY,
+        },
+        commit=False,
+    )
+    return [manual_intake_read_from_row(row) for row in rows or []]
+
+
+def get_estimate_reference(connection, user_id: int, quick_add_id: int) -> ManualIntakeRead | None:
+    """The current reference of the estimate group of one of the user's quick
+    adds (code §8.12), or None if it is not an AI quick add of theirs with a basis."""
+    row = _execute_query(
+        connection,
+        f"""
+        SELECT {_MANUAL_INTAKE_COLUMNS}
+        {_MANUAL_INTAKE_FROM}
+        WHERE entity.created_by = %(user_id)s AND entity.is_quick_add AND entity.estimate_basis IS NOT NULL
+          AND {_ESTIMATE_GROUP_SQL} = (
+              SELECT COALESCE(chosen.estimate_reference_id, chosen.id) FROM manual_intake chosen
+              WHERE chosen.id = %(quick_add_id)s AND chosen.created_by = %(user_id)s
+                AND chosen.is_quick_add AND chosen.estimate_basis IS NOT NULL)
+        ORDER BY {_ESTIMATE_RANK_SQL} DESC, entity.created_at DESC, entity.id DESC
+        LIMIT 1;
+        """,
+        {"user_id": user_id, "visibility_user_id": user_id, "quick_add_id": quick_add_id},
+        commit=False,
+    )
+    return manual_intake_read_from_row(row) if row else None
+
+
+def correct_quick_add_estimate(connection, user_id: int, quick_add_id: int, nutrients) -> bool:
+    """The user's correction of an AI quick add, through DiaBot (code §8.12): its
+    nutrients replaced and its basis `user_corrected`. The only edit of a quick
+    add (§11.2.3). False if it is not an AI quick add of theirs."""
+    params = {"quick_add_id": quick_add_id, "user_id": user_id, **_nutrient_params(nutrients)}
+    columns = ", ".join(f"{field} = %({field})s" for field in _nutrient_params(nutrients))
+    row = _execute_query(
+        connection,
+        f"""
+        UPDATE manual_intake
+        SET {columns}, estimate_basis = 'user_corrected', updated_at = NOW()
+        WHERE id = %(quick_add_id)s AND created_by = %(user_id)s AND is_quick_add
+          AND macros_source = 'ai_estimate'
+        RETURNING id;
+        """,
+        params,
         commit=False,
     )
     return row is not None
