@@ -64,6 +64,33 @@ def AppToast():
     )
 
 
+def UndoBar():
+    """The bar of `Undo` (frontend_conventions.md §9.17): what was just changed and
+    the button. Outside #main_content, like the toast; static/js/undo.js shows
+    it on `undoAvailable` and hides it when the page changes."""
+    return Div(
+        Span(id="undo_bar_label", cls="min-w-0 truncate text-sm text-gray-900"),
+        Button(
+            "Undo",
+            type="button",
+            id="undo_bar_button",
+            data_skip_page_loading="true",
+            cls="shrink-0 text-sm font-semibold text-ink underline underline-offset-2 cursor-pointer",
+        ),
+        id="undo_bar",
+        role="status",
+        aria_live="polite",
+        cls="""
+            fixed inset-x-0 bottom-32 z-[79]
+            mx-auto w-[92vw] max-w-md
+            web_container px-4 py-3 rounded-2xl
+            flex items-center justify-between gap-3
+            opacity-0 invisible pointer-events-none
+            transition-opacity duration-200
+        """,
+    )
+
+
 def _clean_fragment(fragment):
     if fragment is None or isinstance(fragment, bool):
         return None
@@ -107,6 +134,7 @@ def _base_html_shell(content_html: str) -> str:
     <script src="{asset_busted("/js/csrf.js")}" defer></script>
     <script src="{asset_busted("/js/page_loading.js")}" defer></script>
     <script src="{asset_busted("/js/app_toast.js")}" defer></script>
+    <script src="{asset_busted("/js/undo.js")}" defer></script>
     <script src="{asset_busted("/js/island_indicator.js")}" defer></script>
     <script src="{asset_busted("/js/browser_tweaks.js")}" defer></script>
     <script src="{asset_busted("/js/timezone.js")}" defer></script>
@@ -166,6 +194,7 @@ def render_page(request, content, show_cart=True):
         Cart(display=show_cart),
         PageLoadingOverlay(),
         AppToast(),
+        UndoBar(),
         # Outside #main_content, so a page swap never removes it (frontend §9.12).
         GuideModal(),
         # A page swiped off to one side never makes the document wider (frontend

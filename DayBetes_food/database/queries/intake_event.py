@@ -54,6 +54,7 @@ _INTAKE_EVENT_COLUMNS = """
     rough_carbs,
     rough_high_fat,
     rough_high_protein,
+    rough_detailed_at,
     needs_review
 """
 
@@ -511,6 +512,58 @@ def create_rough_intake_event(connection, payload: RoughMealCreate, *, commit: b
         if commit:
             connection.rollback()
         raise
+
+
+def update_rough_intake_event(
+    connection, user_id: int, event_id: int, payload: RoughMealCreate, *, commit: bool = True
+) -> None:
+    """Correct a meal without detail from the history (study §6.3, decision
+    2026-11-30): its time, its type and its rough fields. Its insulin is
+    corrected in its injections, so `payload.insulin` is ignored.
+
+    Raises:
+        NotFoundError: it is not an active rough meal of the user.
+    """
+    row = _execute_query(
+        connection,
+        """
+        UPDATE intake_event
+        SET meal_time = %(meal_time)s, meal_type = %(meal_type)s, rough_carbs = %(rough_carbs)s,
+            rough_high_fat = %(rough_high_fat)s, rough_high_protein = %(rough_high_protein)s, updated_at = NOW()
+        WHERE id = %(event_id)s AND users_id = %(user_id)s AND is_rough AND deleted_at IS NULL
+        RETURNING id;
+        """,
+        {
+            "event_id": event_id,
+            "user_id": user_id,
+            "meal_time": payload.meal_time,
+            "meal_type": payload.meal_type.value if payload.meal_type else None,
+            "rough_carbs": payload.rough_carbs,
+            "rough_high_fat": payload.rough_high_fat,
+            "rough_high_protein": payload.rough_high_protein,
+        },
+        commit=commit,
+    )
+    if row is None:
+        raise NotFoundError("intake_event_not_found")
+
+
+def detail_rough_intake_event(connection, user_id: int, event_id: int) -> bool:
+    """A meal without detail that just got its first food becomes a normal one,
+    keeping its rough fields (study §6.3, decision 2026-11-30). False if it was
+    not rough. Inside the caller's transaction."""
+    row = _execute_query(
+        connection,
+        """
+        UPDATE intake_event
+        SET is_rough = FALSE, rough_detailed_at = NOW(), updated_at = NOW()
+        WHERE id = %(event_id)s AND users_id = %(user_id)s AND is_rough
+        RETURNING id;
+        """,
+        {"event_id": event_id, "user_id": user_id},
+        commit=False,
+    )
+    return row is not None
 
 
 def get_intake_event(connection, user_id: int, event_id: int) -> IntakeEventRead | None:

@@ -289,7 +289,7 @@ con otra de la misma tanda, y entonces se fusionan con esta misma regla.
 #### 4.6.5 Ciclo de vida
 
 - **Borrar el evento** borra sus tandas (`ON DELETE CASCADE`) y, por la cascada ya existente de `portion_detail.intake_event_id`, sus porciones.
-- **Borrar una tanda que tiene porciones está bloqueado** (`ON DELETE RESTRICT`). La interfaz obliga a mover o borrar sus ingredientes antes. Es deliberado: arrastrar las filas a otra tanda automáticamente haría que un click se llevara por delante la mitad de la comida sin que se note.
+- **Borrar una tanda con porciones** (decisión del usuario del 2026-11-30; sustituye al bloqueo de 2026-09-19). Tras el pop-up de confirmación, se borran sus porciones, una a una y con la regla de siempre (en una comida planificada, lo que salió de un tupper vuelve a él, §4.8.6), y después la tanda, todo en una transacción. Con la confirmación y `Undo` (`frontend_conventions.md` §9.17), un borrado sin querer ya no se pierde. La FK sigue `ON DELETE RESTRICT`: la base nunca borra porciones sola, las borra el servicio. En una comida consumida se recalcula lo guardado al confirmar (§6.9.3). Las tandas de una receta siguen bloqueadas mientras tengan ingredientes.
 - **Mover un ingrediente de tanda** es un `UPDATE` de `plate_id`. No modifica su `offset_minutes`: el offset heredado en su día sigue siendo lo que se comió, y si debe cambiar, se cambia explícitamente.
 - **Añadir una receta a un evento** (decisión 2026-11-05; sustituye a "crea siempre una tanda nueva"). Una receta de una tanda entra en la tanda elegida o, sin elegir, en una tanda nueva con el nombre de la receta. Una receta de varias tandas crea siempre una tanda por cada una con ingredientes, en su orden y con sus nombres, y no se puede añadir a una tanda concreta. Se detalla en §4.7.
 
@@ -767,7 +767,7 @@ Esta misma cota aplica al `total_amount` calculado en vivo (§6.9.1 paso 2) y a 
 
 ### 6.9.3 Edición de las porciones de un evento ya `consumed` (decisión 2026-09-10)
 
-Las porciones de un evento confirmado **son editables**. Un evento `consumed`
+Las porciones de un evento confirmado **son editables**, y desde el 2026-11-30 también se le pueden **añadir** alimentos desde el modo histórico de Food (`frontend_conventions.md` §9.14): lo añadido cuenta como comido entero. Un evento `consumed`
 ya era editable en todos sus campos (decisión 2026-09-08) y lo mismo vale para
 su `portion_detail`: una comida se corrige después de haberla registrado
 (faltaba un ingrediente, el peso no era el que se anotó, la calidad de los

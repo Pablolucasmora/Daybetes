@@ -103,6 +103,8 @@ class IntakeEventRead:
     rough_carbs: float | None = None
     rough_high_fat: bool | None = None
     rough_high_protein: bool | None = None
+    # When a rough meal got its foods and became normal (study §6.3).
+    rough_detailed_at: datetime | None = None
     # Logged by the iPhone shortcut and not accepted yet (frontend §9.16).
     needs_review: bool = False
 

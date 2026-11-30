@@ -7,7 +7,10 @@ from starlette.requests import Request
 
 from DayBetes_food.auth.context import get_current_user_id
 from DayBetes_food.components.cart.cart_components import CartCard
+from DayBetes_food.components.food.rescue import RoughForm
 from DayBetes_food.components.history.history_page import (
+    day_url,
+    history_rough_page,
     CalendarMonth,
     MacroCard,
     history_meal_page,
@@ -17,6 +20,8 @@ from DayBetes_food.components.history.history_page import (
 from DayBetes_food.components.ui import render_fragment, render_page
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import (
+    archive_intake_event,
+    update_rough_intake_event,
     get_history_chart,
     get_intake_event,
     list_insulin_injections_for_event,
@@ -25,6 +30,12 @@ from DayBetes_food.database.queries import (
     set_history_chart,
 )
 from DayBetes_food.domain.constants import HistoryChart, IntakeEventState, PathId
+from DayBetes_food.domain.intake_event import RoughMealCreate
+from DayBetes_food.routes.food.helpers import _rough_error, parse_rough_form
+from DayBetes_food.routes.navigation import hx_location
+from DayBetes_food.services.intake_event import meal_type_for_time
+from DayBetes_food.time_utils import to_local
+from starlette.responses import HTMLResponse
 from DayBetes_food.domain.history import event_day, shift_month
 from DayBetes_food.errors import AuthenticationError, AuthorizationError, NotFoundError, ValidationError
 from DayBetes_food.http_errors import app_error_response
@@ -100,9 +111,22 @@ def setup_history_routes(rt):
         plate_id = int(plate) if plate.isdigit() else None
         with get_connection() as connection:
             event = get_intake_event(connection, int(user_id), event_id)
-            # A meal without detail has no detail page yet (study §6.3).
-            if event is None or event.state is not IntakeEventState.CONSUMED or event.is_rough:
+            if event is None or event.state is not IntakeEventState.CONSUMED:
                 return app_error_response(request, NotFoundError, "That meal is not in your history.")
+            if event.is_rough:
+                # Its own detail: the Rough form filled in (§9.14).
+                local = to_local(event.meal_time)
+                form = RoughForm(
+                    f"{local:%Y-%m-%d}",
+                    f"{local:%H:%M}",
+                    hidden=False,
+                    date_label=f"{local:%a %-d %b}",
+                    carbs=event.rough_carbs,
+                    high_fat=event.rough_high_fat,
+                    high_protein=event.rough_high_protein,
+                    event_id=event.id,
+                )
+                return render_page(request, history_rough_page(event, event_day(event), form))
             portions = list_portions_by_event(connection, int(user_id), event_id)
             card = CartCard(
                 event,
@@ -111,7 +135,57 @@ def setup_history_routes(rt):
                 preparation=cart_preparation_to_confirm(connection, int(user_id), portions),
                 injections=list_insulin_injections_for_event(connection, int(user_id), event_id),
             )
-        return render_page(request, history_meal_page(card, event_day(event), plate_id))
+        return render_page(request, history_meal_page(card, event_day(event), plate_id, event_id))
+
+    @rt("/history/rough/{event_id}")
+    async def post(request: Request, event_id: PathId):
+        """Save the corrections of a meal without detail (frontend §9.14)."""
+        if request.headers.get("HX-Request") != "true":
+            return app_error_response(request, AuthorizationError, "This action can only be done from the history.")
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(request, AuthenticationError, "Your session has expired. Please log in again.")
+        try:
+            rough = parse_rough_form(await request.form())
+        except ValidationError as error:
+            return _rough_error(str(error))
+        with get_connection() as connection:
+            try:
+                with connection.transaction():
+                    update_rough_intake_event(
+                        connection,
+                        int(user_id),
+                        event_id,
+                        RoughMealCreate(
+                            user_id=int(user_id),
+                            meal_time=rough.meal_time,
+                            meal_type=meal_type_for_time(connection, int(user_id), rough.local_time),
+                            rough_carbs=rough.carbs,
+                            rough_high_fat=rough.high_fat,
+                            rough_high_protein=rough.high_protein,
+                            insulin=False,
+                        ),
+                    commit=False,
+                    )
+            except NotFoundError:
+                return app_error_response(request, NotFoundError, "That meal is not in your history.")
+        return HTMLResponse("", headers=hx_location(f"/history/event/{event_id}"))
+
+    @rt("/history/rough/{event_id}/delete")
+    def post(request: Request, event_id: PathId):
+        """Archive a meal without detail and go back to its day (frontend §9.14)."""
+        if request.headers.get("HX-Request") != "true":
+            return app_error_response(request, AuthorizationError, "This action can only be done from the history.")
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(request, AuthenticationError, "Your session has expired. Please log in again.")
+        with get_connection() as connection:
+            event = get_intake_event(connection, int(user_id), event_id)
+            if event is None or not event.is_rough:
+                return app_error_response(request, NotFoundError, "That meal is not in your history.")
+            with connection.transaction():
+                archive_intake_event(connection, int(user_id), event_id, commit=False)
+        return HTMLResponse("", headers=hx_location(day_url(event_day(event))))
 
     @rt("/history/chart")
     def post(request: Request, chart: str = "", day: str = ""):

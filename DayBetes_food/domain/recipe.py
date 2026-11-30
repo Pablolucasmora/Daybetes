@@ -236,3 +236,5 @@ class RecipeAddRequest:
     leftover_containers: int = 1
     # In grams instead of servings (§4.7): the ingredients share them out in proportion.
     grams: float | None = None
+    # The meal is an eaten one, from the history mode of Food (frontend §9.14).
+    eaten: bool = False

@@ -88,6 +88,7 @@ def init_db():
             DBSchema.assistant_message(),
             DBSchema.menu_item,
             DBSchema.shortcut_token,
+            DBSchema.undo_action,
             DBSchema.assistant_photo(),
             DBSchema.assistant_turn,
         ]

@@ -168,6 +168,8 @@ from DayBetes_food.database.queries.entries import (
 from DayBetes_food.database.queries.intake_event import (
     create_intake_event,
     create_rough_intake_event,
+    detail_rough_intake_event,
+    update_rough_intake_event,
     get_intake_event,
     list_planned_intake_events,
     list_consumed_intake_events_for_day,
@@ -385,6 +387,8 @@ __all__ = [
     "count_needs_review",
     "create_intake_event",
     "create_rough_intake_event",
+    "detail_rough_intake_event",
+    "update_rough_intake_event",
     "get_intake_event",
     "list_planned_intake_events",
     "list_consumed_intake_events_for_day",

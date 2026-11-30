@@ -1528,7 +1528,10 @@ def setup_cart_routes(rt):
 
     @rt("/cart/plate/{plate_id}/delete")
     def post(request: Request, plate_id: PathId):
-        """Delete an empty plate. With ingredients inside it answers 409 (§4.6.5)."""
+        """Delete a plate and its ingredients, after the pop-up (measurement §4.6.5,
+        decision 2026-11-30): each ingredient goes as when deleted on its own (in a
+        planned meal, back to its container), then the plate; in an eaten meal,
+        what was stored at confirm is computed again."""
         if request.headers.get("HX-Request") != "true":
             return _error(request, AuthorizationError, _NOT_HTMX)
         user_id = get_current_user_id()
@@ -1539,8 +1542,14 @@ def setup_cart_routes(rt):
                 # require_planned=False so that the only possible ConflictError
                 # is the RESTRICT of a plate with ingredients, and it is not
                 # confused with "the event is no longer in the cart".
-                event_id = plate_event_id(connection, int(user_id), plate_id, require_planned=False)
-                delete_intake_plate(connection, plate_id)
+                with connection.transaction():
+                    event_id = plate_event_id(connection, int(user_id), plate_id, require_planned=False)
+                    event = get_intake_event(connection, int(user_id), event_id)
+                    for portion in list_portions_by_event(connection, int(user_id), event_id):
+                        if portion.plate_id == plate_id:
+                            delete_meal_portion(connection, int(user_id), portion, event.state)
+                    delete_intake_plate(connection, plate_id, commit=False)
+                    resync_consumed_snapshot(connection, int(user_id), event_id)
             except NotFoundError:
                 return _error(request, NotFoundError, _PLATE_GONE)
             except ConflictError:

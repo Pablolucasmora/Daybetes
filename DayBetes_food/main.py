@@ -60,7 +60,9 @@ from DayBetes_food.routes import (
     setup_history_routes,
     setup_settings_routes,
     setup_shortcut_routes,
+    setup_undo_routes,
 )
+from DayBetes_food.routes.undo_routes import undo_middleware
 from DayBetes_food.routes.http_methods import check_single_method_routes, single_method_rt
 
 
@@ -367,6 +369,8 @@ async def add_response_headers(request, call_next):
 # Starlette 1.0 removed the @app.middleware decorator. Each add_middleware
 # wraps the previous ones, so the order of these lines sets the execution
 # order: the body limit is the outer layer and GZip the inner one.
+# Inside the auth middleware, which sets the user it needs (frontend §9.17).
+app.add_middleware(BaseHTTPMiddleware, dispatch=undo_middleware)
 app.add_middleware(BaseHTTPMiddleware, dispatch=auth_security_middleware)
 app.add_middleware(BaseHTTPMiddleware, dispatch=add_response_headers)
 # Outermost: a too large body is stopped before anything reads it (H-31).
@@ -392,6 +396,7 @@ setup_history_routes(rt)
 
 setup_settings_routes(rt)
 setup_shortcut_routes(rt)
+setup_undo_routes(rt)
 
 # Only when configured: without a key its URLs are 404 (code_conventions.md §8.12).
 if ASSISTANT_ENABLED:

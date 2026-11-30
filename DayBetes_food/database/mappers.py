@@ -373,6 +373,7 @@ def intake_event_read_from_row(row: dict) -> IntakeEventRead:
         rough_carbs=float(row["rough_carbs"]) if row.get("rough_carbs") is not None else None,
         rough_high_fat=row.get("rough_high_fat"),
         rough_high_protein=row.get("rough_high_protein"),
+        rough_detailed_at=row.get("rough_detailed_at"),
         needs_review=bool(row.get("needs_review")),
     )
 

@@ -57,6 +57,7 @@ from DayBetes_food.domain.recipe import (
 )
 from DayBetes_food.errors import ConflictError, NotFoundError, ValidationError
 from DayBetes_food.time_utils import utc_now
+from DayBetes_food.services.eaten_meal import after_eaten_add, get_eaten_meal, reject_leftovers_in_eaten_meal
 from DayBetes_food.services.fridge import create_fridge_container
 from DayBetes_food.services.intake_event import cart_preparation_to_confirm
 
@@ -255,7 +256,13 @@ def add_recipe_to_meal(
         if not set(request.preparations) <= known_ids:
             raise ValidationError("An ingredient is not part of this recipe.")
 
-        if request.event_id is not None:
+        if request.eaten:
+            # A meal already eaten, from the history mode (frontend §9.14).
+            if get_eaten_meal(connection, user_id, request.event_id) is None:
+                raise NotFoundError("That meal is not in your history.")
+            reject_leftovers_in_eaten_meal(True, request.to_plate is not None)
+            event_id = request.event_id
+        elif request.event_id is not None:
             event_id = get_planned_intake_event(connection, user_id, request.event_id, lock=True)
         else:
             event_id = create_intake_event(
@@ -353,6 +360,8 @@ def add_recipe_to_meal(
                         name=recipe.name,
                     ),
                 )
+        if request.eaten:
+            after_eaten_add(connection, user_id, event_id)
     return event_id
 
 
