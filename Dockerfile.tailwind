@@ -2,7 +2,7 @@
 # binary is pinned to a version and checked against its published SHA-256
 # (infra_conventions.md §10). To update: change the version and the sum from the
 # release's sha256sums.txt.
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
 ARG TAILWIND_VERSION=v4.3.3
 ARG TAILWIND_SHA256=55fd0b241214eff3de1e8ee4f22796662f2d2e7a49bcfca7477cfd0bac398195
