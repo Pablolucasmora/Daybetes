@@ -52,6 +52,7 @@ from DayBetes_food.domain.food import (
     FOOD_DEFAULT_PORTION_RANGE,
 )
 from DayBetes_food.domain.fridge import FRIDGE_CONTENT_WEIGHT_RANGE
+from DayBetes_food.domain.insulin import AUTO_INSULIN_MIN_CARBS_DEFAULT, AUTO_INSULIN_MIN_CARBS_RANGE
 from DayBetes_food.domain.insulin_pen import (
     DEFAULT_IN_USE_DAYS,
     DEFAULT_PEN_UNITS,
@@ -313,6 +314,10 @@ class DBSchema:
         -- How the user fills the food forms' nutrition label; the last used (frontend 9.1).
         label_mode VARCHAR(10) NOT NULL DEFAULT '{LabelMode.FIELDS.value}'
             CONSTRAINT ck_users_label_mode CHECK (label_mode IN ({sql_in_list(LabelMode)})),
+        -- Carbs (g) from which a planned meal gets insulin by default (measurement 8.2).
+        auto_insulin_min_carbs INTEGER NOT NULL DEFAULT {AUTO_INSULIN_MIN_CARBS_DEFAULT}
+            CONSTRAINT ck_users_auto_insulin_min_carbs
+            CHECK (auto_insulin_min_carbs BETWEEN {int(AUTO_INSULIN_MIN_CARBS_RANGE.minimum)} AND {int(AUTO_INSULIN_MIN_CARBS_RANGE.maximum)}),
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
@@ -1051,6 +1056,7 @@ class DBSchema:
         timezone_at_event TEXT NOT NULL DEFAULT 'Europe/Madrid', -- IANA key of the zone in which the user entered meal_time
         eating_out BOOLEAN DEFAULT FALSE, -- Whether the user is eating out. Adjustable in the cart.
         insulin_dose BOOLEAN DEFAULT TRUE, -- Whether this meal requires an insulin dose. Adjustable in the cart.
+        insulin_dose_by_user BOOLEAN NOT NULL DEFAULT FALSE, -- TRUE once the user touched the insulin; until then insulin_dose follows the carbs (measurement 8.2)
         injection_zone VARCHAR(50)
             CONSTRAINT ck_intake_event_injection_zone
             CHECK (injection_zone IS NULL OR injection_zone IN ({injection_zone_list})), -- Temporary selection while the meal is still in the cart; definitive log goes to insulin_injections table when meal is confirmed

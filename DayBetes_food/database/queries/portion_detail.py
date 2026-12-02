@@ -20,7 +20,9 @@ from DayBetes_food.database.queries.crud import (
     _execute_query,
     _execute_query_many,
 )
-from DayBetes_food.domain.constants import CLEAR, FractionMethod, PortionDestination, PortionOrigin
+from DayBetes_food.database.queries.insulin_pen import DEFAULT_RAPID_PEN_SQL
+from DayBetes_food.domain.constants import CLEAR, FractionMethod, IntakeEventState, PortionDestination, PortionOrigin
+from DayBetes_food.domain.insulin import auto_insulin_dose
 from DayBetes_food.domain.portion_detail import (
     PORTION_DETAIL_AMOUNT_MAX_G,
     PORTION_DETAIL_OFFSET_MAX_MINUTES,
@@ -326,7 +328,60 @@ def create_portion_detail(connection, user_id: int, payload: PortionDetailCreate
         raise NotFoundError("portion_destination_not_found") from exc
     if not result:
         raise NotFoundError("portion_not_found")
+    if is_event:
+        sync_auto_insulin_dose(connection, int(payload.destination_id), commit=commit)
     return int(result["id"])
+
+
+def sync_auto_insulin_dose(connection, event_id: int, *, commit: bool = True) -> None:
+    """Follow the carbs with `insulin_dose` of a planned meal whose insulin the user
+    has not touched yet (measurement_conventions.md §8.2). Called after the foods of
+    the meal or their amounts change; turning it on also gives the meal its default
+    pen, as ticking the box does (§8.4). A no-op for any other meal.
+
+    The event's owner comes from the row: the caller already resolved the meal
+    through its ownership filter."""
+    try:
+        event = _execute_query(
+            connection,
+            f"""
+            SELECT ie.users_id, ie.insulin_dose, u.auto_insulin_min_carbs
+            FROM intake_event ie
+            JOIN users u ON u.id = ie.users_id
+            WHERE ie.id = %(event_id)s
+              AND ie.state = '{IntakeEventState.PLANNED.value}'
+              AND ie.insulin_dose_by_user = FALSE
+              AND ie.deleted_at IS NULL
+            FOR UPDATE OF ie;
+            """,
+            {"event_id": event_id},
+            commit=False,
+        )
+        if event is not None:
+            user_id = int(event["users_id"])
+            wanted = auto_insulin_dose(list_portions_by_event(connection, user_id, event_id), event["auto_insulin_min_carbs"])
+            if wanted != bool(event["insulin_dose"]):
+                _execute_query(
+                    connection,
+                    f"""
+                    UPDATE intake_event
+                    SET insulin_dose = %(wanted)s,
+                        insulin_pen_id = CASE WHEN %(wanted)s
+                            THEN COALESCE(insulin_pen_id, {DEFAULT_RAPID_PEN_SQL})
+                            ELSE insulin_pen_id END,
+                        updated_at = NOW()
+                    WHERE id = %(event_id)s AND insulin_dose_by_user = FALSE
+                    RETURNING id;
+                    """,
+                    {"wanted": wanted, "event_id": event_id, "user_id": user_id, "exclude_pen_id": None},
+                    commit=False,
+                )
+        if commit:
+            connection.commit()
+    except Exception:
+        if commit:
+            connection.rollback()
+        raise
 
 
 def get_portion_detail(connection, user_id: int, portion_id: int) -> PortionDetailRead:
@@ -432,7 +487,7 @@ def update_portion_amount(
         SET amount = %(amount)s, split_method = {split_sql}, updated_at = NOW()
         WHERE pd.id = %(portion_id)s
         {_PORTION_OWNED_BY_USER}
-        RETURNING pd.id;
+        RETURNING pd.id, pd.intake_event_id;
     """
     result = _execute_query(
         connection,
@@ -447,6 +502,8 @@ def update_portion_amount(
     )
     if not result:
         raise NotFoundError("portion_not_found")
+    if result["intake_event_id"] is not None:
+        sync_auto_insulin_dose(connection, int(result["intake_event_id"]), commit=commit)
 
 
 def update_portion_offset(
@@ -488,21 +545,36 @@ def update_portion_flag(connection, user_id: int, portion_id: int, field: str, v
         raise ValidationError("invalid_portion_flag")
     if field == "is_cooked_weight":
         current = get_portion_detail(connection, user_id, portion_id)
-        if _portion_plate_key(current) is not None:
-            sibling_id = _find_preparation_sibling(
-                connection,
-                user_id,
-                current,
-                _portion_plate_key(current),
-                current.cooking,
-                current.conservation,
-                current.final_state,
-                bool(value),
-                current.ripeness,
-            )
-            if sibling_id is not None:
-                _merge_into_sibling(connection, user_id, portion_id, sibling_id, commit)
-                return
+        _update_cooked_weight(connection, user_id, portion_id, current, bool(value), commit)
+        # Raw grams, and so the carbs, follow the flag (measurement §8.2).
+        if current.destination is PortionDestination.INTAKE_EVENT:
+            sync_auto_insulin_dose(connection, current.destination_id, commit=commit)
+        return
+    _write_portion_flag(connection, user_id, portion_id, field, value, commit)
+
+
+def _update_cooked_weight(connection, user_id: int, portion_id: int, current, value: bool, commit: bool) -> None:
+    """`is_cooked_weight` is part of the uniqueness key: merge into the equal row
+    of the plate if there is one, else write the flag."""
+    if _portion_plate_key(current) is not None:
+        sibling_id = _find_preparation_sibling(
+            connection,
+            user_id,
+            current,
+            _portion_plate_key(current),
+            current.cooking,
+            current.conservation,
+            current.final_state,
+            bool(value),
+            current.ripeness,
+        )
+        if sibling_id is not None:
+            _merge_into_sibling(connection, user_id, portion_id, sibling_id, commit)
+            return
+    _write_portion_flag(connection, user_id, portion_id, "is_cooked_weight", value, commit)
+
+
+def _write_portion_flag(connection, user_id: int, portion_id: int, field: str, value, commit: bool) -> None:
     query = sql.SQL(
         """
         UPDATE portion_detail pd
@@ -793,13 +865,15 @@ def delete_portion_detail(connection, user_id: int, portion_id: int, commit: boo
         DELETE FROM portion_detail pd
         WHERE pd.id = %(portion_id)s
         {_PORTION_OWNED_BY_USER}
-        RETURNING pd.id;
+        RETURNING pd.id, pd.intake_event_id;
     """
     result = _execute_query(
         connection, query, {"portion_id": portion_id, "user_id": user_id}, commit=commit
     )
     if not result:
         raise NotFoundError("portion_not_found")
+    if result["intake_event_id"] is not None:
+        sync_auto_insulin_dose(connection, int(result["intake_event_id"]), commit=commit)
 
 
 def scale_fridge_portion_amounts(

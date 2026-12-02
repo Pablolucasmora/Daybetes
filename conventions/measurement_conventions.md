@@ -936,6 +936,16 @@ Relación entre `insulin_dose` e `insulin_injections` (decisiones del 2026-09-06
 - `intake_event_id` es opcional en la inyección: una inyección sin evento es un registro manual válido, y borrar el evento no elimina la inyección (`ON DELETE SET NULL`).
 - `intake_event.injection_zone` solo tiene significado mientras el evento está en `planned`: guarda la zona elegida en el carrito hasta que exista la inyección. Al confirmar, su valor se copia a la inyección automática y a partir de ahí la única fuente de verdad de la zona es `insulin_injections.injection_zone`. En eventos `consumed` la columna no se limpia, pero ningún código debe leerla ni mostrarla: puede no coincidir con la inyección (si se editó después) y no puede representar varias inyecciones con zonas distintas.
 
+**Valor automático de `insulin_dose`** (decisión del usuario del 2026-12-01). Es una ayuda para no confirmar por descuido un bolo que no hubo (una merienda casi sin hidratos), no una regla de dosis:
+
+- Mientras el usuario no toque la insulina de una comida `planned`, `insulin_dose` se recalcula cada vez que entra o sale un alimento o cambia su cantidad (también al guardar parte en la nevera): `TRUE` si los hidratos **servidos** de la comida llegan al umbral del usuario, `FALSE` si no. Cuentan los servidos y no los de `Eating`, que solo se conocen al confirmar, porque el bolo va antes de comer.
+- Un alimento con los hidratos desconocidos (`NULL`, no `0`) enciende la insulina: no se sabe que la comida esté por debajo.
+- El umbral es `users.auto_insulin_min_carbs`, en gramos enteros de `0` a `100` y `10` por defecto (`frontend_conventions.md` §9.19). Con `0` toda comida lleva insulina, como antes de esta regla.
+- **En cuanto el usuario toca por primera vez cualquier campo de la insulina** —la casilla, el boli, la dosis o la zona, en el carrito o pidiéndoselo a DiaBot— `intake_event.insulin_dose_by_user` pasa a `TRUE` y el valor se queda como lo dejó. También lo fijan los flujos que deciden la insulina a propósito: rescate, atajo del iPhone y comida sin detalle.
+- Al encenderse sola, la comida recibe el boli por defecto como al marcar la casilla (§8.4).
+- No se recalcula al cambiar el umbral, ni en comidas `consumed`, ni al cambiar los macros de un alimento ya añadido: solo al cambiar los alimentos de la comida.
+- Las comidas que ya existían antes de la regla se migraron con `insulin_dose_by_user = TRUE`, para no cambiarlas.
+
 ### 8.3 Fecha de inyección
 
 `shot_time` representa el momento en que se administró la inyección, almacenado en UTC. La interfaz puede introducirlo en la zona horaria local del usuario.
