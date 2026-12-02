@@ -10,6 +10,7 @@ from datetime import datetime
 
 from DayBetes_food.domain.constants import InjectionZone, InsulinType
 from DayBetes_food.domain.nutrition import NumericRange, parse_number
+from DayBetes_food.domain.portion_detail import portion_macro_amount
 from DayBetes_food.errors import ValidationError
 
 # Only parsing: positivity, the 0.5 U step and whether it is required are checked
@@ -118,3 +119,39 @@ def parse_shot_local(shot_hour, shot_date) -> datetime:
     except ValueError as exc:
         raise ValidationError("Choose a valid date and time.", fields={"shot_time": "invalid"}) from exc
     return datetime.combine(day, hour)
+
+
+# Automatic `insulin_dose` of a planned meal (measurement_conventions.md §8.2,
+# decision of the user of 2026-12-01): the carbs from which it turns on, in whole
+# grams. 0 turns it on for every meal, as before the rule.
+AUTO_INSULIN_MIN_CARBS_DEFAULT = 10
+AUTO_INSULIN_MIN_CARBS_RANGE = NumericRange(0, 100)
+
+
+def parse_auto_insulin_min_carbs(raw) -> int:
+    """The threshold typed in Settings > Meals: a whole number of grams, 0 to 100.
+    Empty is an error, not "no threshold": the column always has a value."""
+    try:
+        value = parse_number(raw, "auto_insulin_min_carbs", AUTO_INSULIN_MIN_CARBS_RANGE, integer=True)
+    except ValidationError as error:
+        raise ValidationError(
+            "The carbs must be a whole number from 0 to 100 g.", fields=error.fields
+        ) from error
+    if value is None:
+        raise ValidationError(
+            "Write the carbs from which insulin turns on.", fields={"auto_insulin_min_carbs": "required"}
+        )
+    return int(value)
+
+
+def auto_insulin_dose(portions, min_carbs: float) -> bool:
+    """Whether a planned meal carries insulin by default: its served carbs reach
+    `min_carbs`. A food whose carbs are unknown turns it on, since nothing says the
+    meal stays below (measurement_conventions.md §8.2)."""
+    total = 0.0
+    for portion in portions:
+        carbs_100g = getattr(portion.source, "carbs_100g", None)
+        if carbs_100g is None:
+            return True
+        total += portion_macro_amount(portion) * float(carbs_100g) / 100.0
+    return total >= min_carbs

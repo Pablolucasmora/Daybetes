@@ -900,6 +900,16 @@ Para rehacer al momento un cambio hecho sin querer en lo que va al estudio. Sust
 - **Solo el último cambio.** Uno nuevo sustituye la barra, y el anterior ya no se puede deshacer.
 - **Se quita al refrescar o al ir a otra página.** Si es la propia acción la que lleva a otra página (borrar una comida del histórico vuelve al día), la barra sale una vez en la página de llegada.
 - **`Undo`** deja lo cambiado como estaba antes y recarga la página. Si desde entonces cambió algo que lo impide, el toast dice `This can no longer be undone.` El contrato del servidor está en `code_conventions.md` §11.2.14.
+
+### 9.19 Ajustes, `Meals` (decisión del usuario del 2026-12-01)
+
+Los ajustes se agrupan por lo que el usuario está haciendo cuando le importan, no por la tabla donde se guardan. `Meals` reúne lo que decide cómo nace y se rellena una comida; `Injection log` e `Insulin pens` se quedan con las inyecciones y los bolis. Lo que salga del carrito en adelante (por ejemplo, los gramos del "chorro de aceite") va aquí.
+
+`/settings/meals`, desde el botón `Meals` de ajustes, con la cabecera de subpágina (§9.10). De arriba abajo:
+
+- **`Insulin by default`**: una frase con un número, `Turn insulin on from [10] g of carbs`, y debajo qué hace (`measurement_conventions.md` §8.2, **Valor automático de `insulin_dose`**). Se guarda al cambiar (`POST /settings/meals/insulin_threshold`, `auto_insulin_min_carbs`, entero de 0 a 100) y responde con el bloque leído de nuevo (§6); un valor fuera de rango da `422` por el canal común (`error_conventions.md` §7.1).
+- **`Meal type schedule`**: las franjas de cada tipo de comida, que antes tenían su propia página (`/settings/meal_type_schedule`, que ya no existe); sus filas y sus rutas de guardar y restablecer no cambian.
+
 ## 10. Movimiento
 
 Decisión 2026-10-10. Animaciones pequeñas para que los cambios se perciban continuos y no a saltos. Están todas en `static/css/input.css`, al final.

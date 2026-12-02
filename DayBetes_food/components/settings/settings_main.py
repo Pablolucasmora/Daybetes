@@ -1,6 +1,7 @@
 from fasthtml.common import *
 from DayBetes_food.components.data_sources import ciqual_attribution, off_attribution
 from DayBetes_food.components.navigation import back_js
+from DayBetes_food.components.settings.subpage import SUBPAGE_CLS, SubpageHeader
 from DayBetes_food.components.injection_zone import (
     INJECTION_ZONE_IMAGE_BY_ZONE,
     injection_zone_image,
@@ -75,10 +76,10 @@ def settings_main(current_user=None):
                 hx_push_url="true",
             ),
             Button(
-                "Meal type schedule",
+                "Meals",
                 type="button",
                 cls="web_button food_entry flex items-center justify-between cursor-pointer text-left",
-                hx_get="/settings/meal_type_schedule",
+                hx_get="/settings/meals",
                 hx_target="#main_content",
                 hx_swap="innerHTML",
                 hx_push_url="true",
@@ -200,8 +201,53 @@ def meal_type_schedule_row(meal_type, start_time, end_time, is_default: bool):
     )
 
 
-def meal_type_schedule_settings_page(overrides: dict):
-    """The time slots of each meal type: `overrides` are the user's own slots
+INSULIN_THRESHOLD_ID = "settings_meals_insulin_threshold"
+
+
+def insulin_threshold_block(min_carbs: int):
+    """`Insulin by default`: the carbs from which a planned meal gets insulin until
+    the user touches it (measurement_conventions.md §8.2). Saved on change; the
+    answer is this block read again (frontend_conventions.md §9.19)."""
+    field_id = f"{INSULIN_THRESHOLD_ID}_input"
+    return Div(
+        P("Insulin by default", cls="web_section_label"),
+        Div(
+            Label("Turn insulin on from", **{"for": field_id}),
+            Input(
+                type="number",
+                id=field_id,
+                name="auto_insulin_min_carbs",
+                value=str(min_carbs),
+                min="0",
+                max="100",
+                step="1",
+                inputmode="numeric",
+                required=True,
+                aria_label="Carbs from which insulin turns on",
+                cls="web_input w-16 rounded-lg border border-white px-2 py-1 text-sm text-center",
+                hx_post="/settings/meals/insulin_threshold",
+                hx_trigger="change",
+                hx_target=f"#{INSULIN_THRESHOLD_ID}",
+                hx_swap="outerHTML",
+            ),
+            Span("g of carbs"),
+            cls="flex flex-wrap items-center gap-2 text-sm",
+        ),
+        P(
+            "While you have not touched the insulin of a meal, it turns on or off "
+            "as its served carbs reach this amount. A food with unknown carbs turns "
+            "it on. Once you change the box, the pen, the dose or the zone, it stays "
+            "as you leave it. 0 turns it on for every meal.",
+            cls="text-xs text-gray-600",
+        ),
+        id=INSULIN_THRESHOLD_ID,
+        cls="web_container w-full flex flex-col gap-2 p-4",
+    )
+
+
+def meals_settings_page(min_carbs: int, overrides: dict):
+    """Settings > Meals (frontend_conventions.md §9.19): what decides how a meal is
+    born and filled. `overrides` are the user's own meal type slots
     (get_meal_type_schedule), the rest take the default."""
     rows = [
         meal_type_schedule_row(
@@ -212,23 +258,19 @@ def meal_type_schedule_settings_page(overrides: dict):
         for meal_type in AUTO_ASSIGNABLE_MEAL_TYPES
     ]
     return Div(
+        SubpageHeader("Meals"),
+        insulin_threshold_block(min_carbs),
         Div(
-            Button(
-                "Back",
-                type="button",
-                cls="web_button self-start px-3 py-1.5 text-sm",
-                onclick=back_js("/settings"),
+            P("Meal type schedule", cls="web_section_label"),
+            P(
+                "Time windows used to auto-fill meal type when a food is added "
+                "outside the cart. Snack and rescue are always chosen manually.",
+                cls="text-xs text-gray-600",
             ),
-            cls="w-full flex justify-start",
+            Div(*rows, cls="flex flex-col gap-2 w-full"),
+            cls="w-full flex flex-col gap-2",
         ),
-        H1("Meal type schedule", cls="text-xl font-bold"),
-        P(
-            "Time windows used to auto-fill meal type when a food is added "
-            "outside the cart. Snack and rescue are always chosen manually.",
-            cls="text-sm text-gray-600 text-center",
-        ),
-        Div(*rows, cls="flex flex-col gap-2 w-full"),
-        cls="flex flex-col items-center gap-4 md:mt-7 lg:mt-7 mt-2 md:w-md lg:w-md w-xs w-full mx-auto",
+        cls=SUBPAGE_CLS,
         data_hide_cart="true",
     )
 

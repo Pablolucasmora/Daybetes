@@ -57,6 +57,13 @@ def _ensure_insulin_pen_schema(cursor):
             "(insulin_units IS NULL OR (insulin_units > 0 AND (insulin_units * 2) = floor(insulin_units * 2)));"
         )
 
+    if not _has_column(cursor, "intake_event", "insulin_dose_by_user"):
+        # Until the user touches the insulin, insulin_dose follows the carbs
+        # (measurement §8.2). Existing meals keep the value they have: they count
+        # as already decided (code §12.7).
+        cursor.execute("ALTER TABLE intake_event ADD COLUMN insulin_dose_by_user BOOLEAN NOT NULL DEFAULT FALSE;")
+        cursor.execute("UPDATE intake_event SET insulin_dose_by_user = TRUE;")
+
     # One active brand per name and user, ignoring case (§11.5).
     _create_unique_index_once(
         cursor,
