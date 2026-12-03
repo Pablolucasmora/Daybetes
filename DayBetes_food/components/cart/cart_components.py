@@ -54,6 +54,7 @@ from DayBetes_food.domain.constants import (
 from DayBetes_food.domain.portion_detail import (
     carbs_range,
     portion_carbs_margin,
+    conservation_applies,
     ripeness_applies,
     source_has_no_macros,
 )
@@ -1464,7 +1465,10 @@ def IngredientSettingsModal(event, plate, sample, item_key, ingredient_name, pla
                 Div(
                     _preparation_select("Cooking", "cooking", CookingMethod, sample.cooking, item_key),
                     _preparation_select("Final state", "final_state", FoodPhysicalState, sample.final_state, item_key),
-                    _preparation_select("Conservation", "conservation", ConservationMethod, sample.conservation, item_key),
+                    # Starchy foods, fruit and dishes only (study §2.1); an older value stays visible to clear it.
+                    _preparation_select("Conservation", "conservation", ConservationMethod, sample.conservation, item_key)
+                    if sample.conservation is not None or conservation_applies(sample.origin, sample.source.category)
+                    else None,
                     # Fruits of a meal only (study §6.3); saved with the rest of the preparation.
                     _preparation_select("Ripeness", "ripeness", Ripeness, sample.ripeness, item_key)
                     if ripeness_applies(sample.destination, sample.source.category)

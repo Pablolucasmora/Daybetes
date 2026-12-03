@@ -1,7 +1,7 @@
 """The history page (frontend_conventions.md §9.14): a day of eaten meals, its
 calendar, and the detail of one meal."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from starlette.requests import Request
 
@@ -26,10 +26,12 @@ from DayBetes_food.database.queries import (
     get_intake_event,
     list_insulin_injections_for_event,
     list_intake_plates,
+    list_study_logs,
     list_portions_by_event,
     set_history_chart,
 )
-from DayBetes_food.domain.constants import HistoryChart, IntakeEventState, PathId
+from DayBetes_food.components.history.weight_trend import WEIGHT_RANGES, daily_weights
+from DayBetes_food.domain.constants import HistoryChart, IntakeEventState, PathId, StudyLogKind
 from DayBetes_food.domain.intake_event import RoughMealCreate
 from DayBetes_food.routes.food.helpers import _rough_error, parse_rough_form
 from DayBetes_food.routes.navigation import hx_location
@@ -41,7 +43,7 @@ from DayBetes_food.errors import AuthenticationError, AuthorizationError, NotFou
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.services.history import load_history_day, load_month_days
 from DayBetes_food.services.intake_event import cart_preparation_to_confirm
-from DayBetes_food.time_utils import local_today
+from DayBetes_food.time_utils import local_naive_to_utc_aware, local_today
 
 
 def parse_history_day(raw: str | None, today: date) -> date:
@@ -69,6 +71,15 @@ def _month_bounds(year: int, month: int) -> tuple[date, date]:
     return date(year, month, 1), date(next_year, next_month, 1) - timedelta(days=1)
 
 
+def _weights_up_to(connection, user_id: int, day: date):
+    """The weights of the 90 days up to `day` and of the 90 after it (to read
+    the weight of an unweighed day off the line), one per local day (§9.14)."""
+    since = local_naive_to_utc_aware(datetime.combine(day - timedelta(days=max(WEIGHT_RANGES) - 1), datetime.min.time()))
+    until = local_naive_to_utc_aware(datetime.combine(day + timedelta(days=max(WEIGHT_RANGES) + 1), datetime.min.time()))
+    rows = list_study_logs(connection, user_id, since, until, kinds=(StudyLogKind.WEIGHT,))
+    return daily_weights((to_local(row.values.measured_at).date(), row.values.weight_kg) for row in rows)
+
+
 def setup_history_routes(rt):
     @rt("/history")
     def get(request: Request, day: str = ""):
@@ -84,7 +95,8 @@ def setup_history_routes(rt):
             history_day = load_history_day(connection, int(user_id), open_day)
             days_with_meals = load_month_days(connection, int(user_id), *_month_bounds(open_day.year, open_day.month))
             chart = get_history_chart(connection, int(user_id))
-        return render_page(request, history_page(history_day, today, days_with_meals, chart))
+            weights = _weights_up_to(connection, int(user_id), open_day)
+        return render_page(request, history_page(history_day, today, days_with_meals, chart, weights))
 
     @rt("/history/calendar")
     def get(request: Request, month: str = "", day: str = ""):

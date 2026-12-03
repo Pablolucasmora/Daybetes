@@ -940,7 +940,7 @@ Relación entre `insulin_dose` e `insulin_injections` (decisiones del 2026-09-06
 
 - Mientras el usuario no toque la insulina de una comida `planned`, `insulin_dose` se recalcula cada vez que entra o sale un alimento o cambia su cantidad (también al guardar parte en la nevera): `TRUE` si los hidratos **servidos** de la comida llegan al umbral del usuario, `FALSE` si no. Cuentan los servidos y no los de `Eating`, que solo se conocen al confirmar, porque el bolo va antes de comer.
 - Un alimento con los hidratos desconocidos (`NULL`, no `0`) enciende la insulina: no se sabe que la comida esté por debajo.
-- El umbral es `users.auto_insulin_min_carbs`, en gramos enteros de `0` a `100` y `10` por defecto (`frontend_conventions.md` §9.19). Con `0` toda comida lleva insulina, como antes de esta regla.
+- El umbral es `users.auto_insulin_min_carbs`, en gramos enteros de `0` a `100` y `10` por defecto (`frontend_conventions.md` §9.21). Con `0` toda comida lleva insulina, como antes de esta regla.
 - **En cuanto el usuario toca por primera vez cualquier campo de la insulina** —la casilla, el boli, la dosis o la zona, en el carrito o pidiéndoselo a DiaBot— `intake_event.insulin_dose_by_user` pasa a `TRUE` y el valor se queda como lo dejó. También lo fijan los flujos que deciden la insulina a propósito: rescate, atajo del iPhone y comida sin detalle.
 - Al encenderse sola, la comida recibe el boli por defecto como al marcar la casilla (§8.4).
 - No se recalcula al cambiar el umbral, ni en comidas `consumed`, ni al cambiar los macros de un alimento ya añadido: solo al cambiar los alimentos de la comida.
@@ -1229,6 +1229,17 @@ Cuando se incorporen datos de glucosa, deberán definirse antes de integrar una 
 - lecturas duplicadas;
 - lecturas fuera de rango;
 - diferencia entre lectura puntual y sensor continuo.
+
+### 14.1 Glucemia capilar del glucómetro (decisión del usuario del 2026-12-02)
+
+La primera glucosa que guarda DayBetes: las mediciones del glucómetro, escritas a mano (`glucometer_reading`, `study_conventions.md` §6.3). La del sensor sigue fuera de la app (§14, decisión del 2026-11-17).
+
+- **Unidad canónica:** mg/dL, número entero (`glucose_mg_dl SMALLINT`). Es la del glucómetro del usuario; no se acepta ni se convierte mmol/L.
+- **Rango:** 10–600 mg/dL, el que muestra el glucómetro; fuera de él es `422` y `CHECK`.
+- **Instante:** `measured_at TIMESTAMPTZ`, la hora de la medición escrita por el usuario, con la zona en `timezone_at_event` (§9). Puede escribirse después; el retraso sale de `created_at`.
+- **Tipo y fuente:** lectura puntual capilar, a mano. No es una lectura del sensor continuo y no se mezcla con ellas: el análisis las compara.
+- **Motivo:** opcional (`GlucometerReason`: comprobación de la mañana, de una hipo, de una hiper, otro); vacío es "no indicado".
+- **Faltantes y duplicados:** no hay lecturas faltantes que tratar (cada fila es una medición hecha); dos lecturas seguidas son dos filas, como en el glucómetro.
 
 Cuando se incorporen datos de actividad física, deberán definirse por separado:
 

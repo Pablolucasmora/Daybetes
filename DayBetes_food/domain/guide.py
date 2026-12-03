@@ -151,7 +151,10 @@ GUIDE_TOPICS: dict[str, GuideTopic] = {
         GuideTopic(
             key="conservation",
             title="Conservation",
-            intro="Whether it was freshly made or kept before eating it.",
+            intro=(
+                "Whether it was freshly made or kept before eating it. Only for cereals, tubers, "
+                "legumes, fruit and dishes: cooling changes starch, not protein or fat."
+            ),
             values=_enum_values(ConservationMethod, {}, empty="Not recorded."),
             pending=True,
             note=_PREPARATION_PENDING_NOTE,

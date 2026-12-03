@@ -207,7 +207,7 @@ INSULIN_THRESHOLD_ID = "settings_meals_insulin_threshold"
 def insulin_threshold_block(min_carbs: int):
     """`Insulin by default`: the carbs from which a planned meal gets insulin until
     the user touches it (measurement_conventions.md §8.2). Saved on change; the
-    answer is this block read again (frontend_conventions.md §9.19)."""
+    answer is this block read again (frontend_conventions.md §9.21)."""
     field_id = f"{INSULIN_THRESHOLD_ID}_input"
     return Div(
         P("Insulin by default", cls="web_section_label"),
@@ -246,7 +246,7 @@ def insulin_threshold_block(min_carbs: int):
 
 
 def meals_settings_page(min_carbs: int, overrides: dict):
-    """Settings > Meals (frontend_conventions.md §9.19): what decides how a meal is
+    """Settings > Meals (frontend_conventions.md §9.21): what decides how a meal is
     born and filled. `overrides` are the user's own meal type slots
     (get_meal_type_schedule), the rest take the default."""
     rows = [

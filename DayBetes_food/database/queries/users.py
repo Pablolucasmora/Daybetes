@@ -86,7 +86,7 @@ def get_auto_insulin_min_carbs(connection, user_id: int) -> int:
 
 
 def set_auto_insulin_min_carbs(connection, user_id: int, grams: int, commit: bool = True) -> None:
-    """Keep the threshold the user chose in Settings > Meals (frontend_conventions.md §9.19).
+    """Keep the threshold the user chose in Settings > Meals (frontend_conventions.md §9.21).
     The range is checked by the caller and by `ck_users_auto_insulin_min_carbs`."""
     try:
         with connection.cursor() as cur:

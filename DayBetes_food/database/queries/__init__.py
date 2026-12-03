@@ -5,6 +5,8 @@ One module per table (`users.py`, `catalog.py`, `manual_intake.py`,
 `food_brands.py`, `intake_event.py`, `insulin_injections.py`,
 `portion_detail.py`, `fridge.py`, `meal_type_schedule.py`, `auth_sessions.py`,
 `auth_rate_limits.py`, `off_product.py`, `ciqual_food.py`, `assistant.py`), plus
+`study_log.py` for the eight study logs, which share one contract (§11.2.15),
+plus
 `entries.py` for cross-entity reads without an owning table and `crud.py`
 with the shared generic helpers (private, not re-exported here).
 
@@ -148,6 +150,18 @@ from DayBetes_food.database.queries.menu import (
     list_menu_dishes,
     delete_menu_item,
     delete_menu_place,
+)
+from DayBetes_food.database.queries.study_log import (
+    create_study_log,
+    delete_study_log,
+    get_daily_log,
+    get_study_log,
+    get_current_sensor,
+    study_log_table,
+    list_medication_names,
+    list_open_periods,
+    list_study_logs,
+    update_study_log,
 )
 from DayBetes_food.database.queries.entries import (
     get_subtype_suggestions,
@@ -512,4 +526,14 @@ __all__ = [
     "list_calibration_portions",
     "get_time_weighted_food_usage",
     "list_menu_dishes",
+    "create_study_log",
+    "delete_study_log",
+    "get_daily_log",
+    "get_study_log",
+    "get_current_sensor",
+    "study_log_table",
+    "list_medication_names",
+    "list_open_periods",
+    "list_study_logs",
+    "update_study_log",
 ]

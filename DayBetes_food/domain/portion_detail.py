@@ -63,6 +63,22 @@ def ripeness_applies(destination: PortionDestination, category: str | None) -> b
     return destination is PortionDestination.INTAKE_EVENT and category == RIPENESS_CATEGORY.value
 
 
+# Conservation only matters in foods with starch (study_conventions.md §2.1,
+# "Preparación de los alimentos"; call with Serafín Murillo of 2026-12-02):
+# cooling changes their starch, not protein or fat. Fruit is kept for the
+# starchy ones (banana); a dish (`manual_intake`) has no category and is usually
+# a mixed dish kept in a container, so it always carries it.
+CONSERVATION_CATEGORIES = frozenset(
+    {FoodCategory.CEREALS.value, FoodCategory.TUBERS.value, FoodCategory.LEGUMES.value, FoodCategory.FRUITS.value}
+)
+
+
+def conservation_applies(origin: PortionOrigin, category: str | None) -> bool:
+    """Whether a portion of this food carries a conservation: any dish, or a
+    catalog food of a starchy category or fruit."""
+    return origin is PortionOrigin.MANUAL_INTAKE or category in CONSERVATION_CATEGORIES
+
+
 def parse_amount_grams(value) -> float:
     """Validate a mass in grams before it reaches the database (7.5).
 
@@ -484,7 +500,7 @@ def missing_preparation_fields(portion) -> tuple[str, ...]:
     (§7.1); none for a quick add, which has no food to suggest from."""
     if portion.destination is not PortionDestination.INTAKE_EVENT or portion.source.is_quick_add:
         return ()
-    return tuple(name for name in PREPARATION_TO_CONFIRM_FIELDS if getattr(portion, name) is None)
+    return tuple(name for name in preparation_to_confirm_fields(portion.origin, portion.source.category) if getattr(portion, name) is None)
 
 
 def missing_recipe_preparation_fields(portion) -> tuple[str, ...]:
@@ -492,4 +508,12 @@ def missing_recipe_preparation_fields(portion) -> tuple[str, ...]:
     them too (frontend_conventions.md §9.7)."""
     if portion.destination is not PortionDestination.RECIPE or portion.source.is_quick_add:
         return ()
-    return tuple(name for name in PREPARATION_TO_CONFIRM_FIELDS if getattr(portion, name) is None)
+    return tuple(name for name in preparation_to_confirm_fields(portion.origin, portion.source.category) if getattr(portion, name) is None)
+
+
+def preparation_to_confirm_fields(origin: PortionOrigin, category: str | None) -> tuple[str, ...]:
+    """The fields of the preparation to confirm that a food asks for: cooking
+    always, conservation only where it applies (`conservation_applies`)."""
+    return tuple(
+        name for name in PREPARATION_TO_CONFIRM_FIELDS if name != "conservation" or conservation_applies(origin, category)
+    )

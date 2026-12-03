@@ -14,6 +14,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse
 
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
+from DayBetes_food.components.study_log import KIND_TITLES
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import (
     get_catalog_item,
@@ -22,9 +23,11 @@ from DayBetes_food.database.queries import (
     get_intake_plate,
     get_manual_intake,
     get_portion_detail,
+    get_study_log,
+    study_log_table,
 )
 from DayBetes_food.auth.context import get_current_user_id
-from DayBetes_food.domain.constants import IntakeEventState, PathId, PortionDestination
+from DayBetes_food.domain.constants import IntakeEventState, PathId, PortionDestination, StudyLogKind
 from DayBetes_food.errors import AuthenticationError, AuthorizationError, ConflictError, NotFoundError
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.services.undo import (
@@ -35,6 +38,7 @@ from DayBetes_food.services.undo import (
     same_state,
     save_undo,
     snapshot,
+    study_log_scopes,
     undo,
 )
 
@@ -42,6 +46,7 @@ _CART = re.compile(r"^/cart/(portion|plate|event)/(\d+)/([a-z_/]+)$")
 _ROUGH = re.compile(r"^/history/rough/(\d+)(/delete)?$")
 _INJECTION = re.compile(r"^/settings/injections/(\d+)/(delete|update)$")
 _FOOD_ARCHIVE = re.compile(r"^/food/archive/(catalog|manual_intake)/(\d+)$")
+_STUDY_LOG = re.compile(r"^/log/([a-z_]+)/(\d+)/(update|delete)$")
 # Cart actions that are not a change of the meal's data: nothing to undo.
 _NOT_A_CHANGE = {"confirm", "restore", "recipe", "change/options"}
 # In a planned meal only deleting is undone; its edits are corrected in the cart.
@@ -120,6 +125,17 @@ def _plan(connection, user_id: int, path: str) -> _Plan | None:
         if item is None:
             return None
         return _Plan(f"Archived {item.name}", food_scopes(table, entry_id))
+    if match := _STUDY_LOG.match(path):
+        try:
+            kind = StudyLogKind(match.group(1))
+        except ValueError:
+            return None
+        log_id = int(match.group(2))
+        if get_study_log(connection, user_id, kind, log_id) is None:
+            return None
+        verb = "Deleted" if match.group(3) == "delete" else "Changed"
+        noun = "glucometer reading" if kind is StudyLogKind.GLUCOMETER else KIND_TITLES[kind].lower()
+        return _Plan(f"{verb} {noun}", study_log_scopes(study_log_table(kind), log_id))
     return None
 
 
@@ -142,7 +158,13 @@ def _after(user_id: int, plan: _Plan, before: list) -> int | None:
 def _is_candidate(request: Request) -> bool:
     path = request.url.path
     return request.method == "POST" and (
-        bool(_CART.match(path) or _ROUGH.match(path) or _INJECTION.match(path) or _FOOD_ARCHIVE.match(path))
+        bool(
+            _CART.match(path)
+            or _ROUGH.match(path)
+            or _INJECTION.match(path)
+            or _FOOD_ARCHIVE.match(path)
+            or _STUDY_LOG.match(path)
+        )
     )
 
 

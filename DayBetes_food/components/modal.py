@@ -8,6 +8,9 @@ from fasthtml.common import *
 # (frontend_conventions.md §8).
 
 MODAL_CARD_CLS = "bg-surface border border-line-soft shadow-xl rounded-3xl"
+# The dimmed, blurred layer every pop-up shares, the glucometer's included
+# (§9.19): it only has no card.
+MODAL_LAYER_CLS = "fixed inset-0 flex items-center justify-center bg-ink/30 backdrop-blur-md px-4 opacity-0 transition-opacity duration-200"
 
 
 def open_modal_js(modal_id: str) -> str:
@@ -90,14 +93,7 @@ def ModalLayer(*content, modal_id: str, card_cls: str = "gap-4", reopen_after_sw
             ),
             id=modal_id,
             onclick=close_modal_js(modal_id),
-            cls="""
-                fixed inset-0
-                flex items-center justify-center
-                bg-ink/30 backdrop-blur-md
-                px-4
-                opacity-0
-                transition-opacity duration-200
-            """,
+            cls=MODAL_LAYER_CLS,
         ),
         cls="db_modal",
         **({"data_reopen_after_swap": "true"} if reopen_after_swap else {}),

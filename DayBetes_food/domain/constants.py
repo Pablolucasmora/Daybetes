@@ -428,6 +428,97 @@ class NutrientEntryMode(str, Enum):
     PORTION_TOTAL = "portion_total"
 
 
+
+
+@unique
+class StudyLogKind(str, Enum):
+    """The study logs, as their routes and pop-ups name them (code §11.2.15).
+    Technical (§4.6): it names a table, it is never stored."""
+
+    GLUCOMETER = "glucometer"
+    DAILY = "daily"
+    CONTEXT = "context"
+    PERIOD = "period"
+    MEDICATION = "medication"
+    WEIGHT = "weight"
+    SENSOR = "sensor"
+    NOTE = "note"
+
+# Study logs (study_conventions.md §2.2 K–Q and §6.3, decision of the user of
+# 2026-12-02). Each one is its own table; code_conventions.md §11.2.15.
+@unique
+class PeriodKind(str, Enum):
+    """A stretch of days that is not normal life (study §2.2 K)."""
+
+    EXAMS = "exams"
+    HOLIDAYS = "holidays"
+    ILLNESS = "illness"
+    TRAVEL = "travel"
+    ROUTINE_CHANGE = "routine_change"
+    TREATMENT_CHANGE = "treatment_change"
+    OTHER = "other"
+
+
+@unique
+class IllnessType(str, Enum):
+    """Kind of illness of an `illness` period (study §2.2 G)."""
+
+    RESPIRATORY = "respiratory"
+    GASTROINTESTINAL = "gastrointestinal"
+    LOCAL_INFECTION = "local_infection"
+    OTHER = "other"
+
+
+@unique
+class FeverStatus(str, Enum):
+    """Fever of an illness (study §2.2 G): "not measured" is not "no"."""
+
+    YES = "yes"
+    NO = "no"
+    NOT_MEASURED = "not_measured"
+
+
+@unique
+class ContextEventKind(str, Enum):
+    """A situation of some hours (study §2.2 K): stress, social or relaxation."""
+
+    EXAM = "exam"
+    INTERVIEW = "interview"
+    PRESENTATION = "presentation"
+    COMPETITION = "competition"
+    OTHER_STRESS = "other_stress"
+    NIGHT_OUT = "night_out"
+    RELAXATION = "relaxation"
+
+
+@unique
+class MedicationRoute(str, Enum):
+    """How a medication or supplement was taken (study §2.2 Q)."""
+
+    ORAL = "oral"
+    TOPICAL = "topical"
+    INHALED = "inhaled"
+    INJECTED = "injected"  # any injection other than insulin
+    OTHER = "other"
+
+
+@unique
+class SensorArm(str, Enum):
+    """Arm a new glucose sensor went on (study §2.2 M)."""
+
+    LEFT = "left"
+    RIGHT = "right"
+
+
+@unique
+class GlucometerReason(str, Enum):
+    """Why a finger-prick reading was taken (study §2.2 M, §6.3)."""
+
+    MORNING = "morning"
+    LOW = "low"
+    HIGH = "high"
+    OTHER = "other"
+
 NOVA_MIN, NOVA_MAX = 1, 4
 YUKA_MIN, YUKA_MAX = 0, 100
 

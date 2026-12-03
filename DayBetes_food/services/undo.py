@@ -23,7 +23,19 @@ UNDO_GONE_MESSAGE = "This can no longer be undone."
 
 # Rewritten row by row (INSERT ... ON CONFLICT (id) DO UPDATE): other rows hang
 # from them, so they are never deleted to be put back. In dependency order.
-_ROOT_TABLES = ("catalog", "manual_intake", "fridge", "intake_event", "insulin_injections")
+# The study logs (code_conventions.md §11.2.15) hang from nothing but the user,
+# and nothing hangs from them.
+STUDY_LOG_TABLES = (
+    "study_period",
+    "context_event",
+    "daily_log",
+    "body_weight",
+    "medication_intake",
+    "sensor_change",
+    "glucometer_reading",
+    "study_note",
+)
+_ROOT_TABLES = ("catalog", "manual_intake", "fridge", "intake_event", "insulin_injections", *STUDY_LOG_TABLES)
 # Replaced: the rows of the scope now are deleted and the saved ones inserted,
 # with their ids. Deleted in this order and inserted in the reverse one.
 _SET_TABLES = ("portion_detail", "intake_plate", "user_favorites")
@@ -46,6 +58,7 @@ UNDO_SCOPES = frozenset(
         ("manual_intake", "id"),
         ("user_favorites", "catalog_id"),
         ("user_favorites", "manual_intake_id"),
+        *((table, "id") for table in STUDY_LOG_TABLES),
     }
 )
 
@@ -92,6 +105,11 @@ def meal_scopes(connection, user_id: int, event_id: int) -> list[Scope]:
 
 def injection_scopes(injection_id: int) -> list[Scope]:
     return [Scope("insulin_injections", "id", (injection_id,))]
+
+
+def study_log_scopes(table: str, log_id: int) -> list[Scope]:
+    """One study log, corrected or deleted."""
+    return [Scope(table, "id", (log_id,))]
 
 
 def food_scopes(entry_table: str, entry_id: int) -> list[Scope]:

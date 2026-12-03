@@ -35,8 +35,27 @@ from DayBetes_food.domain.constants import (
     StorageLocation,
     SystemTag,
     ServingMethod,
+    ContextEventKind,
+    FeverStatus,
+    GlucometerReason,
+    IllnessType,
+    MedicationRoute,
+    PeriodKind,
+    SensorArm,
+    StudyLogKind,
 )
 from DayBetes_food.domain.food_entry import MentionSuggestion
+from DayBetes_food.domain.study_log import (
+    ContextEventValues,
+    DailyLogValues,
+    GlucometerValues,
+    MedicationValues,
+    PeriodValues,
+    SensorChangeValues,
+    StudyLogRow,
+    StudyNoteValues,
+    WeightValues,
+)
 from DayBetes_food.domain.fridge import FridgeMoveRead, FridgeRead
 from DayBetes_food.domain.insulin import InsulinInjectionRead
 from DayBetes_food.domain.insulin_pen import InsulinBrandRead, InsulinPenRead
@@ -674,3 +693,81 @@ def preparation_count_from_row(row) -> PreparationCount:
         times=int(row["n"]),
         last_at=row["last_at"],
     )
+
+
+# --- Study logs (code_conventions.md §11.2.15) -----------------------------------
+
+
+def _optional_enum(enum_cls, value):
+    return enum_cls(value) if value is not None else None
+
+
+def study_log_values_from_row(kind: StudyLogKind, row: dict):
+    """The values of one study log from its SQL row (queries/study_log.py). An
+    unknown closed value raises InfrastructureError (§4.3)."""
+    try:
+        if kind is StudyLogKind.PERIOD:
+            return PeriodValues(
+                kind=PeriodKind(row["kind"]),
+                started_on=row["started_on"],
+                ended_on=row["ended_on"],
+                illness_type=_optional_enum(IllnessType, row["illness_type"]),
+                fever=_optional_enum(FeverStatus, row["fever"]),
+                note=row["note"],
+            )
+        if kind is StudyLogKind.CONTEXT:
+            return ContextEventValues(
+                kind=ContextEventKind(row["kind"]),
+                started_at=row["started_at"],
+                ended_at=row["ended_at"],
+                stress=int(row["stress"]) if row["stress"] is not None else None,
+                note=row["note"],
+            )
+        if kind is StudyLogKind.DAILY:
+            return DailyLogValues(
+                log_date=row["log_date"],
+                sleep_quality=int(row["sleep_quality"]),
+                stress=int(row["stress"]),
+                mood=int(row["mood"]),
+                symptoms=bool(row["symptoms"]),
+                note=row["note"],
+            )
+        if kind is StudyLogKind.WEIGHT:
+            return WeightValues(measured_at=row["measured_at"], weight_kg=float(row["weight_kg"]), note=row["note"])
+        if kind is StudyLogKind.MEDICATION:
+            return MedicationValues(
+                name=row["name"],
+                route=MedicationRoute(row["route"]),
+                taken_at=row["taken_at"],
+                dose=row["dose"],
+                note=row["note"],
+            )
+        if kind is StudyLogKind.SENSOR:
+            return SensorChangeValues(changed_at=row["changed_at"], arm=SensorArm(row["arm"]), note=row["note"])
+        if kind is StudyLogKind.GLUCOMETER:
+            return GlucometerValues(
+                measured_at=row["measured_at"],
+                glucose_mg_dl=int(row["glucose_mg_dl"]),
+                reason=_optional_enum(GlucometerReason, row["reason"]),
+                note=row["note"],
+            )
+        if kind is StudyLogKind.NOTE:
+            return StudyNoteValues(noted_at=row["noted_at"], body=row["body"])
+    except (KeyError, ValueError) as exc:
+        raise InfrastructureError(f"Invalid {kind.value} log row: {exc}") from exc
+    raise InfrastructureError(f"Unknown study log kind: {kind}")
+
+
+def study_log_row_from_row(kind: StudyLogKind, row: dict) -> StudyLogRow:
+    try:
+        return StudyLogRow(
+            kind=kind.value,
+            id=int(row["id"]),
+            at=row["at"],
+            timezone_at_event=row["timezone_at_event"],
+            values=study_log_values_from_row(kind, row),
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+    except KeyError as exc:
+        raise InfrastructureError(f"Invalid {kind.value} log row: {exc}") from exc

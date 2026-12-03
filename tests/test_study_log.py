@@ -1,0 +1,123 @@
+"""Validation of the study logs (study_conventions.md §6.3, code_conventions.md §11.2.15)."""
+
+from datetime import date, datetime
+
+import pytest
+
+from DayBetes_food.domain.constants import FeverStatus, GlucometerReason, IllnessType, PeriodKind
+from DayBetes_food.domain.study_log import (
+    check_in_due,
+    parse_context_event,
+    parse_daily_log,
+    parse_glucometer,
+    parse_medication,
+    parse_note,
+    parse_period,
+    parse_weight,
+    sensor_timing,
+)
+from DayBetes_food.errors import ValidationError
+
+NOW = datetime(2026, 12, 2, 12, 0)
+
+
+def test_a_reading_is_whole_mg_dl_with_its_reason():
+    values = parse_glucometer("84", "low", "08:15", "2026-12-02", "", now_local=NOW)
+    assert values.glucose_mg_dl == 84
+    assert values.reason is GlucometerReason.LOW
+    assert values.measured_at == datetime(2026, 12, 2, 8, 15)
+    assert values.note is None
+
+
+@pytest.mark.parametrize("raw", ["", "5", "601", "84.5", "abc"])
+def test_a_reading_outside_10_to_600_or_not_whole_is_rejected(raw):
+    with pytest.raises(ValidationError):
+        parse_glucometer(raw, "", "08:15", "2026-12-02", "", now_local=NOW)
+
+
+def test_a_time_ahead_of_now_is_rejected():
+    with pytest.raises(ValidationError):
+        parse_glucometer("100", "", "13:00", "2026-12-02", "", now_local=NOW)
+
+
+def test_the_check_in_needs_every_answer():
+    values = parse_daily_log("2026-12-02", "3", "1", "2", "no", "", today=date(2026, 12, 2))
+    assert (values.sleep_quality, values.stress, values.mood, values.symptoms) == (3, 1, 2, False)
+    with pytest.raises(ValidationError):
+        parse_daily_log("2026-12-02", "3", "1", "2", "", "", today=date(2026, 12, 2))
+    with pytest.raises(ValidationError):
+        parse_daily_log("2026-12-02", "5", "1", "2", "no", "", today=date(2026, 12, 2))
+
+
+def test_a_check_in_cannot_be_for_tomorrow():
+    with pytest.raises(ValidationError):
+        parse_daily_log("2026-12-03", "3", "1", "2", "no", "", today=date(2026, 12, 2))
+
+
+def test_illness_fields_are_kept_only_in_an_illness():
+    illness = parse_period("illness", "2026-12-01", "", "respiratory", "not_measured", "")
+    assert illness.illness_type is IllnessType.RESPIRATORY
+    assert illness.fever is FeverStatus.NOT_MEASURED
+    assert illness.ended_on is None
+    exams = parse_period("exams", "2026-12-01", "2026-12-20", "respiratory", "yes", "")
+    assert exams.kind is PeriodKind.EXAMS
+    assert exams.illness_type is None and exams.fever is None
+
+
+def test_a_period_cannot_end_before_it_starts():
+    with pytest.raises(ValidationError):
+        parse_period("travel", "2026-12-05", "2026-12-01", "", "", "")
+
+
+def test_a_context_event_may_end_later_today_but_not_before_it_starts():
+    values = parse_context_event("exam", "11:00", "2026-12-02", "13:00", "2026-12-02", "", "", now_local=NOW)
+    assert values.stress is None
+    with pytest.raises(ValidationError):
+        parse_context_event("exam", "11:00", "2026-12-02", "10:00", "2026-12-02", "", "", now_local=NOW)
+
+
+def test_a_context_event_over_a_day_and_a_half_is_a_period():
+    with pytest.raises(ValidationError):
+        parse_context_event("night_out", "08:00", "2026-11-30", "23:00", "2026-12-01", "", "", now_local=NOW)
+
+
+def test_weight_takes_a_comma_and_keeps_two_decimals():
+    assert parse_weight("72,456", "08:00", "2026-12-02", "", now_local=NOW).weight_kg == 72.46
+    with pytest.raises(ValidationError):
+        parse_weight("12", "08:00", "2026-12-02", "", now_local=NOW)
+
+
+def test_medication_name_and_dose_are_normalized():
+    values = parse_medication("  Vitamin   D ", "oral", "08:00", "2026-12-02", " 1000  UI ", "", now_local=NOW)
+    assert values.name == "Vitamin D"
+    assert values.dose == "1000 UI"
+    with pytest.raises(ValidationError):
+        parse_medication("Ibuprofen", "", "08:00", "2026-12-02", "", "", now_local=NOW)
+
+
+def test_a_note_keeps_its_lines_and_has_a_limit():
+    assert parse_note(" a\r\nb ") == "a\nb"
+    with pytest.raises(ValidationError):
+        parse_note("x" * 1001)
+
+
+# --- Sensor life and the morning check-in (frontend §9.18) -------------------------
+
+
+def test_sensor_counts_local_days_up_to_fifteen():
+    timing = sensor_timing(datetime(2026, 12, 2, 23, 30), datetime(2026, 12, 3, 0, 5))
+    assert (timing.days_in, timing.days_left, timing.expired) == (1, 14, False)
+    assert timing.ends_at == datetime(2026, 12, 17, 23, 30)
+
+
+def test_sensor_last_day_and_ended():
+    put_on = datetime(2026, 12, 1, 9, 0)
+    last_day = sensor_timing(put_on, datetime(2026, 12, 16, 8, 0))
+    assert (last_day.days_left, last_day.expired) == (0, False)
+    assert sensor_timing(put_on, datetime(2026, 12, 16, 9, 0)).expired
+
+
+def test_check_in_opens_from_six_while_missing():
+    assert not check_in_due(datetime(2026, 12, 3, 5, 59), False)
+    assert check_in_due(datetime(2026, 12, 3, 6, 0), False)
+    assert not check_in_due(datetime(2026, 12, 3, 9, 0), True)

@@ -256,7 +256,7 @@ def setup_settings_routes(rt):
 
     @rt("/settings/meals")
     def get(req):
-        """Settings > Meals (frontend_conventions.md §9.19)."""
+        """Settings > Meals (frontend_conventions.md §9.21)."""
         user_id = get_current_user_id()
         if not user_id:
             return HTMLResponse(status_code=401)

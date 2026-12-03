@@ -1,0 +1,362 @@
+"""Dataclasses and pure rules of the study logs (study_conventions.md §2.2 K–Q and
+§6.3, code_conventions.md §11.2.15; decision of the user of 2026-12-02).
+
+Eight logs, each its own table: periods, context events, the morning check-in,
+weight, medication, sensor changes, glucometer readings and general notes. They
+belong to one user, are edited or deleted for good, and nothing else points at
+them.
+
+This module imports no psycopg, routes or components. The SQL-row-to-dataclass
+conversion lives in DayBetes_food/database/mappers.py.
+"""
+
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+
+from DayBetes_food.domain.constants import (
+    ContextEventKind,
+    FeverStatus,
+    GlucometerReason,
+    IllnessType,
+    MedicationRoute,
+    PeriodKind,
+    SensorArm,
+    parse_enum,
+)
+from DayBetes_food.domain.nutrition import NumericRange, parse_number
+from DayBetes_food.errors import ValidationError
+
+# Lengths (= the VARCHAR / CHECK of each column).
+NOTE_MAX_LENGTH = 1000
+STUDY_NOTE_MAX_LENGTH = 2000
+MEDICATION_NAME_MAX_LENGTH = 100
+MEDICATION_DOSE_MAX_LENGTH = 100
+
+# Ranges. Glucose in mg/dL, the canonical unit (measurement §14): the Accu-Chek
+# shows readings from 10 to 600. Weight in kg with two decimals.
+GLUCOSE_MG_DL_RANGE = NumericRange(10, 600)
+WEIGHT_KG_RANGE = NumericRange(20, 300)
+SCALE_0_4_RANGE = NumericRange(0, 4)
+
+# A CGM sensor lasts 15 days from the moment it is put on (frontend §9.18).
+SENSOR_LIFE_DAYS = 15
+# The study's day starts at 6:00 local: from then on, the menu opens the morning
+# check-in by itself while it is missing (frontend §9.18).
+CHECK_IN_START_HOUR = 6
+
+# A context event lasts some hours (study §2.2 K): a day and a half at most.
+CONTEXT_EVENT_MAX_HOURS = 36
+# A typed time may be a little ahead of the server's clock.
+FUTURE_MARGIN = timedelta(minutes=5)
+
+
+# --- Parsing (code_conventions.md §7) -------------------------------------------
+
+
+def parse_note(raw, *, field: str = "note", max_length: int = NOTE_MAX_LENGTH, required: bool = False) -> str | None:
+    """Free text: trimmed, line breaks kept. Empty is None unless required."""
+    text = str(raw or "").replace("\r\n", "\n").strip()
+    if not text:
+        if required:
+            raise ValidationError("Write something.", fields={field: "required"})
+        return None
+    if len(text) > max_length:
+        raise ValidationError(f"Keep it to {max_length} characters.", fields={field: "too_long"})
+    return text
+
+
+def parse_local_moment(hour, day, *, field: str, now_local: datetime) -> datetime:
+    """Local naive moment of a form, `HH:MM` and `YYYY-MM-DD` (§7.8), not in the
+    future. The caller converts it to UTC with the common helper (§10.4)."""
+    try:
+        moment = datetime.combine(
+            datetime.strptime(str(day or "").strip(), "%Y-%m-%d").date(),
+            datetime.strptime(str(hour or "").strip(), "%H:%M").time(),
+        )
+    except ValueError as exc:
+        raise ValidationError("Choose a valid date and time.", fields={field: "invalid"}) from exc
+    if moment > now_local.replace(tzinfo=None) + FUTURE_MARGIN:
+        raise ValidationError("That time has not come yet.", fields={field: "future"})
+    return moment
+
+
+def parse_day(raw, *, field: str, required: bool = True) -> date | None:
+    text = str(raw or "").strip()
+    if not text:
+        if required:
+            raise ValidationError("Choose a date.", fields={field: "required"})
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError as exc:
+        raise ValidationError("Choose a valid date.", fields={field: "invalid"}) from exc
+
+
+def _required_enum(enum_cls, raw, field: str, message: str):
+    value = parse_enum(enum_cls, raw, field=field)
+    if value is None:
+        raise ValidationError(message, fields={field: "required"})
+    return value
+
+
+def _scale_0_4(raw, field: str, question: str) -> int:
+    try:
+        value = parse_number(raw, field, SCALE_0_4_RANGE, integer=True)
+    except ValidationError as error:
+        raise ValidationError(f"{question}: choose from 0 to 4.", fields=error.fields) from error
+    if value is None:
+        raise ValidationError(f"{question}: choose from 0 to 4.", fields={field: "required"})
+    return int(value)
+
+
+def _yes_no(raw, field: str, question: str) -> bool:
+    text = str(raw or "").strip().lower()
+    if text not in ("yes", "no"):
+        raise ValidationError(f"{question}: yes or no.", fields={field: "required"})
+    return text == "yes"
+
+
+# --- Values of each log ---------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class PeriodValues:
+    kind: PeriodKind
+    started_on: date
+    ended_on: date | None  # None while it lasts
+    illness_type: IllnessType | None  # only in an illness
+    fever: FeverStatus | None  # only in an illness; None = not given
+    note: str | None
+
+
+def parse_period(kind, started_on, ended_on, illness_type, fever, note) -> PeriodValues:
+    parsed_kind = _required_enum(PeriodKind, kind, "kind", "Choose the kind of period.")
+    start = parse_day(started_on, field="started_on")
+    end = parse_day(ended_on, field="ended_on", required=False)
+    if end is not None and end < start:
+        raise ValidationError("The end cannot be before the start.", fields={"ended_on": "before_start"})
+    is_illness = parsed_kind is PeriodKind.ILLNESS
+    return PeriodValues(
+        kind=parsed_kind,
+        started_on=start,
+        ended_on=end,
+        illness_type=parse_enum(IllnessType, illness_type, field="illness_type") if is_illness else None,
+        fever=parse_enum(FeverStatus, fever, field="fever") if is_illness else None,
+        note=parse_note(note),
+    )
+
+
+@dataclass(frozen=True)
+class ContextEventValues:
+    kind: ContextEventKind
+    started_at: datetime  # local naive until the route converts it
+    ended_at: datetime
+    stress: int | None  # 0-4, optional
+    note: str | None
+
+
+def parse_context_event(kind, start_hour, start_date, end_hour, end_date, stress, note, *, now_local) -> ContextEventValues:
+    parsed_kind = _required_enum(ContextEventKind, kind, "kind", "Choose what it was.")
+    start = parse_local_moment(start_hour, start_date, field="started_at", now_local=now_local)
+    # The end may still be ahead: an exam logged when it starts.
+    try:
+        end = datetime.combine(
+            datetime.strptime(str(end_date or start_date or "").strip(), "%Y-%m-%d").date(),
+            datetime.strptime(str(end_hour or "").strip(), "%H:%M").time(),
+        )
+    except ValueError as exc:
+        raise ValidationError("Choose when it ended.", fields={"ended_at": "invalid"}) from exc
+    if end <= start:
+        raise ValidationError("The end must be after the start.", fields={"ended_at": "before_start"})
+    if end - start > timedelta(hours=CONTEXT_EVENT_MAX_HOURS):
+        raise ValidationError(
+            f"A context event lasts {CONTEXT_EVENT_MAX_HOURS} h at most: use a period for longer.",
+            fields={"ended_at": "too_long"},
+        )
+    stress_value = None
+    if str(stress or "").strip():
+        stress_value = _scale_0_4(stress, "stress", "Stress")
+    return ContextEventValues(kind=parsed_kind, started_at=start, ended_at=end, stress=stress_value, note=parse_note(note))
+
+
+@dataclass(frozen=True)
+class DailyLogValues:
+    """The morning check-in (study §2.2 O, decision of the user of 2026-12-02):
+    filled in the morning of `log_date`. The sleep is that of the night that ends
+    on it; stress, mood and symptoms are those of the day before."""
+
+    log_date: date
+    sleep_quality: int  # 0 very bad - 4 very good
+    stress: int  # 0 none - 4 very high
+    mood: int  # 0 very low - 4 very good
+    symptoms: bool
+    note: str | None
+
+
+def parse_daily_log(log_date, sleep_quality, stress, mood, symptoms, note, *, today: date) -> DailyLogValues:
+    day = parse_day(log_date, field="log_date")
+    if day > today:
+        raise ValidationError("That day has not come yet.", fields={"log_date": "future"})
+    return DailyLogValues(
+        log_date=day,
+        sleep_quality=_scale_0_4(sleep_quality, "sleep_quality", "Sleep"),
+        stress=_scale_0_4(stress, "stress", "Stress"),
+        mood=_scale_0_4(mood, "mood", "Mood"),
+        symptoms=_yes_no(symptoms, "symptoms", "Symptoms"),
+        note=parse_note(note),
+    )
+
+
+@dataclass(frozen=True)
+class WeightValues:
+    measured_at: datetime
+    weight_kg: float
+    note: str | None
+
+
+def parse_weight(raw_weight, hour, day, note, *, now_local) -> WeightValues:
+    try:
+        weight = parse_number(raw_weight, "weight_kg", WEIGHT_KG_RANGE)
+    except ValidationError as error:
+        raise ValidationError("The weight must be between 20 and 300 kg.", fields=error.fields) from error
+    if weight is None:
+        raise ValidationError("Write the weight.", fields={"weight_kg": "required"})
+    return WeightValues(
+        measured_at=parse_local_moment(hour, day, field="measured_at", now_local=now_local),
+        weight_kg=round(weight, 2),
+        note=parse_note(note),
+    )
+
+
+@dataclass(frozen=True)
+class MedicationValues:
+    name: str
+    route: MedicationRoute
+    taken_at: datetime
+    dose: str | None
+    note: str | None
+
+
+def parse_medication_name(raw) -> str:
+    name = " ".join(str(raw or "").split())
+    if not name:
+        raise ValidationError("Write what you took.", fields={"name": "required"})
+    if len(name) > MEDICATION_NAME_MAX_LENGTH:
+        raise ValidationError(
+            f"The name must be {MEDICATION_NAME_MAX_LENGTH} characters or fewer.", fields={"name": "too_long"}
+        )
+    return name
+
+
+def parse_medication(name, route, hour, day, dose, note, *, now_local) -> MedicationValues:
+    dose_text = " ".join(str(dose or "").split()) or None
+    if dose_text is not None and len(dose_text) > MEDICATION_DOSE_MAX_LENGTH:
+        raise ValidationError(
+            f"The dose must be {MEDICATION_DOSE_MAX_LENGTH} characters or fewer.", fields={"dose": "too_long"}
+        )
+    return MedicationValues(
+        name=parse_medication_name(name),
+        route=_required_enum(MedicationRoute, route, "route", "Choose how you took it."),
+        taken_at=parse_local_moment(hour, day, field="taken_at", now_local=now_local),
+        dose=dose_text,
+        note=parse_note(note),
+    )
+
+
+@dataclass(frozen=True)
+class SensorChangeValues:
+    changed_at: datetime
+    arm: SensorArm
+    note: str | None
+
+
+def parse_sensor_change(arm, hour, day, note, *, now_local) -> SensorChangeValues:
+    return SensorChangeValues(
+        changed_at=parse_local_moment(hour, day, field="changed_at", now_local=now_local),
+        arm=_required_enum(SensorArm, arm, "arm", "Choose the arm."),
+        note=parse_note(note),
+    )
+
+
+@dataclass(frozen=True)
+class GlucometerValues:
+    measured_at: datetime
+    glucose_mg_dl: int
+    reason: GlucometerReason | None  # None = not given
+    note: str | None
+
+
+def parse_glucometer(glucose, reason, hour, day, note, *, now_local) -> GlucometerValues:
+    try:
+        value = parse_number(glucose, "glucose_mg_dl", GLUCOSE_MG_DL_RANGE, integer=True)
+    except ValidationError as error:
+        raise ValidationError("The glucose must be a whole number from 10 to 600 mg/dL.", fields=error.fields) from error
+    if value is None:
+        raise ValidationError("Write the glucose.", fields={"glucose_mg_dl": "required"})
+    return GlucometerValues(
+        measured_at=parse_local_moment(hour, day, field="measured_at", now_local=now_local),
+        glucose_mg_dl=int(value),
+        reason=parse_enum(GlucometerReason, reason, field="reason"),
+        note=parse_note(note),
+    )
+
+
+@dataclass(frozen=True)
+class StudyNoteValues:
+    noted_at: datetime
+    body: str
+
+
+def parse_study_note(body, hour, day, *, now_local) -> StudyNoteValues:
+    return StudyNoteValues(
+        noted_at=parse_local_moment(hour, day, field="noted_at", now_local=now_local),
+        body=parse_note(body, field="body", max_length=STUDY_NOTE_MAX_LENGTH, required=True),
+    )
+
+
+# --- Derived states ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class SensorTiming:
+    """Where the current sensor is in its life, in local calendar days (§10.4),
+    like a pen or a container of the fridge."""
+
+    days_in: int
+    days_left: int  # 0 = it ends today
+    ends_at: datetime  # local
+    expired: bool
+
+
+def sensor_timing(changed_local: datetime, now_local: datetime) -> SensorTiming:
+    """`changed_local` is when the sensor was put on, both in local time."""
+    ends_at = changed_local + timedelta(days=SENSOR_LIFE_DAYS)
+    return SensorTiming(
+        days_in=(now_local.date() - changed_local.date()).days,
+        days_left=(ends_at.date() - now_local.date()).days,
+        ends_at=ends_at,
+        expired=now_local >= ends_at,
+    )
+
+
+def check_in_due(now_local: datetime, check_in_done: bool) -> bool:
+    """Whether the menu should open the morning check-in by itself."""
+    return not check_in_done and now_local.hour >= CHECK_IN_START_HOUR
+
+
+# --- Rows read back ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StudyLogRow:
+    """One stored log of any kind, as the list and its pop-ups read it. `values`
+    holds the parsed values of its kind with aware instants; `at` orders the
+    list: its moment, or the start of its day for a period or a check-in."""
+
+    kind: str  # StudyLogKind value
+    id: int
+    at: datetime
+    timezone_at_event: str
+    values: object
+    created_at: datetime
+    updated_at: datetime

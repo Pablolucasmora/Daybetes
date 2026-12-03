@@ -17,6 +17,8 @@ from DayBetes_food.database.queries import (
     count_needs_review,
     create_insulin_injection,
     get_catalog_item_by_barcode,
+    get_current_sensor,
+    get_daily_log,
     get_open_insulin_pen,
     list_insulin_brands,
     list_open_insulin_pens,
@@ -51,6 +53,7 @@ def setup_main_routes(rt):
         user_id = get_current_user_id()
         user, latest_event, portions, pens, brands, review_count = None, None, [], [], [], 0
         default_pen_id = None
+        today_daily = current_sensor = None
         if user_id:
             with get_connection() as connection:
                 user = get_user_by_id(connection, int(user_id))
@@ -63,8 +66,16 @@ def setup_main_routes(rt):
                 default_pen_id = get_injection_default_pen(connection, int(user_id), insulin_day_start(local_now()))
                 brands = list_insulin_brands(connection, int(user_id))
                 review_count = count_needs_review(connection, int(user_id))
+                # The study block shows whether this morning's check-in is done (frontend §9.18).
+                today_daily = get_daily_log(connection, int(user_id), local_now().date())
+                current_sensor = get_current_sensor(connection, int(user_id))
         return render_page(
-            req, main_menu(user, latest_event, portions, pens, brands, review_count, default_pen_id=default_pen_id)
+            req,
+            main_menu(
+                user, latest_event, portions, pens, brands, review_count, default_pen_id=default_pen_id,
+                today_daily=today_daily,
+                current_sensor=current_sensor,
+            ),
         )
 
     @rt("/menu/review_dot")

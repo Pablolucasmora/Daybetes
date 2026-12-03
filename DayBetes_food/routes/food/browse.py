@@ -11,7 +11,7 @@ from DayBetes_food.components.ui import render_fragment, render_page
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.services.fridge import list_fridge_items
 from DayBetes_food.services.intake_event import default_meal_type_now, preparation_suggestions
-from DayBetes_food.domain.portion_detail import PREPARATION_TO_CONFIRM_FIELDS, PreparationFood
+from DayBetes_food.domain.portion_detail import PreparationFood, preparation_to_confirm_fields
 from DayBetes_food.database.queries import (
     list_recipes,
     get_catalog_item,
@@ -108,7 +108,8 @@ def _detail_preparation(connection, user_id, food: PreparationFood) -> dict[str,
     (frontend_conventions.md §9.4); none without a session."""
     if not user_id:
         return {}
-    return preparation_suggestions(connection, int(user_id), [food], PREPARATION_TO_CONFIRM_FIELDS).get(
+    fields = preparation_to_confirm_fields(food.origin, food.category)
+    return preparation_suggestions(connection, int(user_id), [food], fields).get(
         (food.origin, food.origin_id), {}
     )
 

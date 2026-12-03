@@ -7,7 +7,7 @@ import logging
 from psycopg import sql
 from DayBetes_food.config import DB_RUNTIME_ROLE
 from DayBetes_food.database.connection import get_migrations_connection
-from DayBetes_food.database.schema import DBSchema
+from DayBetes_food.database.schema import DBSchema, study_log_tables
 from DayBetes_food.database.bootstrap.users import (
     _ensure_auth_rate_limits_schema,
     _ensure_auth_sessions_schema,
@@ -44,6 +44,7 @@ from DayBetes_food.database.bootstrap.insulin import (
     _ensure_insulin_pen_schema,
 )
 from DayBetes_food.database.bootstrap.menu import _ensure_menu_schema
+from DayBetes_food.database.bootstrap.study_log import _ensure_study_log_schema
 from DayBetes_food.database.bootstrap.assistant import (
     _ensure_assistant_schema,
 )
@@ -91,6 +92,8 @@ def init_db():
             DBSchema.undo_action,
             DBSchema.assistant_photo(),
             DBSchema.assistant_turn,
+            # Study logs (code §11.2.15): they only reference users.
+            *study_log_tables(),
         ]
 
         for table_sql in tables:
@@ -130,6 +133,7 @@ def init_db():
         _ensure_fridge_schema(cur)
         _ensure_assistant_schema(cur)
         _ensure_menu_schema(cur)
+        _ensure_study_log_schema(cur)
         _remove_legacy_user_sessions(cur)
         _remove_legacy_user_hidden_catalog(cur)
         _remove_legacy_user_columns(cur)
