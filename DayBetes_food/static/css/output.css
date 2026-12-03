@@ -70,6 +70,7 @@
     --leading-tight: 1.25;
     --leading-snug: 1.375;
     --leading-relaxed: 1.625;
+    --radius-sm: 0.25rem;
     --radius-md: 0.375rem;
     --radius-lg: 0.5rem;
     --radius-xl: 0.75rem;
@@ -101,6 +102,10 @@
     --color-macro-carbs: #e8a77f;
     --color-macro-proteins: #7fb6c9;
     --color-macro-fats: #e3be6a;
+    --color-lcd: #c3ccbe;
+    --color-lcd-ink: #1d231d;
+    --color-strip-tip: #e8b23a;
+    --color-blood: #c81e1e;
   }
 }
 @layer base {
@@ -520,6 +525,9 @@
   }
   .mr-1\.5 {
     margin-right: calc(var(--spacing) * 1.5);
+  }
+  .mr-auto {
+    margin-right: auto;
   }
   .-mb-1 {
     margin-bottom: calc(var(--spacing) * -1);
@@ -2810,6 +2818,329 @@ html.keyboard-open #floating_island, html.composer-focused #floating_island, htm
       --lid: color-mix(in srgb, var(--color-ice-deep) 80%, transparent);
     }
     --seal: var(--color-ice-deep);
+  }
+  .meter_sheet {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    --tw-outline-style: none;
+    outline-style: none;
+    gap: 0.75rem;
+    width: 17.5rem;
+    max-width: 100%;
+  }
+  .meter {
+    position: relative;
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    align-items: center;
+    padding-bottom: 2.6rem;
+  }
+  .meter_body {
+    position: relative;
+    width: 100%;
+    z-index: 1;
+    padding: 1.05rem;
+    border-radius: 2.6rem 2.6rem 4.6rem 4.6rem;
+    background: linear-gradient(150deg, rgb(255 255 255 / 0.95) 0%, rgb(255 255 255 / 0) 34%, rgb(255 255 255 / 0) 72%, rgb(255 255 255 / 0.5) 100%), radial-gradient(circle at 8% 6%, var(--color-wash-peach) 0, transparent 46%), linear-gradient(180deg, var(--color-surface) 0%, var(--color-control) 100%);
+    box-shadow: inset 0 0 0 3px color-mix(in srgb, #e9e0d2 60%, #8a7d6b), inset 0 0 0 4px rgb(255 255 255 / 0.8), inset 0 -5px 10px rgb(80 60 40 / 0.1), 0 26px 44px -16px rgb(80 60 40 / 0.45), 0 4px 10px rgb(80 60 40 / 0.12);
+    @supports (color: color-mix(in lab, red, red)) {
+      box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--color-line) 60%, var(--color-muted)), inset 0 0 0 4px rgb(255 255 255 / 0.8), inset 0 -5px 10px rgb(80 60 40 / 0.1), 0 26px 44px -16px rgb(80 60 40 / 0.45), 0 4px 10px rgb(80 60 40 / 0.12);
+    }
+  }
+  .meter_face {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.1rem;
+    padding: 1.3rem 1.25rem 1.5rem;
+    border-radius: 1.7rem 1.7rem 3.6rem 3.6rem;
+    background: radial-gradient(circle at 50% 0%, rgb(255 255 255 / 0.7) 0, transparent 55%), linear-gradient(175deg, var(--color-page) 0%, var(--color-control) 60%, color-mix(in srgb, #e9e0d2 70%, #f7f2ea) 100%);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: radial-gradient(circle at 50% 0%, rgb(255 255 255 / 0.7) 0, transparent 55%), linear-gradient(175deg, var(--color-page) 0%, var(--color-control) 60%, color-mix(in srgb, var(--color-line) 70%, var(--color-control)) 100%);
+    }
+    box-shadow: inset 0 2px 5px rgb(80 60 40 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.9), 0 1px 0 rgb(255 255 255 / 0.9);
+  }
+  .meter_lcd {
+    position: relative;
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-height: 14.5rem;
+    padding: 0.65rem 0.7rem 0.55rem;
+    border-radius: 0.7rem;
+    color: var(--color-lcd-ink);
+    background: var(--color-lcd);
+    box-shadow: inset 0 0 0 3px var(--color-ink), inset 0 4px 10px rgb(0 0 0 / 0.22), 0 1px 0 rgb(255 255 255 / 0.9);
+  }
+  .meter_brand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1.4rem;
+    height: 1.8rem;
+  }
+  .meter_brand_logo {
+    height: 1.4rem;
+    width: auto;
+    filter: grayscale(1) contrast(1.4);
+    mix-blend-mode: multiply;
+    opacity: 0.8;
+  }
+  .meter_brand_delete {
+    cursor: pointer;
+    border-radius: 0.25rem;
+    color: var(--color-danger);
+    padding: 0.3rem 0.45rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    line-height: 1;
+    border: 1.5px solid currentColor;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .meter_brand_delete:active {
+    transform: translateY(1px);
+  }
+  .lcd_note {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  .lcd_note[data-open] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  .lcd_note_field {
+    display: block;
+    width: 100%;
+    resize: none;
+    background-color: transparent;
+    --tw-outline-style: none;
+    outline-style: none;
+    margin-top: 0.4rem;
+    padding: 0.3rem 0 0;
+    border-top: 1.5px dashed rgb(29 35 29 / 0.35);
+    color: var(--color-lcd-ink);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+  .lcd_note_field::placeholder {
+    color: rgb(29 35 29 / 0.4);
+  }
+  .meter_lcd:focus-within, .meter_lcd[data-blink] {
+    background: color-mix(in srgb, #c3ccbe 70%, white);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: color-mix(in srgb, var(--color-lcd) 70%, white);
+    }
+  }
+  .lcd_zone {
+    position: relative;
+    display: flex;
+    cursor: pointer;
+    align-items: center;
+    border-radius: 0.25rem;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .lcd_value {
+    flex: 1;
+    cursor: text;
+    justify-content: flex-end;
+    gap: 0.2rem;
+  }
+  .lcd_native, .meter_input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    font-size: 16px;
+    caret-color: transparent;
+    cursor: inherit;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  .lcd_big {
+    width: 3.8rem;
+    height: 6.4rem;
+  }
+  .lcd_small {
+    width: 0.85rem;
+    height: 1.4rem;
+  }
+  .lcd_seg {
+    fill: currentColor;
+    opacity: 0;
+  }
+  .lcd_seg[data-on] {
+    opacity: 0.92;
+  }
+  .lcd_colon {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    width: 0.38rem;
+    height: 1.3rem;
+  }
+  .lcd_dot {
+    width: 0.17rem;
+    height: 0.17rem;
+    background: currentColor;
+    opacity: 0.92;
+  }
+  .lcd_text {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    line-height: 1;
+  }
+  .lcd_tap {
+    cursor: pointer;
+    border-radius: 0.25rem;
+    padding: 0.2rem 0.25rem;
+    margin: -0.2rem -0.25rem;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .lcd_tap:active {
+    background: rgb(29 35 29 / 0.12);
+  }
+  .lcd_dim {
+    opacity: 0.4;
+  }
+  .lcd_badge {
+    border-radius: var(--radius-sm);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    line-height: 1;
+    padding: 0.15rem 0.3rem;
+    color: var(--color-lcd);
+    background: var(--color-lcd-ink);
+  }
+  .meter_pad {
+    display: flex;
+    overflow: hidden;
+    border-radius: calc(infinity * 1px);
+    width: 9.5rem;
+    height: 3rem;
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.22) 0%, rgb(255 255 255 / 0) 48%), var(--color-ink);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), inset 0 -3px 0 color-mix(in srgb, #2b2622 70%, black), 0 4px 12px rgb(43 38 34 / 0.3);
+    @supports (color: color-mix(in lab, red, red)) {
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), inset 0 -3px 0 color-mix(in srgb, var(--color-ink) 70%, black), 0 4px 12px rgb(43 38 34 / 0.3);
+    }
+  }
+  .meter_key {
+    display: flex;
+    flex: 1;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .meter_key + .meter_key {
+    border-left: 1px solid rgb(255 255 255 / 0.2);
+  }
+  .meter_key svg {
+    width: 1.6rem;
+    height: 1.4rem;
+    fill: white;
+  }
+  .meter_key:active, .meter_key:disabled {
+    background: rgb(255 255 255 / 0.1);
+  }
+  .meter_key:active svg {
+    transform: translateY(1px);
+  }
+  .meter_port {
+    position: absolute;
+    left: 50%;
+    bottom: 0.3rem;
+    width: 3.4rem;
+    height: 0.45rem;
+    transform: translateX(-50%);
+    border-radius: 999px 999px 0 0;
+    background: color-mix(in srgb, #2b2622 60%, black);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: color-mix(in srgb, var(--color-ink) 60%, black);
+    }
+  }
+  .meter_strip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    width: 2.3rem;
+    height: 6.4rem;
+    margin-top: -2.3rem;
+    padding: 0.6rem 0 0.35rem;
+    border-radius: 0.15rem 0.15rem 0.35rem 0.35rem;
+    border: 1.5px solid var(--color-ink);
+    background: white;
+  }
+  .meter_strip[data-state="out"], .meter_strip[data-state="hidden"] {
+    transform: translateY(2.6rem);
+  }
+  .meter_strip[data-state="hidden"] {
+    opacity: 0;
+  }
+  .meter_strip_contacts {
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+  }
+  .meter_strip_contacts span {
+    width: 1.3rem;
+    height: 0.14rem;
+    background: color-mix(in srgb, #2b2622 35%, white);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: color-mix(in srgb, var(--color-ink) 35%, white);
+    }
+  }
+  .meter_strip_tip {
+    position: relative;
+    overflow: hidden;
+    width: 1.75rem;
+    height: 0.6rem;
+    border-radius: 0.12rem;
+    background: var(--color-strip-tip);
+  }
+  .meter_blood {
+    position: absolute;
+    inset: 0;
+    background: var(--color-blood);
+    transform: scaleX(0);
+  }
+  [data-bled] .meter_blood {
+    transform: scaleX(1);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .meter_strip {
+      transition: transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 150ms ease;
+    }
+    .meter_blood {
+      transition: transform 180ms ease-out;
+    }
+    .meter_key svg {
+      transition: transform 80ms ease;
+    }
+    .lcd_note {
+      transition: grid-template-rows 220ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease;
+    }
+  }
+  .meter_error:empty {
+    display: none;
+  }
+  .meter_error > * {
+    background: var(--color-surface);
   }
   dialog.db_modal {
     width: 100%;

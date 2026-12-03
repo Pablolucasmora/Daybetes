@@ -1,0 +1,213 @@
+"""Queries of the study logs (code_conventions.md §11.2.15, study_conventions.md §6.3).
+
+Eight tables with the same contract, so they share this module: private to
+their owner, whose id is in every statement (§5.3), so another user's log and a
+missing one give the same "not found" (§5.4); non-archivable, deleted for good.
+The table and its columns come from `_SPECS`, constants of this module, never
+from the request (§11.9).
+"""
+
+from dataclasses import fields as dataclass_fields
+
+from psycopg import sql
+from psycopg.errors import UniqueViolation
+
+from DayBetes_food.database.mappers import study_log_row_from_row
+from DayBetes_food.database.queries.crud import _execute_query, _execute_query_many
+from DayBetes_food.domain.constants import StudyLogKind
+from DayBetes_food.domain.study_log import (
+    ContextEventValues,
+    DailyLogValues,
+    GlucometerValues,
+    MedicationValues,
+    PeriodValues,
+    SensorChangeValues,
+    StudyLogRow,
+    StudyNoteValues,
+    WeightValues,
+)
+from DayBetes_food.errors import ConflictError, NotFoundError
+
+# kind -> (table, dataclass of its values, SQL of the moment it is listed by).
+# A period or a check-in has a day, not a moment: it is listed at the start of
+# that day in the zone it was logged in.
+_SPECS = {
+    StudyLogKind.PERIOD: ("study_period", PeriodValues, "(t.started_on::timestamp AT TIME ZONE t.timezone_at_event)"),
+    StudyLogKind.CONTEXT: ("context_event", ContextEventValues, "t.started_at"),
+    StudyLogKind.DAILY: ("daily_log", DailyLogValues, "(t.log_date::timestamp AT TIME ZONE t.timezone_at_event)"),
+    StudyLogKind.WEIGHT: ("body_weight", WeightValues, "t.measured_at"),
+    StudyLogKind.MEDICATION: ("medication_intake", MedicationValues, "t.taken_at"),
+    StudyLogKind.SENSOR: ("sensor_change", SensorChangeValues, "t.changed_at"),
+    StudyLogKind.GLUCOMETER: ("glucometer_reading", GlucometerValues, "t.measured_at"),
+    StudyLogKind.NOTE: ("study_note", StudyNoteValues, "t.noted_at"),
+}
+
+def study_log_table(kind: StudyLogKind) -> str:
+    """The table of a kind of log (the undo saves its row, §11.2.14)."""
+    return _SPECS[kind][0]
+
+
+_DAILY_TAKEN = "There is already a check-in for that morning."
+
+
+def _columns(kind: StudyLogKind) -> list[str]:
+    return [field.name for field in dataclass_fields(_SPECS[kind][1])]
+
+
+def _params(values) -> dict:
+    """Column -> value: enums travel as their code (§4.3)."""
+    return {
+        field.name: getattr(getattr(values, field.name), "value", getattr(values, field.name))
+        for field in dataclass_fields(values)
+    }
+
+
+def _select(kind: StudyLogKind) -> sql.Composed:
+    table, _values, at_sql = _SPECS[kind]
+    return sql.SQL(
+        "SELECT t.id, t.timezone_at_event, t.created_at, t.updated_at, {at} AS at, {columns} FROM {table} t"
+    ).format(
+        at=sql.SQL(at_sql),
+        columns=sql.SQL(", ").join(sql.SQL("t.{}").format(sql.Identifier(column)) for column in _columns(kind)),
+        table=sql.Identifier(table),
+    )
+
+
+def create_study_log(connection, user_id: int, kind: StudyLogKind, values, timezone_name: str, commit: bool = True) -> int:
+    """Insert one log; its instants come already in UTC. A check-in for a morning
+    that already has one replaces it (one per morning, uq_daily_log_users_id_log_date)."""
+    table = _SPECS[kind][0]
+    columns = _columns(kind)
+    conflict = sql.SQL("")
+    if kind is StudyLogKind.DAILY:
+        conflict = sql.SQL(
+            " ON CONFLICT (users_id, log_date) DO UPDATE SET {sets}, "
+            "timezone_at_event = EXCLUDED.timezone_at_event, updated_at = CURRENT_TIMESTAMP"
+        ).format(
+            sets=sql.SQL(", ").join(
+                sql.SQL("{c} = EXCLUDED.{c}").format(c=sql.Identifier(column)) for column in columns if column != "log_date"
+            )
+        )
+    query = sql.SQL(
+        "INSERT INTO {table} (users_id, timezone_at_event, {columns}) "
+        "VALUES (%(user_id)s, %(timezone_at_event)s, {placeholders}){conflict} RETURNING id;"
+    ).format(
+        table=sql.Identifier(table),
+        columns=sql.SQL(", ").join(sql.Identifier(column) for column in columns),
+        placeholders=sql.SQL(", ").join(sql.Placeholder(column) for column in columns),
+        conflict=conflict,
+    )
+    row = _execute_query(
+        connection, query, {"user_id": user_id, "timezone_at_event": timezone_name, **_params(values)}, commit=commit
+    )
+    return int(row["id"])
+
+
+def update_study_log(connection, user_id: int, kind: StudyLogKind, log_id: int, values, commit: bool = True) -> None:
+    """Replace every field of one log of the user (§6.10, last write wins). Its
+    zone stays the one it was logged in.
+
+    Raises:
+        NotFoundError: not a log of the user.
+        ConflictError: a check-in moved to a morning that already has one.
+    """
+    table = _SPECS[kind][0]
+    query = sql.SQL(
+        "UPDATE {table} t SET {sets}, updated_at = CURRENT_TIMESTAMP "
+        "WHERE t.id = %(log_id)s AND t.users_id = %(user_id)s RETURNING t.id;"
+    ).format(
+        table=sql.Identifier(table),
+        sets=sql.SQL(", ").join(
+            sql.SQL("{c} = {p}").format(c=sql.Identifier(column), p=sql.Placeholder(column)) for column in _columns(kind)
+        ),
+    )
+    try:
+        row = _execute_query(connection, query, {"log_id": log_id, "user_id": user_id, **_params(values)}, commit=commit)
+    except UniqueViolation as exc:
+        raise ConflictError(_DAILY_TAKEN) from exc
+    if row is None:
+        raise NotFoundError("That log no longer exists.")
+
+
+def delete_study_log(connection, user_id: int, kind: StudyLogKind, log_id: int, commit: bool = True) -> bool:
+    """Physical delete (§11.2.15): nothing points at a log. False if it is not one of the user."""
+    query = sql.SQL("DELETE FROM {table} t WHERE t.id = %(log_id)s AND t.users_id = %(user_id)s RETURNING t.id;").format(
+        table=sql.Identifier(_SPECS[kind][0])
+    )
+    return _execute_query(connection, query, {"log_id": log_id, "user_id": user_id}, commit=commit) is not None
+
+
+def get_study_log(connection, user_id: int, kind: StudyLogKind, log_id: int) -> StudyLogRow | None:
+    query = sql.SQL("{select} WHERE t.id = %(log_id)s AND t.users_id = %(user_id)s;").format(select=_select(kind))
+    row = _execute_query(connection, query, {"log_id": log_id, "user_id": user_id}, commit=False)
+    return study_log_row_from_row(kind, row) if row else None
+
+
+def list_study_logs(connection, user_id: int, since, until, kinds=tuple(StudyLogKind)) -> list[StudyLogRow]:
+    """The logs of the user of `kinds` (all of them by default) listed between
+    two instants (`at`, half-open), the latest first. A period is listed while
+    it overlaps them, not only on its first day, so a long one stays in view."""
+    result: list[StudyLogRow] = []
+    for kind in kinds:
+        if kind is StudyLogKind.PERIOD:
+            where = (
+                "t.users_id = %(user_id)s AND "
+                "(t.started_on::timestamp AT TIME ZONE t.timezone_at_event) < %(until)s AND "
+                "(t.ended_on IS NULL OR ((t.ended_on + 1)::timestamp AT TIME ZONE t.timezone_at_event) > %(since)s)"
+            )
+        else:
+            where = f"t.users_id = %(user_id)s AND {_SPECS[kind][2]} >= %(since)s AND {_SPECS[kind][2]} < %(until)s"
+        query = sql.SQL("{select} WHERE {where};").format(select=_select(kind), where=sql.SQL(where))
+        rows = _execute_query_many(connection, query, {"user_id": user_id, "since": since, "until": until}, commit=False)
+        result.extend(study_log_row_from_row(kind, row) for row in rows)
+    result.sort(key=lambda log: (log.at, log.created_at), reverse=True)
+    return result
+
+
+def list_open_periods(connection, user_id: int, today) -> list[StudyLogRow]:
+    """Periods still going on `today` (local date): no end, or an end not passed.
+    The page shows them so that none is left open by mistake (study §2.2 K)."""
+    query = sql.SQL(
+        "{select} WHERE t.users_id = %(user_id)s AND t.started_on <= %(today)s "
+        "AND (t.ended_on IS NULL OR t.ended_on >= %(today)s) ORDER BY t.started_on, t.id;"
+    ).format(select=_select(StudyLogKind.PERIOD))
+    rows = _execute_query_many(connection, query, {"user_id": user_id, "today": today}, commit=False)
+    return [study_log_row_from_row(StudyLogKind.PERIOD, row) for row in rows]
+
+
+def get_daily_log(connection, user_id: int, log_date) -> StudyLogRow | None:
+    """The check-in of that morning, if it was filled."""
+    query = sql.SQL("{select} WHERE t.users_id = %(user_id)s AND t.log_date = %(log_date)s;").format(
+        select=_select(StudyLogKind.DAILY)
+    )
+    row = _execute_query(connection, query, {"user_id": user_id, "log_date": log_date}, commit=False)
+    return study_log_row_from_row(StudyLogKind.DAILY, row) if row else None
+
+
+def get_current_sensor(connection, user_id: int) -> StudyLogRow | None:
+    """The sensor put on last: the one the user wears now (frontend §9.18)."""
+    query = sql.SQL("{select} WHERE t.users_id = %(user_id)s ORDER BY t.changed_at DESC, t.id DESC LIMIT 1;").format(
+        select=_select(StudyLogKind.SENSOR)
+    )
+    row = _execute_query(connection, query, {"user_id": user_id}, commit=False)
+    return study_log_row_from_row(StudyLogKind.SENSOR, row) if row else None
+
+
+def list_medication_names(connection, user_id: int, limit: int = 30) -> list[str]:
+    """The user's own list of medications and supplements (study §2.2 Q): the
+    names they already wrote, the most recently taken first."""
+    rows = _execute_query_many(
+        connection,
+        """
+        SELECT t.name
+        FROM medication_intake t
+        WHERE t.users_id = %(user_id)s
+        GROUP BY t.name
+        ORDER BY max(t.taken_at) DESC
+        LIMIT %(limit)s;
+        """,
+        {"user_id": user_id, "limit": limit},
+        commit=False,
+    )
+    return [row["name"] for row in rows]
+

@@ -42,9 +42,23 @@ from DayBetes_food.domain.constants import (
     MacrosSource,
     StorageLocation,
     SystemTag,
+    ContextEventKind,
+    FeverStatus,
+    GlucometerReason,
+    IllnessType,
+    MedicationRoute,
+    PeriodKind,
+    SensorArm,
     sql_in_list,
 )
 from DayBetes_food.domain.search_text import search_text_sql
+from DayBetes_food.domain.study_log import (
+    CONTEXT_EVENT_MAX_HOURS,
+    GLUCOSE_MG_DL_RANGE,
+    NOTE_MAX_LENGTH,
+    STUDY_NOTE_MAX_LENGTH,
+    WEIGHT_KG_RANGE,
+)
 from DayBetes_food.domain.tag import TAG_COLOR_PATTERN
 from DayBetes_food.domain.food import (
     FOOD_CONFIDENCE_MAX,
@@ -1230,3 +1244,169 @@ class DBSchema:
             CHECK (ripeness IS NULL OR intake_event_id IS NOT NULL)
     );
     """
+
+
+# --- Study logs (code_conventions.md §11.2.15, study_conventions.md §6.3) ---------
+# Eight private tables of one user, non-archivable: edited or deleted for good,
+# and nothing points at them. Every instant is TIMESTAMPTZ with the zone it was
+# typed in (`timezone_at_event`, measurement §9).
+
+def _note_check(table: str, column: str = "note", max_length: int = NOTE_MAX_LENGTH) -> tuple[str, str]:
+    return (
+        f"ck_{table}_{column}",
+        f"{column} IS NULL OR ({column} <> '' AND {column} = btrim({column}) AND char_length({column}) <= {max_length})",
+    )
+
+
+def study_log_check_constraints() -> dict[str, dict[str, str]]:
+    """table -> {CHECK name -> expression} of the study logs. The same lists feed
+    the CREATE TABLE and _ensure_study_log_schema (database/bootstrap/)."""
+    return {
+        "study_period": dict(
+            [
+                ("ck_study_period_kind", f"kind IN ({sql_in_list(PeriodKind)})"),
+                ("ck_study_period_ended_after_started", "ended_on IS NULL OR ended_on >= started_on"),
+                ("ck_study_period_illness_type", f"illness_type IS NULL OR illness_type IN ({sql_in_list(IllnessType)})"),
+                ("ck_study_period_fever", f"fever IS NULL OR fever IN ({sql_in_list(FeverStatus)})"),
+                (
+                    "ck_study_period_illness_fields",
+                    f"kind = '{PeriodKind.ILLNESS.value}' OR (illness_type IS NULL AND fever IS NULL)",
+                ),
+                _note_check("study_period"),
+            ]
+        ),
+        "context_event": dict(
+            [
+                ("ck_context_event_kind", f"kind IN ({sql_in_list(ContextEventKind)})"),
+                ("ck_context_event_ended_after_started", "ended_at > started_at"),
+                (
+                    "ck_context_event_duration",
+                    f"ended_at - started_at <= INTERVAL '{CONTEXT_EVENT_MAX_HOURS} hours'",
+                ),
+                ("ck_context_event_stress", "stress IS NULL OR (stress >= 0 AND stress <= 4)"),
+                _note_check("context_event"),
+            ]
+        ),
+        "daily_log": dict(
+            [
+                ("ck_daily_log_sleep_quality", "sleep_quality >= 0 AND sleep_quality <= 4"),
+                ("ck_daily_log_stress", "stress >= 0 AND stress <= 4"),
+                ("ck_daily_log_mood", "mood >= 0 AND mood <= 4"),
+                _note_check("daily_log"),
+            ]
+        ),
+        "body_weight": dict(
+            [
+                ("ck_body_weight_weight_kg", _range_check("weight_kg", WEIGHT_KG_RANGE) + " AND weight_kg IS NOT NULL"),
+                _note_check("body_weight"),
+            ]
+        ),
+        "medication_intake": dict(
+            [
+                (
+                    "ck_medication_intake_name_normalized",
+                    r"name <> '' AND name = regexp_replace(btrim(name), '\s+', ' ', 'g')",
+                ),
+                ("ck_medication_intake_route", f"route IN ({sql_in_list(MedicationRoute)})"),
+                (
+                    "ck_medication_intake_dose",
+                    r"dose IS NULL OR (dose <> '' AND dose = regexp_replace(btrim(dose), '\s+', ' ', 'g'))",
+                ),
+                _note_check("medication_intake"),
+            ]
+        ),
+        "sensor_change": dict(
+            [
+                ("ck_sensor_change_arm", f"arm IN ({sql_in_list(SensorArm)})"),
+                _note_check("sensor_change"),
+            ]
+        ),
+        "glucometer_reading": dict(
+            [
+                (
+                    "ck_glucometer_reading_glucose_mg_dl",
+                    f"glucose_mg_dl >= {int(GLUCOSE_MG_DL_RANGE.minimum)} AND glucose_mg_dl <= {int(GLUCOSE_MG_DL_RANGE.maximum)}",
+                ),
+                ("ck_glucometer_reading_reason", f"reason IS NULL OR reason IN ({sql_in_list(GlucometerReason)})"),
+                _note_check("glucometer_reading"),
+            ]
+        ),
+        "study_note": dict(
+            [
+                _note_check("study_note", "body", STUDY_NOTE_MAX_LENGTH),
+                ("ck_study_note_body_required", "body IS NOT NULL"),
+            ]
+        ),
+    }
+
+
+# Columns of each study log after id and users_id (comments say what each means).
+_STUDY_LOG_COLUMNS = {
+    "study_period": """
+        kind VARCHAR(30) NOT NULL, -- PeriodKind
+        started_on DATE NOT NULL, -- first day, local
+        ended_on DATE, -- last day, local; NULL while it lasts
+        illness_type VARCHAR(30), -- IllnessType; only in an illness, NULL = not given
+        fever VARCHAR(20), -- FeverStatus; only in an illness, NULL = not given (not_measured is not no)
+        note TEXT,""",
+    "context_event": """
+        kind VARCHAR(30) NOT NULL, -- ContextEventKind
+        started_at TIMESTAMPTZ NOT NULL,
+        ended_at TIMESTAMPTZ NOT NULL,
+        stress SMALLINT, -- perceived stress 0-4; NULL = not given
+        note TEXT,""",
+    "daily_log": """
+        log_date DATE NOT NULL, -- the morning it was filled for (study 2.2 O, 2026-12-02)
+        sleep_quality SMALLINT NOT NULL, -- 0-4, the night that ends on log_date
+        stress SMALLINT NOT NULL, -- 0-4, the day before log_date
+        mood SMALLINT NOT NULL, -- 0-4, the day before log_date
+        symptoms BOOLEAN NOT NULL, -- symptoms of illness the day before
+        note TEXT,""",
+    "body_weight": """
+        measured_at TIMESTAMPTZ NOT NULL,
+        weight_kg NUMERIC(5,2) NOT NULL, -- kg
+        note TEXT,""",
+    "medication_intake": """
+        name VARCHAR(100) NOT NULL, -- normalized; suggestions come from the user's past names
+        route VARCHAR(20) NOT NULL, -- MedicationRoute
+        taken_at TIMESTAMPTZ NOT NULL,
+        dose VARCHAR(100), -- free text, optional
+        note TEXT,""",
+    "sensor_change": """
+        changed_at TIMESTAMPTZ NOT NULL, -- when the new sensor went on
+        arm VARCHAR(10) NOT NULL, -- SensorArm
+        note TEXT,""",
+    "glucometer_reading": """
+        measured_at TIMESTAMPTZ NOT NULL,
+        glucose_mg_dl SMALLINT NOT NULL, -- capillary glucose, mg/dL (measurement 14)
+        reason VARCHAR(20), -- GlucometerReason; NULL = not given
+        note TEXT,""",
+    "study_note": """
+        noted_at TIMESTAMPTZ NOT NULL,
+        body TEXT NOT NULL,""",
+}
+
+
+def study_log_tables() -> list[str]:
+    """CREATE TABLE of each study log, in a fixed order (after `users`)."""
+    statements = []
+    for table, columns in _STUDY_LOG_COLUMNS.items():
+        check_lines = ",\n".join(
+            f"        CONSTRAINT {name} CHECK ({expression})"
+            for name, expression in study_log_check_constraints()[table].items()
+        )
+        statements.append(
+            f"""
+    CREATE TABLE IF NOT EXISTS {table} (
+        id SERIAL CONSTRAINT pk_{table} PRIMARY KEY,
+        users_id INTEGER NOT NULL
+            CONSTRAINT fk_{table}_users_id_users
+            REFERENCES users(id) ON DELETE CASCADE,{columns}
+        timezone_at_event TEXT NOT NULL, -- zone the times were typed in (measurement 9)
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+{check_lines}
+    );
+    """
+        )
+    return statements

@@ -25,6 +25,10 @@
     --color-macro-carbs: #e8a77f;         /* history bars (frontend §8, §9.14) */
     --color-macro-proteins: #7fb6c9;
     --color-macro-fats: #e3be6a;
+    --color-lcd: #c3ccbe;                 /* its LCD, unlit */
+    --color-lcd-ink: #1d231d;             /* the segments of the LCD */
+    --color-strip-tip: #e8b23a;           /* the test strip: the band that takes the blood */
+    --color-blood: #c81e1e;               /* the blood on that band */
 }
 
 @layer base {
@@ -399,6 +403,316 @@ html.composer-focused #floating_island * {
     .fridge_freezer .fridge_tupper {
         --lid: color-mix(in srgb, var(--color-ice-deep) 80%, transparent);
         --seal: var(--color-ice-deep);
+    }
+    /* The glucometer pop-up (frontend_conventions.md §9.19): a drawn meter, not
+       a card nor glass, whose LCD holds the whole reading in seven-segment
+       digits. Its padding below leaves room for the strip when it is out. */
+    .meter_sheet {
+        @apply flex flex-col items-center outline-none;
+        gap: 0.75rem;
+        width: 17.5rem;
+        max-width: 100%;
+    }
+    .meter {
+        @apply relative flex flex-col items-center w-full;
+        padding-bottom: 2.6rem;
+    }
+    /* The layout of variant B (screen on top, one split key, the brand at the
+       bottom, narrow and rounder below) in the materials of the web: a pearl
+       shell lit like web_glass, with the page's washes on it and its warm
+       shadow, around a face sunk into it; ink only where a meter is dark (the
+       screen's bezel, the key, the port). Drawn, not blurred: no
+       backdrop-filter inside the pop-up's layer (§8). */
+    .meter_body {
+        @apply relative w-full;
+        z-index: 1;
+        padding: 1.05rem;
+        border-radius: 2.6rem 2.6rem 4.6rem 4.6rem;
+        background:
+            linear-gradient(150deg, rgb(255 255 255 / 0.95) 0%, rgb(255 255 255 / 0) 34%, rgb(255 255 255 / 0) 72%, rgb(255 255 255 / 0.5) 100%),
+            radial-gradient(circle at 8% 6%, var(--color-wash-peach) 0, transparent 46%),
+                        linear-gradient(180deg, var(--color-surface) 0%, var(--color-control) 100%);
+        box-shadow:
+            inset 0 0 0 3px color-mix(in srgb, var(--color-line) 60%, var(--color-muted)),
+            inset 0 0 0 4px rgb(255 255 255 / 0.8),
+            inset 0 -5px 10px rgb(80 60 40 / 0.1),
+            0 26px 44px -16px rgb(80 60 40 / 0.45),
+            0 4px 10px rgb(80 60 40 / 0.12);
+    }
+    .meter_face {
+        @apply flex flex-col items-center;
+        gap: 1.1rem;
+        padding: 1.3rem 1.25rem 1.5rem;
+        border-radius: 1.7rem 1.7rem 3.6rem 3.6rem;
+        background:
+            radial-gradient(circle at 50% 0%, rgb(255 255 255 / 0.7) 0, transparent 55%),
+            linear-gradient(175deg, var(--color-page) 0%, var(--color-control) 60%, color-mix(in srgb, var(--color-line) 70%, var(--color-control)) 100%);
+        box-shadow:
+            inset 0 2px 5px rgb(80 60 40 / 0.16),
+            inset 0 -1px 0 rgb(255 255 255 / 0.9),
+            0 1px 0 rgb(255 255 255 / 0.9);
+    }
+    .meter_lcd {
+        @apply relative flex flex-col w-full;
+        gap: 0.4rem;
+        min-height: 14.5rem;
+        padding: 0.65rem 0.7rem 0.55rem;
+        border-radius: 0.7rem;
+        color: var(--color-lcd-ink);
+        background: var(--color-lcd);
+        box-shadow:
+            inset 0 0 0 3px var(--color-ink),
+            inset 0 4px 10px rgb(0 0 0 / 0.22),
+            0 1px 0 rgb(255 255 255 / 0.9);
+    }
+    /* The "brand" printed on the face: the logo in black and white, and the
+       delete of a reading being corrected, beside it. */
+    .meter_brand {
+        @apply flex items-center justify-center;
+        gap: 1.4rem;
+        height: 1.8rem;
+    }
+    .meter_brand_logo {
+        height: 1.4rem;
+        width: auto;
+        filter: grayscale(1) contrast(1.4);
+        mix-blend-mode: multiply;
+        opacity: 0.8;
+    }
+    .meter_brand_delete {
+        @apply rounded cursor-pointer text-danger;
+        padding: 0.3rem 0.45rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.62rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        line-height: 1;
+        border: 1.5px solid currentColor;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .meter_brand_delete:active {
+        transform: translateY(1px);
+    }
+    /* The note unfolds inside the screen, under NOTE, in the screen's font. */
+    .lcd_note {
+        display: grid;
+        grid-template-rows: 0fr;
+        opacity: 0;
+    }
+    .lcd_note[data-open] {
+        grid-template-rows: 1fr;
+        opacity: 1;
+    }
+    .lcd_note_field {
+        @apply block w-full resize-none bg-transparent outline-none;
+        margin-top: 0.4rem;
+        padding: 0.3rem 0 0;
+        border-top: 1.5px dashed rgb(29 35 29 / 0.35);
+        color: var(--color-lcd-ink);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 16px; /* no zoom on iOS (§2) */
+        font-weight: 700;
+        line-height: 1.25;
+    }
+    .lcd_note_field::placeholder {
+        color: rgb(29 35 29 / 0.4);
+    }
+    /* Backlight while typing, like a meter that is on; a blink when it saves. */
+    .meter_lcd:focus-within,
+    .meter_lcd[data-blink] {
+        background: color-mix(in srgb, var(--color-lcd) 70%, white);
+    }
+    /* A part of the LCD with its real input laid over it, transparent. */
+    .lcd_zone {
+        @apply relative flex items-center cursor-pointer rounded;
+        -webkit-tap-highlight-color: transparent;
+    }
+    /* The value takes the screen's spare height, centred in it. */
+    .lcd_value {
+        @apply justify-end cursor-text flex-1;
+        gap: 0.2rem;
+    }
+    .lcd_native,
+    .meter_input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        font-size: 16px; /* no zoom on iOS (§2) */
+        caret-color: transparent;
+        cursor: inherit;
+        -webkit-appearance: none;
+        appearance: none;
+    }
+    .lcd_big {
+        width: 3.8rem;
+        height: 6.4rem;
+    }
+    .lcd_small {
+        width: 0.85rem;
+        height: 1.4rem;
+    }
+    /* Only the lit segments show: no ghost of the unlit ones. */
+    .lcd_seg {
+        fill: currentColor;
+        opacity: 0;
+    }
+    .lcd_seg[data-on] {
+        opacity: 0.92;
+    }
+    .lcd_colon {
+        @apply flex flex-col justify-center items-center;
+        gap: 0.3rem;
+        width: 0.38rem;
+        height: 1.3rem;
+    }
+    .lcd_dot {
+        width: 0.17rem;
+        height: 0.17rem;
+        background: currentColor;
+        opacity: 0.92;
+    }
+    .lcd_text {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.68rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        line-height: 1;
+    }
+    .lcd_tap {
+        @apply cursor-pointer rounded;
+        padding: 0.2rem 0.25rem;
+        margin: -0.2rem -0.25rem;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .lcd_tap:active {
+        background: rgb(29 35 29 / 0.12);
+    }
+    .lcd_dim {
+        opacity: 0.4;
+    }
+    .lcd_badge {
+        @apply rounded-sm;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.62rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        line-height: 1;
+        padding: 0.15rem 0.3rem;
+        color: var(--color-lcd);
+        background: var(--color-lcd-ink);
+    }
+    /* One split key in ink, like web_button_primary but raised: ☰ on the left
+       and ✓ on the right, white symbols drawn with the LCD's own segments; each
+       half lights a little when pressed. */
+    .meter_pad {
+        @apply flex overflow-hidden rounded-full;
+        width: 9.5rem;
+        height: 3rem;
+        background:
+            linear-gradient(180deg, rgb(255 255 255 / 0.22) 0%, rgb(255 255 255 / 0) 48%),
+            var(--color-ink);
+        box-shadow:
+            inset 0 1px 0 rgb(255 255 255 / 0.25),
+            inset 0 -3px 0 color-mix(in srgb, var(--color-ink) 70%, black),
+            0 4px 12px rgb(43 38 34 / 0.3);
+    }
+    .meter_key {
+        @apply flex flex-1 items-center justify-center cursor-pointer;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .meter_key + .meter_key {
+        border-left: 1px solid rgb(255 255 255 / 0.2);
+    }
+    .meter_key svg {
+        width: 1.6rem;
+        height: 1.4rem;
+        fill: white;
+    }
+    .meter_key:active,
+    .meter_key:disabled {
+        background: rgb(255 255 255 / 0.1);
+    }
+    .meter_key:active svg {
+        transform: translateY(1px);
+    }
+    .meter_port {
+        position: absolute;
+        left: 50%;
+        bottom: 0.3rem;
+        width: 3.4rem;
+        height: 0.45rem;
+        transform: translateX(-50%);
+        border-radius: 999px 999px 0 0;
+        background: color-mix(in srgb, var(--color-ink) 60%, black);
+    }
+    /* The test strip. Its top goes behind the body, into the port ("in");
+       "out" is whole under the meter; "hidden", the same, faded. */
+    .meter_strip {
+        @apply flex flex-col items-center justify-between;
+        width: 2.3rem;
+        height: 6.4rem;
+        margin-top: -2.3rem;
+        padding: 0.6rem 0 0.35rem;
+        border-radius: 0.15rem 0.15rem 0.35rem 0.35rem;
+        border: 1.5px solid var(--color-ink);
+        background: white;
+    }
+    .meter_strip[data-state="out"],
+    .meter_strip[data-state="hidden"] {
+        transform: translateY(2.6rem);
+    }
+    .meter_strip[data-state="hidden"] {
+        opacity: 0;
+    }
+    .meter_strip_contacts {
+        @apply flex flex-col;
+        gap: 0.22rem;
+    }
+    .meter_strip_contacts span {
+        width: 1.3rem;
+        height: 0.14rem;
+        background: color-mix(in srgb, var(--color-ink) 35%, white);
+    }
+    /* The yellow band at the tip takes the blood: it fills the whole band
+       from the middle out. */
+    .meter_strip_tip {
+        @apply relative overflow-hidden;
+        width: 1.75rem;
+        height: 0.6rem;
+        border-radius: 0.12rem;
+        background: var(--color-strip-tip);
+    }
+    .meter_blood {
+        position: absolute;
+        inset: 0;
+        background: var(--color-blood);
+        transform: scaleX(0);
+    }
+    [data-bled] .meter_blood {
+        transform: scaleX(1);
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        .meter_strip {
+            transition: transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 150ms ease;
+        }
+        .meter_blood {
+            transition: transform 180ms ease-out;
+        }
+        .meter_key svg {
+            transition: transform 80ms ease;
+        }
+        .lcd_note {
+            transition: grid-template-rows 220ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease;
+        }
+    }
+    /* What shows under the meter, on the dimmed layer, is solid. */
+    .meter_error:empty {
+        display: none;
+    }
+    .meter_error > * {
+        background: var(--color-surface);
     }
     /* Pop-up layer (components/modal.py): a <dialog> in the top layer that
        fills the screen; the dimmed, blurred overlay is its child. */

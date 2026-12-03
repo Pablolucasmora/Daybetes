@@ -36,7 +36,13 @@ from DayBetes_food.domain.constants import (
     Ripeness,
     StorageLocation,
 )
-from DayBetes_food.domain.portion_detail import RIPENESS_CATEGORY, has_no_macros, source_has_no_macros
+from DayBetes_food.domain.portion_detail import (
+    CONSERVATION_CATEGORIES,
+    RIPENESS_CATEGORY,
+    conservation_applies,
+    has_no_macros,
+    source_has_no_macros,
+)
 from DayBetes_food.components.food.food_widgets import (
     FILTER_ITEM_CLS,
     _food_back_button,
@@ -572,6 +578,7 @@ def RecipeIngredientRow(
                         ),
                         cls="flex flex-col gap-1 min-w-0",
                     ),
+                    # Starchy foods, fruit and dishes only (study §2.1); an older value stays visible to clear it.
                     Div(
                         _searchable_compact_input(
                             name="conservation",
@@ -582,7 +589,9 @@ def RecipeIngredientRow(
                             autosave=True,
                         ),
                         cls="flex flex-col gap-1 min-w-0 col-span-2 xl:col-span-1",
-                    ),
+                    )
+                    if portion.conservation is not None or conservation_applies(portion.origin, portion.source.category)
+                    else None,
                     id=advanced_inner_id,
                     cls="grid grid-cols-2 xl:grid-cols-3 gap-2 pt-1 pr-1.5",
                 ),
@@ -1322,6 +1331,7 @@ def FoodDetailPage(
                             ),
                             cls="flex flex-col gap-1",
                         ),
+                        # Starchy foods, fruit and dishes only (study §2.1).
                         Div(
                             _searchable_compact_input(
                                 name="conservation",
@@ -1331,7 +1341,9 @@ def FoodDetailPage(
                                 allow_add=False,
                             ),
                             cls="flex flex-col gap-1",
-                        ),
+                        )
+                        if entry_type != "catalog" or entry.get("category") in CONSERVATION_CATEGORIES
+                        else None,
                         # A fruit only (study §6.3): kept when logging it to a meal, not in a container.
                         Div(
                             _searchable_compact_input(

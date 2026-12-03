@@ -85,6 +85,25 @@
     }
   }
 
+  // Copies that must not be brought back: a page that asks not to be kept
+  // (hx-history="false"), saved before it asked, and the old glucometer page,
+  // gone since 2026-12-03 (frontend §9.19), which otherwise came back with Back
+  // from the readings page that now has its URL. Dropped once per page load.
+  (function dropStale() {
+    var store = storage();
+    if (!store) return;
+    var cache = readCache(store);
+    var kept = cache.filter(function (item) {
+      var content = item && item.content ? item.content : "";
+      return !/hx-history="false"|data-glucometer-page/i.test(content);
+    });
+    if (kept.length !== cache.length) {
+      try {
+        store.setItem(CACHE_KEY, JSON.stringify(kept));
+      } catch (error) {}
+    }
+  })();
+
   // The page on screen, saved as htmx saves it before leaving a page: its
   // content and where it was scrolled to, so Back brings it back as it was.
   // Not a page that asks not to be kept (hx-history="false").

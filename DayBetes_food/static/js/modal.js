@@ -6,6 +6,7 @@
     var layer = document.getElementById(id);
     if (!layer) return;
     var dialog = layer.closest("dialog");
+    var opening = !dialog || !dialog.open;
     if (dialog && !dialog.open) {
       dialog.showModal();
       // A dialog that was hidden has no painted start state yet: reading the
@@ -17,6 +18,9 @@
       layer.classList.remove("opacity-0");
       layer.classList.add("opacity-100");
     });
+    // For pop-ups that prepare themselves on opening (the glucometer, §9.19);
+    // not when it was open already.
+    if (opening) layer.dispatchEvent(new CustomEvent("dbModalOpened", { bubbles: true }));
   };
 
   // Motion shared by the pop-ups (frontend_conventions.md §10): opacity and
@@ -147,5 +151,28 @@
       var card = dialog && dialog.querySelector("[data-modal-card]");
       if (card) card.scrollTop = state.scroll;
     });
+  });
+})();
+
+// htmx keeps a copy of the page for Back. A pop-up still open or closing when
+// the page changes (☰ of the glucometer leaves while it fades) would come
+// back as an invisible <dialog open> over the page, taking every tap: the
+// copy is saved with every pop-up closed, and a restored one is closed too.
+(function () {
+  function closeAll(root) {
+    root.querySelectorAll("dialog.db_modal[open]").forEach(function (dialog) {
+      dialog.close();
+      var layer = dialog.querySelector("[id]");
+      if (layer) {
+        layer.classList.remove("opacity-100");
+        layer.classList.add("opacity-0");
+      }
+    });
+  }
+  document.addEventListener("htmx:beforeHistorySave", function (event) {
+    closeAll((event.detail && event.detail.historyElt) || document);
+  });
+  document.addEventListener("htmx:historyRestore", function () {
+    closeAll(document);
   });
 })();

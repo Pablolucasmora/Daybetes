@@ -19,6 +19,7 @@ from DayBetes_food.components.modal import (
 )
 from DayBetes_food.components.food.rescue import RescueModal, rescue_open_attrs
 from DayBetes_food.components.insulin_pen import InsulinPenModal, PenSelect, open_pen_modal_js
+from DayBetes_food.components.study_log import menu_study_block
 from DayBetes_food.domain.constants import InjectionZone, InsulinType
 from DayBetes_food.time_utils import local_now, to_local
 
@@ -142,7 +143,14 @@ def _section_title(text: str):
 
 
 def quick_actions(
-    latest_event, portions, pens=(), brands=(), review_count: int = 0, default_pen_id: int | None = None
+    latest_event,
+    portions,
+    pens=(),
+    brands=(),
+    review_count: int = 0,
+    default_pen_id: int | None = None,
+    today_daily=None,
+    current_sensor=None,
 ):
     default_pen_type = next((pen.insulin_type for pen in pens if pen.id == default_pen_id), None)
     now = local_now()
@@ -187,9 +195,12 @@ def quick_actions(
     ]
 
     create_button_cls = "web_button w-full py-3 text-sm font-medium flex flex-col items-center gap-1"
+    study_block, study_modals = menu_study_block(now, today_daily, current_sensor)
     quick_grid = Div(
         _current_meal_card(latest_event, portions),
         _review_reminder(review_count),
+        # The study logs of every day, at hand at the top (frontend §9.18).
+        study_block,
         Div(
             _section_title("Add to your meal"),
             Div(
@@ -408,6 +419,7 @@ def quick_actions(
         injection_modal,
         InsulinPenModal(brands, now.date().isoformat()),
         RescueModal(),
+        study_modals,
         cls="relative"
     )
 

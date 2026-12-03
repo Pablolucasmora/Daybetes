@@ -28,6 +28,7 @@ from DayBetes_food.domain.portion_detail import (
     PortionDetailCreate,
     PortionDetailRead,
     PortionDetailUpdate,
+    conservation_applies,
     parse_amount_grams,
     ripeness_applies,
     validate_preparation_choice,
@@ -183,19 +184,26 @@ def _amount_limit_error(exc: Exception) -> Exception:
 _NOT_A_FRUIT = "Ripeness can only be given to a fruit of a meal."
 
 
+_NOT_STARCHY = "Conservation is only kept for starchy foods, fruit and dishes."
+
+
+def _origin_category(connection, origin: PortionOrigin, origin_id: int) -> str | None:
+    """The `catalog` category of a portion's food; a dish has none."""
+    if origin is not PortionOrigin.CATALOG:
+        return None
+    row = _execute_query(
+        connection,
+        "SELECT c.category FROM catalog c WHERE c.id = %(id)s;",
+        {"id": origin_id},
+        commit=False,
+    )
+    return row["category"] if row else None
+
+
 def _ensure_ripeness_applies(connection, destination: PortionDestination, origin: PortionOrigin, origin_id: int) -> None:
     """A ripeness needs a meal portion of a `fruits` food (study §6.3). The CHECK
     covers the destination; the category lives in `catalog`, so it is checked here."""
-    category = None
-    if origin is PortionOrigin.CATALOG:
-        row = _execute_query(
-            connection,
-            "SELECT c.category FROM catalog c WHERE c.id = %(id)s;",
-            {"id": origin_id},
-            commit=False,
-        )
-        category = row["category"] if row else None
-    if not ripeness_applies(destination, category):
+    if not ripeness_applies(destination, _origin_category(connection, origin, origin_id)):
         raise ValidationError(_NOT_A_FRUIT, fields={"ripeness": "not_a_fruit"})
 
 
@@ -240,6 +248,12 @@ def create_portion_detail(connection, user_id: int, payload: PortionDetailCreate
     _ensure_destination_owned(connection, user_id, destination, payload.destination_id)
     if ripeness is not None:
         _ensure_ripeness_applies(connection, destination, origin, payload.origin_id)
+    # Copies (a container, a recipe, DiaBot) carry the conservation of where the
+    # food came from; a food that does not keep one stores none (study §2.1).
+    if conservation is not None and not conservation_applies(
+        origin, _origin_category(connection, origin, payload.origin_id)
+    ):
+        conservation = None
 
     offset_minutes = payload.offset_minutes
     eaten_at = payload.eaten_at
@@ -647,6 +661,8 @@ def update_portion_detail_fields(
     current = get_portion_detail(connection, user_id, portion_id)
     if resolved.get("ripeness") is not None and not ripeness_applies(current.destination, current.source.category):
         raise ValidationError(_NOT_A_FRUIT, fields={"ripeness": "not_a_fruit"})
+    if resolved.get("conservation") is not None and not conservation_applies(current.origin, current.source.category):
+        raise ValidationError(_NOT_STARCHY, fields={"conservation": "not_starchy"})
     if _portion_plate_key(current) is not None:
         sibling_id = _find_preparation_sibling(
             connection,

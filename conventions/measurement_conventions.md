@@ -1220,6 +1220,17 @@ Cuando se incorporen datos de glucosa, deberán definirse antes de integrar una 
 - lecturas fuera de rango;
 - diferencia entre lectura puntual y sensor continuo.
 
+### 14.1 Glucemia capilar del glucómetro (decisión del usuario del 2026-12-02)
+
+La primera glucosa que guarda DayBetes: las mediciones del glucómetro, escritas a mano (`glucometer_reading`, `study_conventions.md` §6.3). La del sensor sigue fuera de la app (§14, decisión del 2026-11-17).
+
+- **Unidad canónica:** mg/dL, número entero (`glucose_mg_dl SMALLINT`). Es la del glucómetro del usuario; no se acepta ni se convierte mmol/L.
+- **Rango:** 10–600 mg/dL, el que muestra el glucómetro; fuera de él es `422` y `CHECK`.
+- **Instante:** `measured_at TIMESTAMPTZ`, la hora de la medición escrita por el usuario, con la zona en `timezone_at_event` (§9). Puede escribirse después; el retraso sale de `created_at`.
+- **Tipo y fuente:** lectura puntual capilar, a mano. No es una lectura del sensor continuo y no se mezcla con ellas: el análisis las compara.
+- **Motivo:** opcional (`GlucometerReason`: comprobación de la mañana, de una hipo, de una hiper, otro); vacío es "no indicado".
+- **Faltantes y duplicados:** no hay lecturas faltantes que tratar (cada fila es una medición hecha); dos lecturas seguidas son dos filas, como en el glucómetro.
+
 Cuando se incorporen datos de actividad física, deberán definirse por separado:
 
 - duración en minutos;
