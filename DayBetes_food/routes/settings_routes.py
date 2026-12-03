@@ -7,7 +7,8 @@ from DayBetes_food.components.settings.settings_main import (
     settings_main,
     injections_settings_page,
     injections_settings_chunk,
-    meal_type_schedule_settings_page,
+    insulin_threshold_block,
+    meals_settings_page,
     meal_type_schedule_row,
 )
 from DayBetes_food.components.food.tags import system_tag_for_label
@@ -30,12 +31,19 @@ from DayBetes_food.database.queries import (
     get_insulin_pen,
     list_insulin_pens_by_ids,
     list_open_insulin_pens,
+    get_auto_insulin_min_carbs,
     get_meal_type_schedule,
+    set_auto_insulin_min_carbs,
     upsert_meal_type_window,
     delete_meal_type_window,
 )
 from DayBetes_food.domain.constants import InjectionZone, MealType, PathId, parse_enum, parse_optional_id
-from DayBetes_food.domain.insulin import InsulinInjectionUpdate, parse_insulin_units, parse_shot_local
+from DayBetes_food.domain.insulin import (
+    InsulinInjectionUpdate,
+    parse_auto_insulin_min_carbs,
+    parse_insulin_units,
+    parse_shot_local,
+)
 from DayBetes_food.domain.meal_type_schedule import (
     AUTO_ASSIGNABLE_MEAL_TYPES,
     resolve_meal_type_window,
@@ -246,14 +254,34 @@ def setup_settings_routes(rt):
                 return app_error_response(req, NotFoundError, "Tag not found.")
         return HTMLResponse("")
 
-    @rt("/settings/meal_type_schedule")
+    @rt("/settings/meals")
     def get(req):
+        """Settings > Meals (frontend_conventions.md §9.21)."""
         user_id = get_current_user_id()
         if not user_id:
             return HTMLResponse(status_code=401)
         with get_connection() as connection:
+            min_carbs = get_auto_insulin_min_carbs(connection, int(user_id))
             overrides = get_meal_type_schedule(connection, int(user_id))
-        return render_page(req, meal_type_schedule_settings_page(overrides), show_cart=False)
+        return render_page(req, meals_settings_page(min_carbs, overrides), show_cart=False)
+
+    @rt("/settings/meals/insulin_threshold")
+    def post(req: Request, auto_insulin_min_carbs: str = ""):
+        """Carbs from which a planned meal gets insulin by default (measurement §8.2).
+        It applies from the next change to a meal's foods, not to meals as they are."""
+        if req.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(req, AuthenticationError, "Your session has expired.")
+        try:
+            grams = parse_auto_insulin_min_carbs(auto_insulin_min_carbs)
+        except ValidationError as error:
+            return app_error_response(req, ValidationError, str(error))
+        with get_connection() as connection:
+            set_auto_insulin_min_carbs(connection, int(user_id), grams)
+            stored = get_auto_insulin_min_carbs(connection, int(user_id))
+        return render_fragment(insulin_threshold_block(stored))
 
     @rt("/settings/meal_type_schedule/update")
     def post(req: Request, meal_type: str = "", start_time: str = "", end_time: str = ""):

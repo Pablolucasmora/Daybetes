@@ -952,6 +952,15 @@ El peso se apunta en una báscula de baño dibujada, que se abre como pop-up des
 - **El histórico, en la báscula.** ☰ trae los 10 últimos pesos (`GET /log/weight/history`) y los despliega entre el asa y la báscula: el asa sube y la báscula baja (excepción de altura de §10). Tocar ☰ otra vez lo pliega. Tocar un peso pliega la lista y, cuando ha terminado de plegarse, lo carga en la propia báscula (`GET /log/weight/{id}/scale` sustituye la capa del pop-up, `swap:320ms`): la pantalla muestra `EDIT`, ✓ guarda la corrección y `DELETE` aparece junto a la marca, con la confirmación (que llega a un hueco junto al pop-up, fuera de él). Al cerrar el pop-up con un peso cargado vuelve la báscula nueva (`GET /log/weight/scale`). Corregir o borrar se puede deshacer (§9.17).
 - **La gráfica no va en la báscula** (estorbaba y dejaba de parecer una báscula): está en el histórico (§9.14, *Peso*).
 
+### 9.21 Ajustes, `Meals` (decisión del usuario del 2026-12-01)
+
+Los ajustes se agrupan por lo que el usuario está haciendo cuando le importan, no por la tabla donde se guardan. `Meals` reúne lo que decide cómo nace y se rellena una comida; `Injection log` e `Insulin pens` se quedan con las inyecciones y los bolis. Lo que salga del carrito en adelante (por ejemplo, los gramos del "chorro de aceite") va aquí.
+
+`/settings/meals`, desde el botón `Meals` de ajustes, con la cabecera de subpágina (§9.10). De arriba abajo:
+
+- **`Insulin by default`**: una frase con un número, `Turn insulin on from [10] g of carbs`, y debajo qué hace (`measurement_conventions.md` §8.2, **Valor automático de `insulin_dose`**). Se guarda al cambiar (`POST /settings/meals/insulin_threshold`, `auto_insulin_min_carbs`, entero de 0 a 100) y responde con el bloque leído de nuevo (§6); un valor fuera de rango da `422` por el canal común (`error_conventions.md` §7.1).
+- **`Meal type schedule`**: las franjas de cada tipo de comida, que antes tenían su propia página (`/settings/meal_type_schedule`, que ya no existe); sus filas y sus rutas de guardar y restablecer no cambian.
+
 ## 10. Movimiento
 
 Decisión 2026-10-10. Animaciones pequeñas para que los cambios se perciban continuos y no a saltos. Están todas en `static/css/input.css`, al final.

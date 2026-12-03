@@ -73,3 +73,32 @@ def set_label_mode(connection, user_id: int, mode: LabelMode, commit: bool = Tru
         if commit:
             connection.rollback()
         raise
+
+
+def get_auto_insulin_min_carbs(connection, user_id: int) -> int:
+    """Carbs (g) from which a planned meal gets insulin by default (measurement_conventions.md §8.2)."""
+    with connection.cursor() as cur:
+        cur.execute("SELECT u.auto_insulin_min_carbs FROM users u WHERE u.id = %(user_id)s;", {"user_id": user_id})
+        row = cur.fetchone()
+    if row is None:
+        raise NotFoundError("user_not_found")
+    return int(row["auto_insulin_min_carbs"])
+
+
+def set_auto_insulin_min_carbs(connection, user_id: int, grams: int, commit: bool = True) -> None:
+    """Keep the threshold the user chose in Settings > Meals (frontend_conventions.md §9.21).
+    The range is checked by the caller and by `ck_users_auto_insulin_min_carbs`."""
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                "UPDATE users SET auto_insulin_min_carbs = %(grams)s, updated_at = NOW() WHERE users.id = %(user_id)s;",
+                {"grams": grams, "user_id": user_id},
+            )
+            if cur.rowcount == 0:
+                raise NotFoundError("user_not_found")
+        if commit:
+            connection.commit()
+    except Exception:
+        if commit:
+            connection.rollback()
+        raise

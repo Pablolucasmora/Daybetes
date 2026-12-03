@@ -6,6 +6,7 @@ from DayBetes_food.auth.models import USER_EMAIL_MAX_LENGTH, USER_USERNAME_MAX_L
 from DayBetes_food.auth.security import hash_password, normalize_identifier, sanitize_text
 from DayBetes_food import config
 from DayBetes_food.domain.constants import HistoryChart, LabelMode, sql_in_list
+from DayBetes_food.domain.insulin import AUTO_INSULIN_MIN_CARBS_DEFAULT, AUTO_INSULIN_MIN_CARBS_RANGE
 from DayBetes_food.database.bootstrap.helpers import (
     _column_data_type,
     _has_column,
@@ -45,6 +46,15 @@ def _ensure_users_schema(cursor):
         cursor.execute(
             f"ALTER TABLE users ADD COLUMN label_mode VARCHAR(10) NOT NULL DEFAULT '{LabelMode.FIELDS.value}' "
             f"CONSTRAINT ck_users_label_mode CHECK (label_mode IN ({sql_in_list(LabelMode)}));"
+        )
+
+    if not _has_column(cursor, "users", "auto_insulin_min_carbs"):
+        # Carbs from which a planned meal gets insulin by default (measurement_conventions.md §8.2).
+        cursor.execute(
+            f"ALTER TABLE users ADD COLUMN auto_insulin_min_carbs INTEGER NOT NULL "
+            f"DEFAULT {AUTO_INSULIN_MIN_CARBS_DEFAULT} CONSTRAINT ck_users_auto_insulin_min_carbs "
+            f"CHECK (auto_insulin_min_carbs BETWEEN {int(AUTO_INSULIN_MIN_CARBS_RANGE.minimum)} "
+            f"AND {int(AUTO_INSULIN_MIN_CARBS_RANGE.maximum)});"
         )
 
     if not _has_column(cursor, "users", "created_at"):

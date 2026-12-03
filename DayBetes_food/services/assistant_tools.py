@@ -1815,10 +1815,12 @@ def _update_insulin(ctx: ToolContext, tool_input: dict) -> dict:
     event = get_intake_event(ctx.connection, ctx.user_id, event_id)
     if event is None:
         raise NotFoundError("intake_event_not_found")
+    # Written even when it already had that value: what the user said fixes it, so
+    # it no longer follows the carbs (measurement §8.2).
+    update_intake_event(
+        ctx.connection, user_id=ctx.user_id, event_id=event_id, data=IntakeEventUpdate(insulin_dose=insulin), commit=False
+    )
     if insulin != event.insulin_dose:
-        update_intake_event(
-            ctx.connection, user_id=ctx.user_id, event_id=event_id, data=IntakeEventUpdate(insulin_dose=insulin), commit=False
-        )
         changed.append("Insulin: yes" if insulin else "Insulin: no")
     if insulin:
         set_event_default_pen(ctx.connection, ctx.user_id, event_id, commit=False)

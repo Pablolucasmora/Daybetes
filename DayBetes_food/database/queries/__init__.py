@@ -43,6 +43,8 @@ from DayBetes_food.database.queries.users import (
     set_history_chart,
     get_label_mode,
     set_label_mode,
+    get_auto_insulin_min_carbs,
+    set_auto_insulin_min_carbs,
     update_password_hash,
 )
 from DayBetes_food.database.queries.food_brands import (
@@ -329,6 +331,8 @@ __all__ = [
     "set_history_chart",
     "get_label_mode",
     "set_label_mode",
+    "get_auto_insulin_min_carbs",
+    "set_auto_insulin_min_carbs",
     "update_password_hash",
     "clean_brand_label",
     "brand_code",

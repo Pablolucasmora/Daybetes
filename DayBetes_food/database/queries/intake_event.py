@@ -90,6 +90,7 @@ def set_injection_zone(
     query = """
         UPDATE intake_event
         SET injection_zone = %(zone)s,
+            insulin_dose_by_user = TRUE,
             updated_at = NOW()
         WHERE id = %(intake_event_id)s
           AND users_id = %(user_id)s
@@ -151,6 +152,7 @@ def _set_planned_insulin_draft(
     query = f"""
         UPDATE intake_event
         SET {assignment},
+            insulin_dose_by_user = TRUE,
             updated_at = NOW()
         WHERE id = %(intake_event_id)s
           AND users_id = %(user_id)s
@@ -480,10 +482,10 @@ def create_rough_intake_event(connection, payload: RoughMealCreate, *, commit: b
     """
     query = f"""
         INSERT INTO intake_event
-            (users_id, state, meal_type, meal_time, timezone_at_event, insulin_dose, insulin_pen_id,
-             is_rough, rough_carbs, rough_high_fat, rough_high_protein)
+            (users_id, state, meal_type, meal_time, timezone_at_event, insulin_dose, insulin_dose_by_user,
+             insulin_pen_id, is_rough, rough_carbs, rough_high_fat, rough_high_protein)
         VALUES
-            (%(user_id)s, %(state)s, %(meal_type)s, %(meal_time)s, %(timezone_at_event)s, %(insulin)s,
+            (%(user_id)s, %(state)s, %(meal_type)s, %(meal_time)s, %(timezone_at_event)s, %(insulin)s, TRUE,
              {DEFAULT_RAPID_PEN_SQL}, TRUE, %(rough_carbs)s, %(rough_high_fat)s, %(rough_high_protein)s)
         RETURNING id;
     """
@@ -735,6 +737,10 @@ def update_intake_event(
         payload[field.name] = value
     if not payload:
         return None
+    # Whoever writes insulin_dose decides it: from now on it no longer follows
+    # the carbs (measurement §8.2).
+    if "insulin_dose" in payload:
+        payload["insulin_dose_by_user"] = True
 
     params = {**payload, "id": event_id}
     query = _build_update_query(
