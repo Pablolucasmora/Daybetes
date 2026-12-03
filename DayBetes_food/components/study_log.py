@@ -20,6 +20,7 @@ from DayBetes_food.components.modal import (
     open_modal_js,
 )
 from DayBetes_food.components.navigation import back_js
+from DayBetes_food.components.scale import ScaleLayer, ScaleModal
 from DayBetes_food.domain.constants import (
     ContextEventKind,
     FeverStatus,
@@ -389,6 +390,14 @@ def StudyLogModal(kind: StudyLogKind, now_local: datetime, *, row=None, medicati
             values=row.values if editing else values,
             delete_modal_id=delete_modal_id(kind, row.id) if editing else None,
         )
+    if kind is StudyLogKind.WEIGHT:
+        return ScaleModal(
+            modal_id,
+            now_local,
+            post_url=post_url,
+            values=row.values if editing else values,
+            delete_modal_id=delete_modal_id(kind, row.id) if editing else None,
+        )
     buttons = [
         modal_secondary_button("Cancel", onclick=close_modal_js(modal_id)),
         modal_confirm_button(
@@ -442,6 +451,29 @@ def edit_modals(row, now_local: datetime, medication_names=()):
         StudyLogModal(kind, now_local, row=row, medication_names=medication_names),
         StudyLogDeleteModal(kind, row),
     )
+
+
+def scale_edit(row, now_local: datetime):
+    """What GET /log/weight/{id}/scale sends: the scale with `row` loaded, in
+    place of the open one (frontend §9.20), and, into the new scale's slot, the
+    confirmation of deleting it."""
+    kind = StudyLogKind.WEIGHT
+    return (
+        ScaleLayer(
+            edit_modal_id(kind, row.id),
+            now_local,
+            post_url=f"/log/{kind.value}/{row.id}/update",
+            values=row.values,
+            delete_modal_id=delete_modal_id(kind, row.id),
+            shown=True,
+        ),
+        Div(StudyLogDeleteModal(kind, row), id=f"{new_modal_id(kind)}_delete_slot", hx_swap_oob="true"),
+    )
+
+
+def scale_new(now_local: datetime):
+    """The new scale again, once a correction on it is closed."""
+    return ScaleLayer(new_modal_id(StudyLogKind.WEIGHT), now_local, post_url=f"/log/{StudyLogKind.WEIGHT.value}")
 
 
 # --- Rows ------------------------------------------------------------------------
@@ -678,7 +710,7 @@ def glucometer_log_page(rows, now_local: datetime, days: int):
 
 def menu_study_block(now_local: datetime, today_daily=None, current_sensor=None):
     """The menu's `Study` block, at the top: the glucometer, the morning check-in,
-    the sensor with the days it has left, and the way to the rest. From 6:00,
+    the sensor with the days it has left, the scale, and the way to the rest. From 6:00,
     while this morning's check-in is missing, it opens by itself once a day
     (static/js/study_log.js)."""
     check_in_done = today_daily is not None
@@ -708,10 +740,17 @@ def menu_study_block(now_local: datetime, today_daily=None, current_sensor=None)
                     onclick=open_modal_js(new_modal_id(StudyLogKind.SENSOR)),
                 ),
                 Button(
-                    Span("All logs"),
-                    Span("weight, meds, periods…", cls="text-[11px] text-gray-500 font-normal"),
+                    Span("Weight"),
+                    Span("on the scale", cls="text-[11px] text-gray-500 font-normal"),
                     type="button",
                     cls=small_cls,
+                    onclick=open_modal_js(new_modal_id(StudyLogKind.WEIGHT)),
+                ),
+                Button(
+                    Span("All logs"),
+                    Span("meds, periods, notes…", cls="text-[11px] text-gray-500 font-normal"),
+                    type="button",
+                    cls=f"{small_cls} col-span-2",
                     **_page_link("/log"),
                 ),
                 cls="grid grid-cols-2 gap-3",
@@ -722,7 +761,7 @@ def menu_study_block(now_local: datetime, today_daily=None, current_sensor=None)
         ),
         Div(
             *_new_modals(
-                now_local, (), today_daily, kinds=(StudyLogKind.GLUCOMETER, StudyLogKind.DAILY, StudyLogKind.SENSOR)
+                now_local, (), today_daily, kinds=(StudyLogKind.GLUCOMETER, StudyLogKind.DAILY, StudyLogKind.SENSOR, StudyLogKind.WEIGHT)
             )
         ),
     )

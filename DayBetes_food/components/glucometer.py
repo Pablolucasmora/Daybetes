@@ -82,13 +82,13 @@ _SEGMENT_POINTS = {
 
 # The keys are drawn with the LCD's own segments: ☰ is three of them stacked,
 # ✓ two of them at the digits' slant.
-_HISTORY_ICON = (
+HISTORY_ICON = (
     '<svg viewBox="0 0 26 22" aria-hidden="true">'
     '<polygon points="2,3 5,0 21,0 24,3 21,6 5,6"/>'
     '<polygon points="2,11 5,8 21,8 24,11 21,14 5,14"/>'
     '<polygon points="2,19 5,16 21,16 24,19 21,22 5,22"/></svg>'
 )
-_SAVE_ICON = (
+SAVE_ICON = (
     '<svg viewBox="0 0 28 22" aria-hidden="true"><g transform="skewX(-6) translate(2 0)">'
     '<polygon points="1,12 4,9 11,16 11,22 9,22"/>'
     '<polygon points="9,22 11,16 23,1 26,1 27,4 13,22"/></g></svg>'
@@ -109,26 +109,26 @@ def _digit(char: str, cls: str):
     )
 
 
-def _digits(text: str, count: int, cls: str):
+def lcd_digits(text: str, count: int, cls: str):
     """`text` right-aligned in `count` digits, blanks on the left."""
     text = text[-count:].rjust(count)
     return [_digit(char, cls) for char in text]
 
 
-def _colon():
+def lcd_colon():
     return Span(Span(cls="lcd_dot"), Span(cls="lcd_dot"), cls="lcd_colon", aria_hidden="true")
 
 
-def _time_text(at: datetime) -> str:
+def lcd_time_text(at: datetime) -> str:
     return f"{at.hour:>2}{at.minute:02d}"
 
 
-def _date_text(at: datetime) -> str:
+def lcd_date_text(at: datetime) -> str:
     """Day-month, the way the user reads a date (`3-12`)."""
     return f"{at.day}-{at.month}"
 
 
-def _lcd_zone(*digits, native, cls: str = ""):
+def lcd_zone(*digits, native, cls: str = ""):
     """A part of the LCD that opens a native picker: the digits drawn, and the
     real input laid over them, transparent, so a tap opens the phone's own."""
     return Label(*digits, native, cls=f"lcd_zone {cls}")
@@ -136,14 +136,14 @@ def _lcd_zone(*digits, native, cls: str = ""):
 
 def _lcd(value: str, reason: str, at: datetime, note: str | None, editing: bool):
     reason_text = dict(LCD_REASONS).get(reason, "WHY?")
-    time_text = _time_text(at)
+    time_text = lcd_time_text(at)
     overlay = "lcd_native"
     return Div(
         Div(
-            _lcd_zone(
-                *_digits(time_text[:2], 2, "lcd_small"),
-                _colon(),
-                *_digits(time_text[2:], 2, "lcd_small"),
+            lcd_zone(
+                *lcd_digits(time_text[:2], 2, "lcd_small"),
+                lcd_colon(),
+                *lcd_digits(time_text[2:], 2, "lcd_small"),
                 native=Input(
                     type="time",
                     name="measured_hour",
@@ -155,8 +155,8 @@ def _lcd(value: str, reason: str, at: datetime, note: str | None, editing: bool)
                 cls="lcd_time",
             ),
             Span("EDIT", cls="lcd_badge") if editing else None,
-            _lcd_zone(
-                *_digits(_date_text(at), 5, "lcd_small"),
+            lcd_zone(
+                *lcd_digits(lcd_date_text(at), 5, "lcd_small"),
                 native=Input(
                     type="date",
                     name="measured_date",
@@ -169,8 +169,8 @@ def _lcd(value: str, reason: str, at: datetime, note: str | None, editing: bool)
             ),
             cls="flex items-center justify-between",
         ),
-        _lcd_zone(
-            *_digits(value or "-" * VALUE_SLOTS, VALUE_SLOTS, "lcd_big"),
+        lcd_zone(
+            *lcd_digits(value or "-" * VALUE_SLOTS, VALUE_SLOTS, "lcd_big"),
             native=Input(
                 type="text",
                 inputmode="numeric",
@@ -269,9 +269,9 @@ def GlucometerModal(
             Div(
                 _lcd(value, reason, at, note, editing),
                 Div(
-                    Button(NotStr(_HISTORY_ICON), type="button", aria_label="Readings", cls="meter_key", **history_link),
+                    Button(NotStr(HISTORY_ICON), type="button", aria_label="Readings", cls="meter_key", **history_link),
                     Button(
-                        NotStr(_SAVE_ICON),
+                        NotStr(SAVE_ICON),
                         type="button",
                         aria_label="Save reading",
                         data_meter_save="true",

@@ -7,7 +7,7 @@ pop-up, gives the notice and repaints the list (or the menu)."""
 
 import json
 from dataclasses import fields as dataclass_fields, replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from fasthtml.common import *
 
@@ -21,9 +21,12 @@ from DayBetes_food.components.study_log import (
     glucometer_log_body,
     glucometer_log_page,
     new_modal_id,
+    scale_edit,
+    scale_new,
     study_log_body,
     study_log_page,
 )
+from DayBetes_food.components.scale import scale_history
 from DayBetes_food.components.ui import render_fragment, render_page
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import (
@@ -57,6 +60,8 @@ _NO_SESSION = "Your session has expired."
 _GONE = "That log no longer exists."
 # Days of logs the page shows (frontend §9.18).
 STUDY_LOG_PAGE_DAYS = 7
+# Weights the scale's list shows (frontend §9.20).
+SCALE_HISTORY_COUNT = 10
 
 
 def _parse_kind(raw: str) -> StudyLogKind | None:
@@ -177,6 +182,36 @@ def setup_study_log_routes(rt):
             return refused
         with get_connection() as connection:
             return render_fragment(glucometer_log_body(**_readings_data(connection, user_id)))
+
+    # The scale (frontend §9.20): its list, a weight loaded to correct it,
+    # and the new scale again. Before the routes with {kind}.
+    @rt("/log/weight/history")
+    def get(request: Request):
+        user_id, refused = _guard(request)
+        if refused:
+            return refused
+        _, until = _page_window(local_now())
+        with get_connection() as connection:
+            rows = list_study_logs(connection, user_id, datetime(1970, 1, 1, tzinfo=timezone.utc), until, kinds=(StudyLogKind.WEIGHT,))
+        return render_fragment(tuple(scale_history(rows[:SCALE_HISTORY_COUNT])) if rows else scale_history(rows))
+
+    @rt("/log/weight/scale")
+    def get(request: Request):
+        user_id, refused = _guard(request)
+        if refused:
+            return refused
+        return render_fragment(scale_new(local_now()))
+
+    @rt("/log/weight/{log_id}/scale")
+    def get(request: Request, log_id: PathId):
+        user_id, refused = _guard(request)
+        if refused:
+            return refused
+        with get_connection() as connection:
+            row = get_study_log(connection, user_id, StudyLogKind.WEIGHT, log_id)
+        if row is None:
+            return app_error_response(request, NotFoundError, _GONE)
+        return render_fragment(scale_edit(row, local_now()))
 
     @rt("/log/list")
     def get(request: Request):

@@ -10,6 +10,7 @@ from fasthtml.svg import Circle, Svg, Text
 
 from DayBetes_food.components.injection_zone import asset_busted
 from DayBetes_food.components.navigation import back_js
+from DayBetes_food.components.history.weight_trend import WeightModal, WeightRow
 from DayBetes_food.components.modal import ModalLayer, close_modal_js, modal_secondary_button, open_modal_js
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.components.preparation import pill_cls
@@ -543,21 +544,24 @@ def CalendarModal(history_day, today: date, days_with_meals: set[date]):
     )
 
 
-def HistoryDayView(history_day, today: date, days_with_meals: set[date], chart: HistoryChart):
-    """What changes with the day: swapped whole by the arrows and the calendar."""
+def HistoryDayView(history_day, today: date, days_with_meals: set[date], chart: HistoryChart, weights=()):
+    """What changes with the day: swapped whole by the arrows and the calendar.
+    `weights`: (local day, kg), the oldest first (components/history/weight_trend.py)."""
     return Div(
         DayHeader(history_day, today),
+        WeightRow(weights, history_day.day),
         MacroCard(history_day, chart),
         MealList(history_day),
         CalendarModal(history_day, today, days_with_meals),
+        WeightModal(weights, history_day.day, today),
         id=HISTORY_DAY_ID,
         cls="w-full flex flex-col items-center gap-4",
     )
 
 
-def history_page(history_day, today: date, days_with_meals: set[date], chart: HistoryChart):
+def history_page(history_day, today: date, days_with_meals: set[date], chart: HistoryChart, weights=()):
     return Div(
-        HistoryDayView(history_day, today, days_with_meals, chart),
+        HistoryDayView(history_day, today, days_with_meals, chart, weights),
         # Asked for again on coming back, with the day of its URL (frontend §5).
         hx_history="false",
         cls="""

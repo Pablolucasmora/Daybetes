@@ -707,6 +707,242 @@ html.composer-focused #floating_island * {
             transition: grid-template-rows 220ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease;
         }
     }
+    /* The weight pop-up (frontend_conventions.md §9.20): a drawn bathroom
+       scale. A square of pearl glass in the web's materials, like the
+       glucometer's shell, with a slim steel electrode bar above it; the
+       display shines through the glass, tinted in ink, with the LCD's digits
+       lit in white; ☰ and ✓ are touch icons in the glass, and the brand sits
+       between them. Steel is a mix of ink and white: no colour of its own. */
+    .scale_sheet {
+        @apply flex flex-col items-center outline-none;
+        width: 19rem;
+        max-width: 100%;
+    }
+    .scale_rail {
+        @apply relative block;
+        z-index: 1;
+        width: 13.5rem;
+        height: 1.05rem;
+        padding: 0.17rem;
+        margin-bottom: -0.25rem;
+        border-radius: 0.6rem;
+        background: color-mix(in srgb, var(--color-ink) 85%, white);
+        box-shadow: 0 3px 8px -2px rgb(43 38 34 / 0.4);
+    }
+    .scale_rail_steel {
+        @apply relative block h-full;
+        border-radius: 0.6rem;
+        background: linear-gradient(180deg, white 0%, color-mix(in srgb, var(--color-ink) 12%, white) 40%, color-mix(in srgb, var(--color-ink) 40%, white) 56%, color-mix(in srgb, var(--color-ink) 5%, white) 100%);
+    }
+    .scale_rail_steel::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        margin-left: -1px;
+        background: rgb(255 255 255 / 0.6);
+    }
+    /* The last weights, between the bar and the scale: the bar goes up and
+       the scale down as it unfolds (§10, like the glucometer's note). */
+    .scale_drawer {
+        @apply grid w-full;
+        grid-template-rows: 0fr;
+        opacity: 0;
+    }
+    .scale_drawer[data-open] {
+        grid-template-rows: 1fr;
+        opacity: 1;
+    }
+    .scale_list {
+        @apply flex flex-col overflow-y-auto;
+        max-height: 15rem;
+        margin: 1.1rem 0 1.3rem;
+        padding: 0.35rem 0;
+        border-radius: 1.2rem;
+        background: var(--color-surface);
+        box-shadow: 0 12px 28px rgb(43 38 34 / 0.2);
+    }
+    .scale_list_row {
+        @apply flex items-center w-full text-left cursor-pointer;
+        gap: 0.75rem;
+        padding: 0.6rem 1rem;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .scale_list_row + .scale_list_row {
+        border-top: 1px solid var(--color-line-soft);
+    }
+    .scale_list_row:active {
+        background: var(--color-control);
+    }
+    .scale_list_when {
+        @apply flex-1 text-sm text-muted;
+    }
+    .scale_list_kg {
+        @apply text-sm font-semibold text-ink tabular-nums;
+    }
+    .scale_list_empty {
+        @apply text-sm text-muted text-center;
+        padding: 0.8rem 1rem;
+    }
+    .scale_body {
+        @apply relative w-full;
+        aspect-ratio: 1;
+        padding: 1.6rem 1.5rem 1.4rem;
+        border-radius: 3rem;
+        background:
+            linear-gradient(135deg, rgb(255 255 255 / 0.95) 0%, rgb(255 255 255 / 0) 34%, rgb(255 255 255 / 0) 74%, rgb(255 255 255 / 0.55) 100%),
+            radial-gradient(circle at 8% 4%, var(--color-wash-peach) 0, transparent 46%),
+            linear-gradient(180deg, var(--color-surface) 0%, var(--color-control) 100%);
+        box-shadow:
+            inset 0 0 0 3px color-mix(in srgb, var(--color-line) 60%, var(--color-muted)),
+            inset 0 0 0 4px rgb(255 255 255 / 0.8),
+            inset 0 -10px 16px rgb(80 60 40 / 0.08),
+            0 6px 0 -1px var(--color-line),
+            0 34px 50px -20px rgb(43 38 34 / 0.55),
+            0 4px 10px rgb(43 38 34 / 0.12);
+    }
+    /* Under the glass, not on it: the glass is tinted where the display is,
+       its edges soft, and the digits shine through (decision of 2026-12-03). */
+    .scale_display {
+        @apply relative flex flex-col mx-auto;
+        width: 13.6rem;
+        gap: 0.45rem;
+        padding: 0.65rem 0.85rem 0.8rem;
+        border-radius: 1rem;
+        color: white;
+        background: radial-gradient(ellipse at 50% 45%, rgb(43 38 34 / 0.94), rgb(43 38 34 / 0.82));
+        box-shadow: 0 0 10px 3px rgb(43 38 34 / 0.18);
+    }
+    .scale_body::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+        border-radius: inherit;
+        pointer-events: none;
+        background: linear-gradient(135deg, rgb(255 255 255 / 0.35) 0%, rgb(255 255 255 / 0) 38%);
+    }
+    .scale_display .lcd_seg[data-on],
+    .scale_display .lcd_dot,
+    .scale_point {
+        filter: drop-shadow(0 0 2px rgb(255 255 255 / 0.55));
+    }
+    .scale_value {
+        @apply relative flex items-end justify-center cursor-text;
+        gap: 0.15rem;
+    }
+    .scale_big {
+        width: 2.05rem;
+        height: 3.5rem;
+    }
+    .scale_point {
+        width: 0.42rem;
+        height: 0.42rem;
+        margin: 0 0.12rem 0.1rem;
+        background: currentColor;
+        transform: skewX(-6deg);
+    }
+    .scale_unit {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.72rem;
+        font-weight: 700;
+        line-height: 1;
+        margin-left: 0.3rem;
+        padding-bottom: 0.15rem;
+        opacity: 0.8;
+    }
+    .scale_badge {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.58rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        line-height: 1;
+        padding: 0.15rem 0.3rem;
+        border-radius: 0.2rem;
+        color: var(--color-ink);
+        background: white;
+    }
+    /* The keys are touch icons in the glass, as on a glass scale. */
+    .scale_pad {
+        @apply absolute flex items-center justify-center cursor-pointer rounded-full;
+        z-index: 3;
+        bottom: 1.35rem;
+        width: 3.2rem;
+        height: 3.2rem;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .scale_pad_left {
+        left: 1.5rem;
+        color: var(--color-muted);
+    }
+    .scale_pad_right {
+        right: 1.5rem;
+        color: var(--color-ink);
+    }
+    .scale_pad svg {
+        width: 1.35rem;
+        height: 1.15rem;
+        fill: currentColor;
+        filter: drop-shadow(0 1px 0 white);
+    }
+    .scale_pad:active,
+    .scale_pad:disabled {
+        background: rgb(43 38 34 / 0.07);
+    }
+    .scale_pad:active svg {
+        transform: translateY(1px);
+    }
+    .scale_brand {
+        @apply absolute flex items-center justify-center;
+        z-index: 3;
+        left: 6rem;
+        right: 6rem;
+        bottom: 2.1rem;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+    }
+    .scale_brand .meter_brand_logo {
+        height: 1.15rem;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        .scale_drawer {
+            transition: grid-template-rows 320ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease;
+        }
+    }
+    /* The weight in the history (§9.14): a quiet row over the macros, and its
+       pop-up, whose ranges switch with radio buttons, with no script. */
+    .weight_row {
+      @apply flex w-full items-center gap-3 px-4 py-3 text-left;
+    }
+    .weight_spark {
+      @apply ml-auto h-5 w-[4.5rem] text-muted;
+    }
+    .weight_svg {
+      @apply block h-auto w-full;
+    }
+    .weight_panel {
+      display: none;
+    }
+    .weight_chart:has(input[value="7"]:checked) [data-range="7"],
+    .weight_chart:has(input[value="30"]:checked) [data-range="30"],
+    .weight_chart:has(input[value="90"]:checked) [data-range="90"] {
+      @apply flex flex-col gap-2;
+    }
+    .weight_pills {
+      @apply grid grid-cols-3 gap-1 rounded-full bg-control p-1;
+    }
+    .weight_pill {
+      @apply cursor-pointer rounded-full py-1.5 text-center text-xs font-semibold text-muted transition-colors;
+    }
+    .weight_pill:has(input:checked) {
+      @apply bg-surface text-ink shadow-sm;
+    }
+    .weight_pill:has(input:focus-visible) {
+      @apply ring-2 ring-ink/30;
+    }
+
     /* What shows under the meter, on the dimmed layer, is solid. */
     .meter_error:empty {
         display: none;

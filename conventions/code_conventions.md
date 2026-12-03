@@ -1925,6 +1925,9 @@ Página `Log` y bloque `Study` del menú (`frontend_conventions.md` §9.18, `rou
 | `GET /log/list` | la lista de la página `Log` (`data-study-log-refresh`) | `innerHTML` | el cuerpo de la página, con los pop-ups de alta |
 | `GET /log/glucometer` | `#main_content` | `innerHTML` | la página de lecturas del glucómetro (`frontend_conventions.md` §9.19). El glucómetro es un pop-up más: sus escrituras son las de arriba con `kind` `glucometer` |
 | `GET /log/glucometer/list` | la lista de esa página (`data-study-log-refresh`) | `innerHTML` | sus lecturas, con el pop-up de alta |
+| `GET /log/weight/history` | la lista de la báscula | `innerHTML` | los 10 últimos pesos (`frontend_conventions.md` §9.20) |
+| `GET /log/weight/{id}/scale` | la capa del pop-up de la báscula | `outerHTML` | la báscula con ese peso cargado para corregirlo, y por `hx-swap-oob` la confirmación de borrarlo |
+| `GET /log/weight/scale` | la capa del pop-up de la báscula | `outerHTML` | la báscula nueva, al cerrar una corrección |
 
 Repetir una escritura: crear duplica el registro (salvo el de la mañana, que lo sustituye); editar deja el mismo resultado; borrar otra vez es `404`.
 

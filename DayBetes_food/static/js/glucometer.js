@@ -77,6 +77,10 @@
     }, FADE_MS + 60);
   }
 
+  // Shared with the scale (static/js/scale.js), which paints its display the
+  // same way.
+  window.dbLcd = { paint: paint, slotsOf: slotsOf, pad: pad };
+
   function setUp(meter) {
     if (meter.__dbReady) return;
     meter.__dbReady = true;
