@@ -694,6 +694,9 @@
   .max-h-\[55dvh\] {
     max-height: 55dvh;
   }
+  .max-h-\[60vh\] {
+    max-height: 60vh;
+  }
   .max-h-\[85vh\] {
     max-height: 85vh;
   }
@@ -1906,6 +1909,10 @@
     @supports (color: color-mix(in lab, red, red)) {
       --tw-ring-color: color-mix(in oklab, var(--color-white) 50%, transparent);
     }
+  }
+  .outline {
+    outline-style: var(--tw-outline-style);
+    outline-width: 1px;
   }
   .blur {
     --tw-blur: blur(8px);
@@ -3368,6 +3375,910 @@ html.keyboard-open #floating_island, html.composer-focused #floating_island, htm
       transition: grid-template-rows 320ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease;
     }
   }
+  .clock_sheet {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    --tw-outline-style: none;
+    outline-style: none;
+    width: 21.5rem;
+    max-width: 100%;
+  }
+  .clock {
+    position: relative;
+    width: 100%;
+    padding: 4.2rem 0.4rem 1.6rem;
+    transform-origin: 50% 100%;
+  }
+  .clock_handle {
+    position: absolute;
+    display: block;
+    top: 0.5rem;
+    left: 50%;
+    width: 9.5rem;
+    height: 3.9rem;
+    margin-left: -4.75rem;
+    border: 0.32rem solid color-mix(in srgb, #2b2622 32%, white);
+    @supports (color: color-mix(in lab, red, red)) {
+      border: 0.32rem solid color-mix(in srgb, var(--color-ink) 32%, white);
+    }
+    border-bottom: none;
+    border-radius: 5rem 5rem 0 0;
+    box-shadow: inset 0 2px 0 rgb(255 255 255 / 0.7), 0 2px 0 rgb(43 38 34 / 0.12);
+  }
+  .clock_bell {
+    position: absolute;
+    display: block;
+    z-index: 1;
+    top: 1.55rem;
+    width: 6rem;
+    height: 3.8rem;
+    border-radius: 3.2rem 3.2rem 0.9rem 0.9rem;
+    transform-origin: 50% 100%;
+    background: radial-gradient(circle at 35% 25%, rgb(255 255 255 / 0.95) 0, transparent 45%), linear-gradient(180deg, var(--color-surface) 0%, var(--color-control) 100%);
+    box-shadow: inset 0 0 0 2.5px color-mix(in srgb, #e9e0d2 60%, #8a7d6b), inset 0 -6px 8px rgb(80 60 40 / 0.1), 0 5px 10px -4px rgb(43 38 34 / 0.35);
+    @supports (color: color-mix(in lab, red, red)) {
+      box-shadow: inset 0 0 0 2.5px color-mix(in srgb, var(--color-line) 60%, var(--color-muted)), inset 0 -6px 8px rgb(80 60 40 / 0.1), 0 5px 10px -4px rgb(43 38 34 / 0.35);
+    }
+  }
+  .clock_bell_left {
+    left: 0.4rem;
+    transform: rotate(-26deg);
+  }
+  .clock_bell_right {
+    right: 0.4rem;
+    transform: rotate(26deg);
+  }
+  .clock_bell_cap {
+    position: absolute;
+    display: block;
+    border-radius: calc(infinity * 1px);
+    top: -0.42rem;
+    left: 50%;
+    width: 0.8rem;
+    height: 0.8rem;
+    margin-left: -0.4rem;
+    background: linear-gradient(180deg, white, color-mix(in srgb, #2b2622 35%, white));
+    @supports (color: color-mix(in lab, red, red)) {
+      background: linear-gradient(180deg, white, color-mix(in srgb, var(--color-ink) 35%, white));
+    }
+    box-shadow: 0 1px 2px rgb(43 38 34 / 0.3);
+  }
+  .clock_body {
+    position: relative;
+    z-index: 2;
+    padding: 0.75rem;
+    border-radius: 4rem;
+    background: linear-gradient(135deg, rgb(255 255 255 / 0.95) 0%, rgb(255 255 255 / 0) 34%, rgb(255 255 255 / 0) 74%, rgb(255 255 255 / 0.55) 100%), radial-gradient(circle at 8% 4%, var(--color-wash-peach) 0, transparent 46%), linear-gradient(180deg, var(--color-surface) 0%, var(--color-control) 100%);
+    box-shadow: inset 0 0 0 3px color-mix(in srgb, #e9e0d2 60%, #8a7d6b), inset 0 0 0 4px rgb(255 255 255 / 0.8), inset 0 -10px 16px rgb(80 60 40 / 0.08), 0 6px 0 -1px var(--color-line), 0 30px 44px -20px rgb(43 38 34 / 0.55), 0 4px 10px rgb(43 38 34 / 0.12);
+    @supports (color: color-mix(in lab, red, red)) {
+      box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--color-line) 60%, var(--color-muted)), inset 0 0 0 4px rgb(255 255 255 / 0.8), inset 0 -10px 16px rgb(80 60 40 / 0.08), 0 6px 0 -1px var(--color-line), 0 30px 44px -20px rgb(43 38 34 / 0.55), 0 4px 10px rgb(43 38 34 / 0.12);
+    }
+  }
+  .clock_face {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 1rem 1rem 0.8rem;
+    border-radius: 3.3rem;
+    background: radial-gradient(circle at 50% 0%, rgb(255 255 255 / 0.7) 0, transparent 55%), linear-gradient(175deg, var(--color-page) 0%, var(--color-control) 60%, color-mix(in srgb, #e9e0d2 70%, #f7f2ea) 100%);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: radial-gradient(circle at 50% 0%, rgb(255 255 255 / 0.7) 0, transparent 55%), linear-gradient(175deg, var(--color-page) 0%, var(--color-control) 60%, color-mix(in srgb, var(--color-line) 70%, var(--color-control)) 100%);
+    }
+    box-shadow: inset 0 2px 5px rgb(80 60 40 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.9), 0 1px 0 rgb(255 255 255 / 0.9);
+  }
+  .clock_display {
+    position: relative;
+    margin-inline: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 13rem;
+    padding: 0.55rem 0.9rem;
+    border-radius: 0.9rem;
+    color: white;
+    background: radial-gradient(ellipse at 50% 45%, rgb(43 38 34 / 0.94), rgb(43 38 34 / 0.84));
+    box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.35), 0 1px 0 rgb(255 255 255 / 0.9);
+  }
+  .clock_display .lcd_seg[data-on], .clock_display .lcd_dot {
+    filter: drop-shadow(0 0 2px rgb(255 255 255 / 0.55));
+  }
+  .clock_time {
+    cursor: default;
+  }
+  .clock_desk {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.25rem;
+  }
+  .clock_fader {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .clock_fader_label, .clock_key_label {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    line-height: 1;
+    color: var(--color-muted);
+  }
+  .clock_fader_track {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    width: 3.6rem;
+    height: 9rem;
+  }
+  .clock_fader_slot {
+    position: absolute;
+    display: block;
+    top: 0.55rem;
+    bottom: 0.55rem;
+    left: 50%;
+    width: 0.42rem;
+    margin-left: -0.21rem;
+    border-radius: 1rem;
+    background: color-mix(in srgb, #2b2622 22%, #f7f2ea);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: color-mix(in srgb, var(--color-ink) 22%, var(--color-control));
+    }
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.35), 0 1px 0 rgb(255 255 255 / 0.9);
+  }
+  .clock_fader_ticks {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    top: 0.55rem;
+    bottom: 0.55rem;
+    left: 0.1rem;
+    right: 0.1rem;
+    pointer-events: none;
+  }
+  .clock_fader_tick {
+    display: block;
+    height: 1.5px;
+    background: linear-gradient(90deg, var(--color-line) 0 28%, transparent 28% 72%, var(--color-line) 72%);
+  }
+  .clock_fader_input {
+    position: relative;
+    cursor: pointer;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    background: transparent;
+    writing-mode: vertical-lr;
+    direction: rtl;
+    -webkit-appearance: none;
+    appearance: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .clock_fader_input::-webkit-slider-runnable-track {
+    background: transparent;
+  }
+  .clock_fader_input::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 2.8rem;
+    height: 1.2rem;
+    border-radius: 0.35rem;
+    background: linear-gradient(180deg, transparent 46%, rgb(255 255 255 / 0.9) 46% 54%, transparent 54%), linear-gradient(180deg, color-mix(in srgb, #2b2622 70%, white) 0%, var(--color-ink) 55%, color-mix(in srgb, #2b2622 85%, black) 100%);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: linear-gradient(180deg, transparent 46%, rgb(255 255 255 / 0.9) 46% 54%, transparent 54%), linear-gradient(180deg, color-mix(in srgb, var(--color-ink) 70%, white) 0%, var(--color-ink) 55%, color-mix(in srgb, var(--color-ink) 85%, black) 100%);
+    }
+    box-shadow: 0 3px 5px rgb(43 38 34 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.3);
+  }
+  .clock_fader_input::-moz-range-thumb {
+    width: 2.8rem;
+    height: 1.2rem;
+    border: 0;
+    border-radius: 0.35rem;
+    background: linear-gradient(180deg, transparent 46%, rgb(255 255 255 / 0.9) 46% 54%, transparent 54%), linear-gradient(180deg, color-mix(in srgb, #2b2622 70%, white) 0%, var(--color-ink) 55%, color-mix(in srgb, #2b2622 85%, black) 100%);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: linear-gradient(180deg, transparent 46%, rgb(255 255 255 / 0.9) 46% 54%, transparent 54%), linear-gradient(180deg, color-mix(in srgb, var(--color-ink) 70%, white) 0%, var(--color-ink) 55%, color-mix(in srgb, var(--color-ink) 85%, black) 100%);
+    }
+    box-shadow: 0 3px 5px rgb(43 38 34 / 0.35);
+  }
+  .clock_fader_input::-moz-range-track {
+    background: transparent;
+  }
+  .clock_fader:not([data-touched]) .clock_fader_input::-webkit-slider-thumb {
+    opacity: 0.4;
+  }
+  .clock_fader:not([data-touched]) .clock_fader_input::-moz-range-thumb {
+    opacity: 0.4;
+  }
+  .clock_fader_input:focus-visible {
+    outline: 2px solid rgb(43 38 34 / 0.3);
+    outline-offset: 2px;
+    border-radius: 0.5rem;
+  }
+  .clock_fader_word {
+    text-align: center;
+    font-size: var(--text-xs);
+    line-height: var(--tw-leading, var(--text-xs--line-height));
+    --tw-font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-ink);
+    min-height: 1rem;
+    line-height: 1rem;
+  }
+  .clock_fader:not([data-touched]) .clock_fader_word {
+    color: var(--color-muted);
+  }
+  .clock_keys {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .clock_switch_label {
+    display: flex;
+    cursor: pointer;
+    align-items: center;
+    gap: 0.45rem;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .clock_switch_input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border-width: 0;
+  }
+  .clock_switch {
+    position: relative;
+    display: block;
+    border-radius: calc(infinity * 1px);
+    width: 2.6rem;
+    height: 1.45rem;
+    background: color-mix(in srgb, #2b2622 14%, #f7f2ea);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: color-mix(in srgb, var(--color-ink) 14%, var(--color-control));
+    }
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.3), 0 1px 0 rgb(255 255 255 / 0.9);
+  }
+  .clock_switch_knob {
+    position: absolute;
+    display: block;
+    border-radius: calc(infinity * 1px);
+    top: 0.15rem;
+    left: 0.15rem;
+    width: 1.15rem;
+    height: 1.15rem;
+    background: linear-gradient(180deg, white, var(--color-control));
+    box-shadow: 0 2px 3px rgb(43 38 34 / 0.35);
+  }
+  .clock_switch_input:checked + .clock_switch {
+    background: var(--color-ink);
+  }
+  .clock_switch_input:checked + .clock_switch .clock_switch_knob {
+    transform: translateX(1.15rem);
+  }
+  .clock_switch_input:checked ~ .clock_key_label {
+    color: var(--color-ink);
+  }
+  .clock_switch_input:focus-visible + .clock_switch {
+    outline: 2px solid rgb(43 38 34 / 0.3);
+    outline-offset: 2px;
+  }
+  .clock_note_toggle {
+    cursor: pointer;
+    border-radius: 0.25rem;
+    padding: 0.4rem 0.3rem;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .clock_save {
+    display: flex;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    border-radius: calc(infinity * 1px);
+    width: 2.9rem;
+    height: 2.9rem;
+    color: white;
+    background: radial-gradient(circle at 50% 0%, rgb(255 255 255 / 0.28) 0, transparent 60%), var(--color-ink);
+    box-shadow: 0 3px 6px rgb(43 38 34 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.25);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .clock_save svg {
+    width: 1.3rem;
+    height: 1.05rem;
+    fill: currentColor;
+  }
+  .clock_save:active, .clock_save:disabled {
+    background: color-mix(in srgb, #2b2622 85%, white);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: color-mix(in srgb, var(--color-ink) 85%, white);
+    }
+  }
+  .clock_note {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    margin-top: -0.85rem;
+  }
+  .clock_note[data-open] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    margin-top: 0;
+  }
+  .clock_note_field {
+    display: block;
+    width: 100%;
+    resize: none;
+    border-radius: var(--radius-xl);
+    --tw-outline-style: none;
+    outline-style: none;
+    padding: 0.5rem 0.7rem;
+    font-size: 16px;
+    line-height: 1.3;
+    color: var(--color-ink);
+    background: var(--color-surface);
+    box-shadow: inset 0 1px 3px rgb(80 60 40 / 0.2);
+  }
+  .clock_brand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    height: 1.4rem;
+  }
+  .clock_brand .meter_brand_logo {
+    height: 1.1rem;
+  }
+  .clock_leg {
+    position: absolute;
+    display: block;
+    z-index: 0;
+    bottom: 0.2rem;
+    width: 0.55rem;
+    height: 2.1rem;
+    border-radius: 0.3rem 0.3rem 0.4rem 0.4rem;
+    background: linear-gradient(90deg, color-mix(in srgb, #2b2622 45%, white), white 45%, color-mix(in srgb, #2b2622 30%, white));
+    @supports (color: color-mix(in lab, red, red)) {
+      background: linear-gradient(90deg, color-mix(in srgb, var(--color-ink) 45%, white), white 45%, color-mix(in srgb, var(--color-ink) 30%, white));
+    }
+  }
+  .clock_leg_left {
+    left: 3.4rem;
+    transform: rotate(28deg);
+  }
+  .clock_leg_right {
+    right: 3.4rem;
+    transform: rotate(-28deg);
+  }
+  @keyframes clock_ring {
+    0%, 100% {
+      rotate: 0deg;
+    }
+    6% {
+      rotate: 2deg;
+    }
+    12% {
+      rotate: -2deg;
+    }
+    18% {
+      rotate: 2deg;
+    }
+    24% {
+      rotate: -2deg;
+    }
+    30% {
+      rotate: 1.8deg;
+    }
+    36% {
+      rotate: -1.8deg;
+    }
+    42% {
+      rotate: 1.5deg;
+    }
+    48% {
+      rotate: -1.5deg;
+    }
+    54% {
+      rotate: 1.2deg;
+    }
+    60% {
+      rotate: -1.2deg;
+    }
+    66% {
+      rotate: 0.9deg;
+    }
+    72% {
+      rotate: -0.9deg;
+    }
+    78% {
+      rotate: 0.5deg;
+    }
+    84% {
+      rotate: -0.5deg;
+    }
+    92% {
+      rotate: 0.2deg;
+    }
+  }
+  @keyframes clock_bell_ring {
+    0%, 100% {
+      rotate: 0deg;
+    }
+    6% {
+      rotate: -7deg;
+    }
+    12% {
+      rotate: 7deg;
+    }
+    18% {
+      rotate: -7deg;
+    }
+    24% {
+      rotate: 7deg;
+    }
+    30% {
+      rotate: -6deg;
+    }
+    36% {
+      rotate: 6deg;
+    }
+    42% {
+      rotate: -5deg;
+    }
+    48% {
+      rotate: 5deg;
+    }
+    54% {
+      rotate: -4deg;
+    }
+    60% {
+      rotate: 4deg;
+    }
+    66% {
+      rotate: -3deg;
+    }
+    72% {
+      rotate: 3deg;
+    }
+    78% {
+      rotate: -1.5deg;
+    }
+    84% {
+      rotate: 1.5deg;
+    }
+    92% {
+      rotate: -0.5deg;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .clock[data-ringing] {
+      animation: clock_ring 1s linear 100ms;
+    }
+    .clock[data-ringing] .clock_bell {
+      animation: clock_bell_ring 1s linear 100ms;
+    }
+    .clock_switch_knob {
+      transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .clock_note {
+      transition: grid-template-rows 220ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease, margin-top 220ms ease;
+    }
+  }
+  .applicator_sheet {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    --tw-outline-style: none;
+    outline-style: none;
+    width: 21.5rem;
+    max-width: 100%;
+  }
+  .applicator_box {
+    position: relative;
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    gap: 0.9rem;
+    padding: 1.2rem 1.1rem 1rem;
+    border-radius: 2.6rem;
+    background: linear-gradient(135deg, rgb(255 255 255 / 0.95) 0%, rgb(255 255 255 / 0) 34%, rgb(255 255 255 / 0) 74%, rgb(255 255 255 / 0.55) 100%), radial-gradient(circle at 8% 4%, var(--color-wash-peach) 0, transparent 46%), linear-gradient(180deg, var(--color-surface) 0%, var(--color-control) 100%);
+    box-shadow: inset 0 0 0 3px color-mix(in srgb, #e9e0d2 60%, #8a7d6b), inset 0 0 0 4px rgb(255 255 255 / 0.8), inset 0 -10px 16px rgb(80 60 40 / 0.08), 0 6px 0 -1px var(--color-line), 0 34px 50px -20px rgb(43 38 34 / 0.55), 0 4px 10px rgb(43 38 34 / 0.12);
+    @supports (color: color-mix(in lab, red, red)) {
+      box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--color-line) 60%, var(--color-muted)), inset 0 0 0 4px rgb(255 255 255 / 0.8), inset 0 -10px 16px rgb(80 60 40 / 0.08), 0 6px 0 -1px var(--color-line), 0 34px 50px -20px rgb(43 38 34 / 0.55), 0 4px 10px rgb(43 38 34 / 0.12);
+    }
+  }
+  .applicator_display {
+    position: relative;
+    margin-inline: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 13rem;
+    padding: 0.55rem 0.9rem;
+    border-radius: 0.9rem;
+    color: white;
+    background: radial-gradient(ellipse at 50% 45%, rgb(43 38 34 / 0.94), rgb(43 38 34 / 0.84));
+    box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.35), 0 1px 0 rgb(255 255 255 / 0.9);
+  }
+  .applicator_display .lcd_seg[data-on], .applicator_display .lcd_dot {
+    filter: drop-shadow(0 0 2px rgb(255 255 255 / 0.55));
+  }
+  .applicator_stage {
+    position: relative;
+    margin: -0.45rem -0.4rem 0;
+    padding-bottom: 1.3rem;
+    --arm-skin-on: #f9cdac;
+    --arm-edge-on: #eeb594;
+    --arm-skin-off: color-mix(in srgb, #f7f2ea 55%, #e9e0d2);
+    @supports (color: color-mix(in lab, red, red)) {
+      --arm-skin-off: color-mix(in srgb, var(--color-control) 55%, var(--color-line));
+    }
+    --arm-edge-off: color-mix(in srgb, #e9e0d2 55%, #8a7d6b);
+    @supports (color: color-mix(in lab, red, red)) {
+      --arm-edge-off: color-mix(in srgb, var(--color-line) 55%, var(--color-muted));
+    }
+    --arm-skin-left: var(--arm-skin-off);
+    --arm-skin-right: var(--arm-skin-off);
+    --arm-edge-left: var(--arm-edge-off);
+    --arm-edge-right: var(--arm-edge-off);
+  }
+  .applicator_stage:has([data-applicator-arm][value="left"]:checked) {
+    --arm-skin-left: var(--arm-skin-on);
+    --arm-edge-left: var(--arm-edge-on);
+  }
+  .applicator_stage:has([data-applicator-arm][value="right"]:checked) {
+    --arm-skin-right: var(--arm-skin-on);
+    --arm-edge-right: var(--arm-edge-on);
+  }
+  .applicator_torso {
+    display: block;
+    width: 100%;
+    overflow: visible;
+    filter: drop-shadow(0 8px 10px rgb(43 38 34 / 0.12));
+  }
+  .applicator_stop {
+    transition: stop-color 250ms ease;
+  }
+  .applicator_torso_edge {
+    fill: none;
+    stroke-width: 3.2;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .applicator_torso_fold {
+    fill: none;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    opacity: 0.45;
+  }
+  .applicator_arm {
+    position: absolute;
+    top: 0px;
+    bottom: 0px;
+    display: flex;
+    cursor: pointer;
+    align-items: flex-end;
+    justify-content: center;
+    width: 50%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .applicator_arm_left {
+    left: 0;
+  }
+  .applicator_arm_right {
+    right: 0;
+  }
+  .applicator_arm:has(input:focus-visible) {
+    outline: 2px solid var(--color-ink);
+    outline-offset: -2px;
+    border-radius: 1rem;
+  }
+  .applicator_arm_spot {
+    fill: none;
+    stroke: var(--color-muted);
+    stroke-width: 1;
+    stroke-dasharray: 2.5 2;
+    opacity: 0.55;
+    transition: opacity 200ms ease;
+  }
+  .applicator_stage:has([value="left"]:checked) .applicator_side_left .applicator_arm_spot, .applicator_stage:has([value="right"]:checked) .applicator_side_right .applicator_arm_spot {
+    stroke: var(--color-ink);
+    opacity: 0.8;
+  }
+  .applicator_sensor, .applicator_press {
+    opacity: 0;
+    transform-box: fill-box;
+    transform-origin: 50% 50%;
+  }
+  .applicator_press {
+    transform-origin: 100% 50%;
+  }
+  .applicator_sensor_dome {
+    fill: var(--color-surface);
+    stroke: color-mix(in srgb, #e9e0d2 40%, #8a7d6b);
+    @supports (color: color-mix(in lab, red, red)) {
+      stroke: color-mix(in srgb, var(--color-line) 40%, var(--color-muted));
+    }
+    stroke-width: 0.9;
+  }
+  .applicator_box[data-placed] .applicator_stage:has([value="left"]:checked) .applicator_side_left .applicator_sensor, .applicator_box[data-placed] .applicator_stage:has([value="right"]:checked) .applicator_side_right .applicator_sensor {
+    opacity: 1;
+  }
+  .applicator_box[data-placed] .applicator_stage:has([value="left"]:checked) .applicator_side_left .applicator_arm_spot, .applicator_box[data-placed] .applicator_stage:has([value="right"]:checked) .applicator_side_right .applicator_arm_spot {
+    opacity: 0;
+  }
+  .applicator_press_body {
+    fill: var(--color-surface);
+    stroke: color-mix(in srgb, #e9e0d2 50%, #8a7d6b);
+    @supports (color: color-mix(in lab, red, red)) {
+      stroke: color-mix(in srgb, var(--color-line) 50%, var(--color-muted));
+    }
+    stroke-width: 1;
+  }
+  .applicator_press_rim {
+    fill: var(--color-line);
+  }
+  .applicator_arm_label {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: var(--color-muted);
+  }
+  .applicator_arm:has(input:checked) .applicator_arm_label {
+    color: var(--color-ink);
+  }
+  .applicator_keys {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 0.2rem 0 0.6rem;
+  }
+  .applicator_brand {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+  }
+  .applicator_brand .meter_brand_logo {
+    height: 1.1rem;
+  }
+  .applicator_brands {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 1.9rem;
+    gap: 0.4rem;
+  }
+  .applicator_chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+  }
+  .applicator_chip_wrap {
+    position: relative;
+    display: inline-flex;
+  }
+  .applicator_chip {
+    display: inline-flex;
+    cursor: pointer;
+    align-items: center;
+    height: 1.9rem;
+    padding: 0 0.8rem;
+    gap: 0.35rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--color-ink);
+    background: var(--color-surface);
+    box-shadow: inset 0 0 0 1px var(--color-line), 0 1px 2px rgb(43 38 34 / 0.08);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .applicator_chip:has(input:checked) {
+    color: white;
+    background: var(--color-ink);
+    box-shadow: 0 2px 5px rgb(43 38 34 / 0.3);
+  }
+  .applicator_chip:has(input:checked) .applicator_chip_days {
+    color: rgb(255 255 255 / 0.7);
+  }
+  .applicator_chip:has(input:focus-visible) {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  .applicator_chip_days {
+    font-size: 0.68rem;
+    font-weight: 500;
+    color: var(--color-muted);
+  }
+  .applicator_chip_add {
+    padding: 0;
+    width: 1.9rem;
+    justify-content: center;
+    color: var(--color-muted);
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--color-line);
+    border: 1px dashed transparent;
+  }
+  .applicator_chip_delete {
+    position: absolute;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    border-radius: calc(infinity * 1px);
+    display: none;
+    top: -0.35rem;
+    right: -0.35rem;
+    width: 1.1rem;
+    height: 1.1rem;
+    font-size: 0.75rem;
+    line-height: 1;
+    color: white;
+    background: var(--color-danger);
+  }
+  .applicator_brands[data-managing] .applicator_chip_delete {
+    display: flex;
+  }
+  .applicator_brand_fold {
+    display: grid;
+    grid-template-rows: 0fr;
+    margin-top: -0.4rem;
+    opacity: 0;
+    transform: translateY(-0.35rem);
+    transition: grid-template-rows 240ms ease, margin-top 240ms ease, opacity 200ms ease, transform 240ms ease;
+  }
+  .applicator_brands[data-managing] .applicator_brand_fold {
+    grid-template-rows: 1fr;
+    margin-top: 0;
+    opacity: 1;
+    transform: none;
+  }
+  .applicator_brand_form {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin-top: 0.2rem;
+    padding: 0.75rem;
+    border-radius: 1rem;
+    background: var(--color-control);
+    box-shadow: inset 0 0 0 1px var(--color-line);
+  }
+  .applicator_brand_fold {
+    width: 100%;
+  }
+  .sensor_card {
+    display: flex;
+    width: 100%;
+    cursor: pointer;
+    align-items: center;
+    text-align: left;
+    gap: 0.7rem;
+    padding: 0.7rem 0.75rem;
+  }
+  .sensor_ring {
+    position: relative;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 3.2rem;
+    height: 3.2rem;
+    color: var(--color-ink);
+  }
+  .sensor_ring_svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .sensor_ring_track {
+    fill: none;
+    stroke: var(--color-line);
+    stroke-width: 4.5;
+  }
+  .sensor_ring_bar {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 4.5;
+    stroke-linecap: round;
+  }
+  .sensor_ring_days {
+    font-size: 1rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .sensor_ring_warning {
+    color: var(--color-warning);
+  }
+  .sensor_ring_danger {
+    color: var(--color-danger);
+  }
+  .sensor_ring_muted {
+    color: var(--color-muted);
+  }
+  .sensor_card_text {
+    display: flex;
+    min-width: 0px;
+    flex-direction: column;
+    flex: 1;
+    gap: 0.1rem;
+  }
+  .sensor_card_title {
+    font-size: 0.86rem;
+    line-height: 1.2;
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+  .sensor_card_sub {
+    font-size: 0.72rem;
+    line-height: 1.25;
+    color: var(--color-muted);
+  }
+  .sensor_card_change {
+    flex-shrink: 0;
+    cursor: pointer;
+    height: 2rem;
+    padding: 0 0.8rem;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: white;
+    background: var(--color-ink);
+  }
+  @keyframes applicator_press {
+    0% {
+      opacity: 0;
+      transform: translateX(-36px);
+    }
+    25% {
+      opacity: 1;
+      transform: translateX(-10px);
+    }
+    45% {
+      opacity: 1;
+      transform: translateX(0) scaleX(0.82);
+    }
+    58% {
+      opacity: 1;
+      transform: translateX(0) scaleX(0.82);
+    }
+    80% {
+      opacity: 1;
+      transform: translateX(-22px);
+    }
+    100% {
+      opacity: 0;
+      transform: translateX(-32px);
+    }
+  }
+  @keyframes applicator_sensor_on {
+    0%, 50% {
+      opacity: 0;
+      transform: scale(0.3);
+    }
+    62% {
+      opacity: 1;
+      transform: scale(1.15);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .applicator_box[data-applying] .applicator_stage:has([value="left"]:checked) .applicator_side_left .applicator_press, .applicator_box[data-applying] .applicator_stage:has([value="right"]:checked) .applicator_side_right .applicator_press {
+      animation: applicator_press 850ms cubic-bezier(0.4, 0, 0.2, 1) both;
+    }
+    .applicator_box[data-applying] .applicator_stage:has([value="left"]:checked) .applicator_side_left .applicator_sensor, .applicator_box[data-applying] .applicator_stage:has([value="right"]:checked) .applicator_side_right .applicator_sensor {
+      animation: applicator_sensor_on 850ms ease-out both;
+    }
+  }
   .weight_row {
     display: flex;
     width: 100%;
@@ -4041,6 +4952,11 @@ html.keyboard-open #floating_island, html.composer-focused #floating_island, htm
   inherits: false;
   initial-value: 0 0 #0000;
 }
+@property --tw-outline-style {
+  syntax: "*";
+  inherits: false;
+  initial-value: solid;
+}
 @property --tw-blur {
   syntax: "*";
   inherits: false;
@@ -4191,6 +5107,7 @@ html.keyboard-open #floating_island, html.composer-focused #floating_island, htm
       --tw-ring-offset-width: 0px;
       --tw-ring-offset-color: #fff;
       --tw-ring-offset-shadow: 0 0 #0000;
+      --tw-outline-style: solid;
       --tw-blur: initial;
       --tw-brightness: initial;
       --tw-contrast: initial;

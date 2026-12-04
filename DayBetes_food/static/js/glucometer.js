@@ -7,7 +7,8 @@
 //   from the meter (`data-lcd-digits`, `data-lcd-reasons`), so they are
 //   defined once, in components/glucometer.py.
 // - Opening it (`dbModalOpened`, static/js/modal.js): a new reading takes the
-//   current time, and the strip, shown whole under the meter, slides in.
+//   current time, the strip, shown whole under the meter, slides in and,
+//   once it is in, the value takes the focus, so the keyboard comes up.
 // - ✓ sends the reading at once; meanwhile the blood fills the strip's tip.
 //   When it is saved (`studyLogChanged`, static/js/study_log.js calls
 //   `dbGlucometerSaved`), the screen blinks and the strip slides out, whole,
@@ -26,6 +27,10 @@
   var SLIDE_MS = 260;
   var FADE_MS = 150;
   var KEYBOARD_MS = 600;
+  // The value takes the focus (and the phone its keyboard) once the strip is
+  // in: it fades in, waits and slides (stripIn), so the page does not move
+  // under the keyboard while it does.
+  var FOCUS_MS = FADE_MS + 60 + SLIDE_MS + 80;
 
   function reduced() {
     return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -79,7 +84,20 @@
 
   // Shared with the scale (static/js/scale.js), which paints its display the
   // same way.
-  window.dbLcd = { paint: paint, slotsOf: slotsOf, pad: pad };
+  // Puts the cursor on the value `wait` ms after a pop-up opened, if it is
+  // still open and nothing else took the focus meanwhile. A phone shows its
+  // keyboard; iOS only does when the focus comes from a tap, so there it
+  // stays down until the value is tapped.
+  function focusValue(dialog, input, wait) {
+    window.setTimeout(function () {
+      if (!dialog.open || !input.isConnected) return;
+      var current = document.activeElement;
+      if (current && current !== document.body && dialog.contains(current) && current.tagName !== "FORM") return;
+      input.focus({ preventScroll: true });
+    }, wait);
+  }
+
+  window.dbLcd = { paint: paint, slotsOf: slotsOf, pad: pad, focusValue: focusValue };
 
   function setUp(meter) {
     if (meter.__dbReady) return;
@@ -231,6 +249,7 @@
         }
         paintAll();
         stripIn(meter);
+        focusValue(dialog, input, reduced() ? 0 : FOCUS_MS);
       });
       // A reset form (after a save) is repainted too.
       if (form) {
@@ -243,7 +262,10 @@
       }
       // Opened before this ran (a reading to correct, swapped in and opened
       // at once): its strip goes in now.
-      if (dialog.open) stripIn(meter);
+      if (dialog.open) {
+        stripIn(meter);
+        focusValue(dialog, input, reduced() ? 0 : FOCUS_MS);
+      }
     }
     paintAll();
   }

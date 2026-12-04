@@ -13,10 +13,12 @@ from psycopg import sql
 from psycopg.errors import UniqueViolation
 
 from DayBetes_food.database.mappers import study_log_row_from_row
+from DayBetes_food.database.queries.sensor_brand import get_sensor_brand
 from DayBetes_food.database.queries.crud import _execute_query, _execute_query_many
 from DayBetes_food.domain.constants import StudyLogKind
 from DayBetes_food.domain.study_log import (
     ContextEventValues,
+    CurrentSensor,
     DailyLogValues,
     GlucometerValues,
     MedicationValues,
@@ -184,13 +186,18 @@ def get_daily_log(connection, user_id: int, log_date) -> StudyLogRow | None:
     return study_log_row_from_row(StudyLogKind.DAILY, row) if row else None
 
 
-def get_current_sensor(connection, user_id: int) -> StudyLogRow | None:
-    """The sensor put on last: the one the user wears now (frontend §9.18)."""
+def get_current_sensor(connection, user_id: int) -> CurrentSensor | None:
+    """The sensor put on last: the one the user wears now, with its brand
+    (frontend §9.18, code §11.2.16)."""
     query = sql.SQL("{select} WHERE t.users_id = %(user_id)s ORDER BY t.changed_at DESC, t.id DESC LIMIT 1;").format(
         select=_select(StudyLogKind.SENSOR)
     )
     row = _execute_query(connection, query, {"user_id": user_id}, commit=False)
-    return study_log_row_from_row(StudyLogKind.SENSOR, row) if row else None
+    if row is None:
+        return None
+    current = study_log_row_from_row(StudyLogKind.SENSOR, row)
+    brand_id = current.values.sensor_brand_id
+    return CurrentSensor(row=current, brand=get_sensor_brand(connection, user_id, brand_id) if brand_id else None)
 
 
 def list_medication_names(connection, user_id: int, limit: int = 30) -> list[str]:
@@ -210,4 +217,39 @@ def list_medication_names(connection, user_id: int, limit: int = 30) -> list[str
         commit=False,
     )
     return [row["name"] for row in rows]
+
+
+def list_log_kinds(connection, user_id: int, kind: StudyLogKind, limit: int = 30) -> list[str]:
+    """The kinds the user already gave their periods or context events (built-in
+    values and their own words, 2026-12-03), the most recent first."""
+    table, moment = {
+        StudyLogKind.PERIOD: ("study_period", "started_on"),
+        StudyLogKind.CONTEXT: ("context_event", "started_at"),
+    }[kind]
+    rows = _execute_query_many(
+        connection,
+        sql.SQL(
+            """
+            SELECT t.kind
+            FROM {} t
+            WHERE t.users_id = %(user_id)s
+            GROUP BY t.kind
+            ORDER BY max(t.{}) DESC
+            LIMIT %(limit)s;
+            """
+        ).format(sql.Identifier(table), sql.Identifier(moment)),
+        {"user_id": user_id, "limit": limit},
+        commit=False,
+    )
+    return [row["kind"] for row in rows]
+
+
+def list_log_suggestions(connection, user_id: int) -> dict:
+    """What the pop-ups that take free words suggest: medication names and the
+    kinds of periods and context events used before."""
+    return {
+        StudyLogKind.MEDICATION: list_medication_names(connection, user_id),
+        StudyLogKind.PERIOD: list_log_kinds(connection, user_id, StudyLogKind.PERIOD),
+        StudyLogKind.CONTEXT: list_log_kinds(connection, user_id, StudyLogKind.CONTEXT),
+    }
 

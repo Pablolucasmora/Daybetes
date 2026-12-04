@@ -42,7 +42,6 @@ from DayBetes_food.domain.constants import (
     MacrosSource,
     StorageLocation,
     SystemTag,
-    ContextEventKind,
     FeverStatus,
     GlucometerReason,
     IllnessType,
@@ -56,6 +55,7 @@ from DayBetes_food.domain.study_log import (
     CONTEXT_EVENT_MAX_HOURS,
     GLUCOSE_MG_DL_RANGE,
     NOTE_MAX_LENGTH,
+    SENSOR_LIFE_DAYS_RANGE,
     STUDY_NOTE_MAX_LENGTH,
     WEIGHT_KG_RANGE,
 )
@@ -1270,7 +1270,8 @@ def study_log_check_constraints() -> dict[str, dict[str, str]]:
     return {
         "study_period": dict(
             [
-                ("ck_study_period_kind", f"kind IN ({sql_in_list(PeriodKind)})"),
+                # Built-in or the user's own words (2026-12-03): not blank.
+                ("ck_study_period_kind_text", "btrim(kind) <> ''"),
                 ("ck_study_period_ended_after_started", "ended_on IS NULL OR ended_on >= started_on"),
                 ("ck_study_period_illness_type", f"illness_type IS NULL OR illness_type IN ({sql_in_list(IllnessType)})"),
                 ("ck_study_period_fever", f"fever IS NULL OR fever IN ({sql_in_list(FeverStatus)})"),
@@ -1283,7 +1284,7 @@ def study_log_check_constraints() -> dict[str, dict[str, str]]:
         ),
         "context_event": dict(
             [
-                ("ck_context_event_kind", f"kind IN ({sql_in_list(ContextEventKind)})"),
+                ("ck_context_event_kind_text", "btrim(kind) <> ''"),
                 ("ck_context_event_ended_after_started", "ended_at > started_at"),
                 (
                     "ck_context_event_duration",
@@ -1349,14 +1350,14 @@ def study_log_check_constraints() -> dict[str, dict[str, str]]:
 # Columns of each study log after id and users_id (comments say what each means).
 _STUDY_LOG_COLUMNS = {
     "study_period": """
-        kind VARCHAR(30) NOT NULL, -- PeriodKind
+        kind VARCHAR(30) NOT NULL, -- PeriodKind value or the user's own words
         started_on DATE NOT NULL, -- first day, local
         ended_on DATE, -- last day, local; NULL while it lasts
         illness_type VARCHAR(30), -- IllnessType; only in an illness, NULL = not given
         fever VARCHAR(20), -- FeverStatus; only in an illness, NULL = not given (not_measured is not no)
         note TEXT,""",
     "context_event": """
-        kind VARCHAR(30) NOT NULL, -- ContextEventKind
+        kind VARCHAR(30) NOT NULL, -- ContextEventKind value or the user's own words
         started_at TIMESTAMPTZ NOT NULL,
         ended_at TIMESTAMPTZ NOT NULL,
         stress SMALLINT, -- perceived stress 0-4; NULL = not given
@@ -1381,7 +1382,8 @@ _STUDY_LOG_COLUMNS = {
     "sensor_change": """
         changed_at TIMESTAMPTZ NOT NULL, -- when the new sensor went on
         arm VARCHAR(10) NOT NULL, -- SensorArm
-        note TEXT,""",
+        note TEXT,
+        sensor_brand_id INTEGER, -- its brand (fk_sensor_change_sensor_brand); NULL = none, 15 days""",
     "glucometer_reading": """
         measured_at TIMESTAMPTZ NOT NULL,
         glucose_mg_dl SMALLINT NOT NULL, -- capillary glucose, mg/dL (measurement 14)
@@ -1391,6 +1393,41 @@ _STUDY_LOG_COLUMNS = {
         noted_at TIMESTAMPTZ NOT NULL,
         body TEXT NOT NULL,""",
 }
+
+
+def sensor_brand_check_constraints() -> dict[str, str]:
+    """CHECK name -> expression of `sensor_brand` (code §11.2.16). The same list
+    feeds the CREATE TABLE and _ensure_sensor_brand_schema (database/bootstrap/)."""
+    return {
+        "ck_sensor_brand_name_normalized": r"name <> '' AND name = regexp_replace(btrim(name), '\s+', ' ', 'g')",
+        "ck_sensor_brand_life_days": (
+            f"life_days >= {int(SENSOR_LIFE_DAYS_RANGE.minimum)} AND life_days <= {int(SENSOR_LIFE_DAYS_RANGE.maximum)}"
+        ),
+    }
+
+
+def sensor_brand_table() -> str:
+    """A CGM sensor as the user uses it: its name and the days it lasts.
+    Hybrid by use, like insulin_brand (code §11.2.16): archived if a sensor
+    change uses it. Before the study logs: sensor_change references it."""
+    check_lines = ",\n".join(
+        f"        CONSTRAINT {name} CHECK ({expression})" for name, expression in sensor_brand_check_constraints().items()
+    )
+    return f"""
+    CREATE TABLE IF NOT EXISTS sensor_brand (
+        id SERIAL CONSTRAINT pk_sensor_brand PRIMARY KEY,
+        users_id INTEGER NOT NULL
+            CONSTRAINT fk_sensor_brand_users_id_users
+            REFERENCES users(id) ON DELETE CASCADE,
+        name VARCHAR(100) NOT NULL, -- stored normalized; unique per user among active brands (uq_sensor_brand_users_id_name)
+        life_days INTEGER NOT NULL, -- days a sensor lasts once on
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        deleted_at TIMESTAMPTZ, -- archived: a sensor change used it when it was deleted
+        CONSTRAINT uq_sensor_brand_id_users_id UNIQUE (id, users_id), -- target of sensor_change's owner-checked FK
+{check_lines}
+    );
+    """
 
 
 def study_log_tables() -> list[str]:

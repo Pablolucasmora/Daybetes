@@ -13,6 +13,8 @@ from DayBetes_food.domain.study_log import (
     parse_medication,
     parse_note,
     parse_period,
+    parse_sensor_brand,
+    parse_sensor_change,
     parse_weight,
     sensor_timing,
 )
@@ -60,8 +62,25 @@ def test_illness_fields_are_kept_only_in_an_illness():
     assert illness.fever is FeverStatus.NOT_MEASURED
     assert illness.ended_on is None
     exams = parse_period("exams", "2026-12-01", "2026-12-20", "respiratory", "yes", "")
-    assert exams.kind is PeriodKind.EXAMS
+    assert exams.kind == PeriodKind.EXAMS.value
     assert exams.illness_type is None and exams.fever is None
+
+
+def test_a_kind_may_be_the_users_own_words():
+    from DayBetes_food.components.study_log import CONTEXT_LABELS, PERIOD_LABELS, kind_label, kind_value
+
+    moving = parse_period("  Moving   house ", "2026-12-01", "", "respiratory", "yes", "")
+    assert moving.kind == "Moving house"
+    assert moving.illness_type is None and moving.fever is None
+    assert kind_value(PERIOD_LABELS, "illness ") == "illness"
+    assert kind_value(PERIOD_LABELS, "Change of routine") == "routine_change"
+    assert kind_value(CONTEXT_LABELS, "Gig") == "Gig"
+    assert kind_label(CONTEXT_LABELS, "night_out") == "Night out"
+    assert kind_label(CONTEXT_LABELS, "Gig") == "Gig"
+    with pytest.raises(ValidationError):
+        parse_period("   ", "2026-12-01", "", "", "", "")
+    with pytest.raises(ValidationError):
+        parse_period("x" * 31, "2026-12-01", "", "", "", "")
 
 
 def test_a_period_cannot_end_before_it_starts():
@@ -121,3 +140,23 @@ def test_check_in_opens_from_six_while_missing():
     assert not check_in_due(datetime(2026, 12, 3, 5, 59), False)
     assert check_in_due(datetime(2026, 12, 3, 6, 0), False)
     assert not check_in_due(datetime(2026, 12, 3, 9, 0), True)
+
+
+def test_a_sensor_brand_is_normalized_and_lasts_1_to_30_days():
+    assert parse_sensor_brand("  Libre   3 ", "14") == ("Libre 3", 14)
+    for name, days in (("", "14"), ("G7", ""), ("G7", "0"), ("G7", "31"), ("G7", "10.5")):
+        with pytest.raises(ValidationError):
+            parse_sensor_brand(name, days)
+
+
+def test_a_sensor_change_keeps_its_brand_or_none():
+    assert parse_sensor_change("left", "08:00", "2026-12-02", "", now_local=NOW, brand="7").sensor_brand_id == 7
+    assert parse_sensor_change("left", "08:00", "2026-12-02", "", now_local=NOW).sensor_brand_id is None
+    with pytest.raises(ValidationError):
+        parse_sensor_change("left", "08:00", "2026-12-02", "", now_local=NOW, brand="x")
+
+
+def test_sensor_lasts_the_days_of_its_brand():
+    timing = sensor_timing(datetime(2026, 12, 1, 9, 0), NOW, 10)
+    assert timing.days_left == 9
+    assert timing.ends_at == datetime(2026, 12, 11, 9, 0)

@@ -6,10 +6,12 @@
 //   and the scale; tapping it again folds them. A weight of the list comes
 //   back on the scale to correct it (the server swaps the layer); closing the
 //   pop-up then brings the new scale back (`data-scale-restore`).
-// - A new weight takes the current time each time the pop-up opens.
+// - A new weight takes the current time each time the pop-up opens, and the
+//   weight takes the focus once it has faded in (the keyboard comes up).
 (function () {
   if (window.__dbScaleReady) return;
   window.__dbScaleReady = true;
+  var FOCUS_MS = 260;
 
   function setDrawer(sheet, open) {
     var drawer = sheet.querySelector("[data-scale-drawer]");
@@ -111,6 +113,11 @@
         d.value = now.getFullYear() + "-" + lcd.pad(now.getMonth() + 1) + "-" + lcd.pad(now.getDate());
         h.dispatchEvent(new Event("input"));
         setDrawer(current, false);
+      });
+      // After the pop-up's fade, the weight takes the focus (the keyboard).
+      dialog.addEventListener("dbModalOpened", function () {
+        var current = dialog.querySelector("[data-scale-input]");
+        if (current) lcd.focusValue(dialog, current, FOCUS_MS);
       });
       // A weight corrected (or left) on the scale: the new one comes back.
       dialog.addEventListener("close", function () {

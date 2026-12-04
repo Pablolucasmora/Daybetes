@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from DayBetes_food.domain.constants import (
-    ContextEventKind,
     FeverStatus,
     GlucometerReason,
     IllnessType,
@@ -38,8 +37,14 @@ GLUCOSE_MG_DL_RANGE = NumericRange(10, 600)
 WEIGHT_KG_RANGE = NumericRange(20, 300)
 SCALE_0_4_RANGE = NumericRange(0, 4)
 
-# A CGM sensor lasts 15 days from the moment it is put on (frontend §9.18).
+# A CGM sensor lasts the days of its brand from the moment it is put on; one
+# without a brand (logged before brands, 2026-12-03), 15 (frontend §9.18, §9.23).
 SENSOR_LIFE_DAYS = 15
+SENSOR_LIFE_DAYS_RANGE = NumericRange(1, 30)
+SENSOR_BRAND_NAME_MAX_LENGTH = 100  # = VARCHAR(100)
+# The kind of a period or a context event: a built-in one (PeriodKind,
+# ContextEventKind, stored as its value) or the user's own words (2026-12-03).
+LOG_KIND_MAX_LENGTH = 30  # = VARCHAR(30)
 # The study's day starts at 6:00 local: from then on, the menu opens the morning
 # check-in by itself while it is missing (frontend §9.18).
 CHECK_IN_START_HOUR = 6
@@ -109,6 +114,19 @@ def _scale_0_4(raw, field: str, question: str) -> int:
     return int(value)
 
 
+def parse_log_kind(raw, message: str) -> str:
+    """The kind of a period or a context event: a built-in value or the
+    user's own words, trimmed with single spaces."""
+    text = " ".join(str(raw or "").split())
+    if not text:
+        raise ValidationError(message, fields={"kind": "required"})
+    if len(text) > LOG_KIND_MAX_LENGTH:
+        raise ValidationError(
+            f"The kind is {LOG_KIND_MAX_LENGTH} characters at most.", fields={"kind": "too_long"}
+        )
+    return text
+
+
 def _yes_no(raw, field: str, question: str) -> bool:
     text = str(raw or "").strip().lower()
     if text not in ("yes", "no"):
@@ -121,7 +139,7 @@ def _yes_no(raw, field: str, question: str) -> bool:
 
 @dataclass(frozen=True)
 class PeriodValues:
-    kind: PeriodKind
+    kind: str  # a PeriodKind value or the user's own words
     started_on: date
     ended_on: date | None  # None while it lasts
     illness_type: IllnessType | None  # only in an illness
@@ -130,12 +148,12 @@ class PeriodValues:
 
 
 def parse_period(kind, started_on, ended_on, illness_type, fever, note) -> PeriodValues:
-    parsed_kind = _required_enum(PeriodKind, kind, "kind", "Choose the kind of period.")
+    parsed_kind = parse_log_kind(kind, "Choose or write the kind of period.")
     start = parse_day(started_on, field="started_on")
     end = parse_day(ended_on, field="ended_on", required=False)
     if end is not None and end < start:
         raise ValidationError("The end cannot be before the start.", fields={"ended_on": "before_start"})
-    is_illness = parsed_kind is PeriodKind.ILLNESS
+    is_illness = parsed_kind == PeriodKind.ILLNESS.value
     return PeriodValues(
         kind=parsed_kind,
         started_on=start,
@@ -148,7 +166,7 @@ def parse_period(kind, started_on, ended_on, illness_type, fever, note) -> Perio
 
 @dataclass(frozen=True)
 class ContextEventValues:
-    kind: ContextEventKind
+    kind: str  # a ContextEventKind value or the user's own words
     started_at: datetime  # local naive until the route converts it
     ended_at: datetime
     stress: int | None  # 0-4, optional
@@ -156,7 +174,7 @@ class ContextEventValues:
 
 
 def parse_context_event(kind, start_hour, start_date, end_hour, end_date, stress, note, *, now_local) -> ContextEventValues:
-    parsed_kind = _required_enum(ContextEventKind, kind, "kind", "Choose what it was.")
+    parsed_kind = parse_log_kind(kind, "Choose or write what it was.")
     start = parse_local_moment(start_hour, start_date, field="started_at", now_local=now_local)
     # The end may still be ahead: an exam logged when it starts.
     try:
@@ -268,14 +286,50 @@ class SensorChangeValues:
     changed_at: datetime
     arm: SensorArm
     note: str | None
+    sensor_brand_id: int | None = None  # None = no brand (15 days)
 
 
-def parse_sensor_change(arm, hour, day, note, *, now_local) -> SensorChangeValues:
+def parse_sensor_change(arm, hour, day, note, *, now_local, brand=None) -> SensorChangeValues:
+    brand_id = None
+    if brand not in (None, ""):
+        try:
+            brand_id = int(brand)
+        except (TypeError, ValueError) as error:
+            raise ValidationError("Choose the sensor brand.", fields={"sensor_brand_id": "invalid"}) from error
     return SensorChangeValues(
         changed_at=parse_local_moment(hour, day, field="changed_at", now_local=now_local),
         arm=_required_enum(SensorArm, arm, "arm", "Choose the arm."),
         note=parse_note(note),
+        sensor_brand_id=brand_id,
     )
+
+
+@dataclass(frozen=True)
+class SensorBrand:
+    """A sensor as the user uses it: its name and the days it lasts
+    (code_conventions.md §11.2.16)."""
+
+    id: int
+    name: str
+    life_days: int
+
+
+def parse_sensor_brand(name, life_days) -> tuple[str, int]:
+    """(name, life days) of a new brand, normalized like an insulin brand."""
+    text = " ".join(str(name or "").split())
+    if not text:
+        raise ValidationError("Give the brand a name.", fields={"name": "required"})
+    if len(text) > SENSOR_BRAND_NAME_MAX_LENGTH:
+        raise ValidationError(
+            f"The name must be {SENSOR_BRAND_NAME_MAX_LENGTH} characters or fewer.", fields={"name": "too_long"}
+        )
+    try:
+        days = parse_number(life_days, "life_days", SENSOR_LIFE_DAYS_RANGE, integer=True)
+    except ValidationError as error:
+        raise ValidationError("The days must be a whole number from 1 to 30.", fields=error.fields) from error
+    if days is None:
+        raise ValidationError("Write how many days it lasts.", fields={"life_days": "required"})
+    return text, int(days)
 
 
 @dataclass(frozen=True)
@@ -328,9 +382,10 @@ class SensorTiming:
     expired: bool
 
 
-def sensor_timing(changed_local: datetime, now_local: datetime) -> SensorTiming:
-    """`changed_local` is when the sensor was put on, both in local time."""
-    ends_at = changed_local + timedelta(days=SENSOR_LIFE_DAYS)
+def sensor_timing(changed_local: datetime, now_local: datetime, life_days: int = SENSOR_LIFE_DAYS) -> SensorTiming:
+    """`changed_local` is when the sensor was put on, both in local time;
+    `life_days`, those of its brand."""
+    ends_at = changed_local + timedelta(days=life_days)
     return SensorTiming(
         days_in=(now_local.date() - changed_local.date()).days,
         days_left=(ends_at.date() - now_local.date()).days,
@@ -360,3 +415,15 @@ class StudyLogRow:
     values: object
     created_at: datetime
     updated_at: datetime
+
+
+@dataclass(frozen=True)
+class CurrentSensor:
+    """The sensor worn now (its last change) and its brand, if it has one."""
+
+    row: StudyLogRow
+    brand: SensorBrand | None
+
+    @property
+    def life_days(self) -> int:
+        return self.brand.life_days if self.brand else SENSOR_LIFE_DAYS
