@@ -5,10 +5,13 @@ components/glucometer.py), and the menu's `Study` block. static/js/study_log.js
 closes a pop-up on `studyLogChanged`, gives the notice and repaints the list
 that shows the logs (`data-study-log-refresh`) or the menu."""
 
+import json
 from datetime import date, datetime
 
 from fasthtml.common import *
 
+from DayBetes_food.components.alarm_clock import AlarmClockModal
+from DayBetes_food.components.applicator import ApplicatorModal
 from DayBetes_food.components.glucometer import READINGS_URL, GlucometerModal
 from DayBetes_food.components.modal import (
     ConfirmActionModal,
@@ -32,6 +35,7 @@ from DayBetes_food.domain.constants import (
     StudyLogKind,
 )
 from DayBetes_food.domain.study_log import (
+    LOG_KIND_MAX_LENGTH,
     MEDICATION_DOSE_MAX_LENGTH,
     MEDICATION_NAME_MAX_LENGTH,
     NOTE_MAX_LENGTH,
@@ -138,8 +142,8 @@ def delete_modal_id(kind: StudyLogKind, log_id: int) -> str:
 # --- Fields ------------------------------------------------------------------------
 
 
-def _labelled(label: str, control, *, cls: str = ""):
-    return Div(Label(label, cls="text-xs text-gray-600"), control, cls=f"flex flex-col gap-1 min-w-0 {cls}")
+def _labelled(label: str, *controls, cls: str = ""):
+    return Div(Label(label, cls="text-xs text-gray-600"), *controls, cls=f"flex flex-col gap-1 min-w-0 {cls}")
 
 
 def _moment(prefix: str, label: str, value_local: datetime):
@@ -163,6 +167,42 @@ def _select(name: str, labels: dict, current, *, placeholder: str | None = None,
         options.append(Option(placeholder, value="", selected=current is None))
     options += [Option(text, value=member.value, selected=member == current) for member, text in labels.items()]
     return Select(*options, name=name, cls=_FIELD_CLS, **attrs)
+
+
+def kind_label(labels: dict, kind: str) -> str:
+    """The words of a kind: a built-in one's label, or the user's own."""
+    return labels.get(kind, kind)
+
+
+def kind_value(labels: dict, raw) -> str:
+    """What a kind field holds once sent: a built-in kind written as its label
+    (or its value), any case, is that kind; anything else, the user's words."""
+    text = " ".join(str(raw or "").split())
+    for member, label in labels.items():
+        if text.lower() in (label.lower(), member.value):
+            return member.value
+    return text
+
+
+def _kind_field(name: str, labels: dict, current: str | None, used, *, list_id: str, placeholder: str, **attrs):
+    """Choose a kind or write a new one (like the medication names): the
+    built-in kinds and the ones used before are suggested."""
+    options = list(labels.values()) + [kind for kind in (used or ()) if kind not in labels]
+    return (
+        Input(
+            type="text",
+            name=name,
+            list=list_id,
+            value=kind_label(labels, current) if current else "",
+            maxlength=str(LOG_KIND_MAX_LENGTH),
+            placeholder=placeholder,
+            autocomplete="off",
+            onclick="this.select()",
+            cls=_FIELD_CLS,
+            **attrs,
+        ),
+        Datalist(*[Option(value=text) for text in options], id=list_id),
+    )
 
 
 def _note(current: str | None, *, name: str = "note", label: str = "Note (optional)", max_length=NOTE_MAX_LENGTH, rows=2):
@@ -219,7 +259,7 @@ def _yes_no(name: str, question: str, current: bool | None):
     return Div(P(question, cls="text-xs text-gray-600"), Div(*pills, cls="flex gap-2"), cls="flex flex-col gap-1")
 
 
-def _fields(kind: StudyLogKind, values, now_local: datetime, medication_names=()):
+def _fields(kind: StudyLogKind, values, now_local: datetime, suggestions=None):
     """The fields of one log, empty or with `values` (aware instants)."""
     if kind is StudyLogKind.DAILY:
         return (
@@ -246,22 +286,41 @@ def _fields(kind: StudyLogKind, values, now_local: datetime, medication_names=()
         start = to_local(values.started_at) if values else now_local
         end = to_local(values.ended_at) if values else now_local
         return (
-            _labelled("What", _select("kind", CONTEXT_LABELS, values.kind if values else None, placeholder="Choose")),
+            _labelled(
+                "What",
+                *_kind_field(
+                    "kind",
+                    CONTEXT_LABELS,
+                    values.kind if values else None,
+                    (suggestions or {}).get(StudyLogKind.CONTEXT),
+                    list_id="study_log_context_kinds",
+                    placeholder="Choose or write: exam, gig…",
+                ),
+            ),
             _moment("start", "Start", start),
             _moment("end", "End", end),
             _scale("stress", "Stress you felt (optional)", STRESS_SCALE, values.stress if values else None, optional=True),
             _note(values.note if values else None),
         )
     if kind is StudyLogKind.PERIOD:
-        is_illness = values is not None and values.kind is PeriodKind.ILLNESS
+        is_illness = values is not None and values.kind == PeriodKind.ILLNESS.value
+        illness_words = json.dumps([PERIOD_LABELS[PeriodKind.ILLNESS].lower(), PeriodKind.ILLNESS.value])
         toggle_js = (
             "const box=this.closest('form').querySelector('[data-illness-fields]');"
-            f"if(box){{box.classList.toggle('hidden',this.value!=='{PeriodKind.ILLNESS.value}');}}"
+            f"if(box){{box.classList.toggle('hidden',!{illness_words}.includes(this.value.trim().toLowerCase()));}}"
         )
         return (
             _labelled(
                 "Kind",
-                _select("kind", PERIOD_LABELS, values.kind if values else None, placeholder="Choose", onchange=toggle_js),
+                *_kind_field(
+                    "kind",
+                    PERIOD_LABELS,
+                    values.kind if values else None,
+                    (suggestions or {}).get(StudyLogKind.PERIOD),
+                    list_id="study_log_period_kinds",
+                    placeholder="Choose or write: exams, moving…",
+                    oninput=toggle_js,
+                ),
             ),
             Div(
                 _labelled(
@@ -317,7 +376,7 @@ def _fields(kind: StudyLogKind, values, now_local: datetime, medication_names=()
                     cls=_FIELD_CLS,
                 ),
             ),
-            Datalist(*[Option(value=name) for name in medication_names], id=list_id),
+            Datalist(*[Option(value=name) for name in (suggestions or {}).get(StudyLogKind.MEDICATION, ())], id=list_id),
             Div(
                 _labelled("How", _select("route", ROUTE_LABELS, values.route if values else MedicationRoute.ORAL)),
                 _labelled(
@@ -374,7 +433,7 @@ def _fields(kind: StudyLogKind, values, now_local: datetime, medication_names=()
     raise ValueError(kind)
 
 
-def StudyLogModal(kind: StudyLogKind, now_local: datetime, *, row=None, medication_names=(), values=None):
+def StudyLogModal(kind: StudyLogKind, now_local: datetime, *, row=None, suggestions=None, values=None):
     """The pop-up of a new log, or of `row` to edit or delete it. `values` fills a
     new one (today's check-in, already filled, is edited from the menu)."""
     editing = row is not None
@@ -383,6 +442,24 @@ def StudyLogModal(kind: StudyLogKind, now_local: datetime, *, row=None, medicati
     post_url = f"/log/{kind.value}/{row.id}/update" if editing else f"/log/{kind.value}"
     if kind is StudyLogKind.GLUCOMETER:
         return GlucometerModal(
+            modal_id,
+            now_local,
+            post_url=post_url,
+            error_id=error_id,
+            values=row.values if editing else values,
+            delete_modal_id=delete_modal_id(kind, row.id) if editing else None,
+        )
+    if kind is StudyLogKind.DAILY:
+        return AlarmClockModal(
+            modal_id,
+            now_local,
+            post_url=post_url,
+            error_id=error_id,
+            values=row.values if editing else values,
+            delete_modal_id=delete_modal_id(kind, row.id) if editing else None,
+        )
+    if kind is StudyLogKind.SENSOR:
+        return ApplicatorModal(
             modal_id,
             now_local,
             post_url=post_url,
@@ -422,7 +499,7 @@ def StudyLogModal(kind: StudyLogKind, now_local: datetime, *, row=None, medicati
     return ModalLayer(
         P(KIND_TITLES[kind], cls="text-lg font-semibold"),
         Form(
-            *_fields(kind, row.values if editing else values, now_local, medication_names),
+            *_fields(kind, row.values if editing else values, now_local, suggestions),
             Div(id=error_id),
             Div(*buttons, cls="flex items-center justify-end gap-2"),
             cls="flex flex-col gap-3",
@@ -443,12 +520,12 @@ def StudyLogDeleteModal(kind: StudyLogKind, row):
     )
 
 
-def edit_modals(row, now_local: datetime, medication_names=()):
+def edit_modals(row, now_local: datetime, suggestions=None):
     """What GET /log/{kind}/{id}/edit puts in the slot: the edit pop-up and its
     delete confirmation; static/js/study_log.js opens the first."""
     kind = StudyLogKind(row.kind)
     return Div(
-        StudyLogModal(kind, now_local, row=row, medication_names=medication_names),
+        StudyLogModal(kind, now_local, row=row, suggestions=suggestions),
         StudyLogDeleteModal(kind, row),
     )
 
@@ -499,10 +576,10 @@ def summary(row) -> str:
         return f"Sleep {v.sleep_quality} · stress {v.stress} · mood {v.mood}{symptoms}"
     if kind is StudyLogKind.CONTEXT:
         stress = f" · stress {v.stress}" if v.stress is not None else ""
-        return f"{CONTEXT_LABELS[v.kind]} {_hm(v.started_at)}–{_hm(v.ended_at)}{stress}"
+        return f"{kind_label(CONTEXT_LABELS, v.kind)} {_hm(v.started_at)}–{_hm(v.ended_at)}{stress}"
     if kind is StudyLogKind.PERIOD:
         end = _day_text(v.ended_on) if v.ended_on else "ongoing"
-        return f"{PERIOD_LABELS[v.kind]} · {_day_text(v.started_on)} – {end}"
+        return f"{kind_label(PERIOD_LABELS, v.kind)} · {_day_text(v.started_on)} – {end}"
     if kind is StudyLogKind.MEDICATION:
         dose = f" {v.dose}" if v.dose else ""
         return f"{v.name}{dose} at {_hm(v.taken_at)}"
@@ -543,11 +620,12 @@ def _add_button(kind: StudyLogKind, *, primary: bool = False, hint=None):
 
 
 def sensor_hint(current_sensor, now_local: datetime):
-    """How long the sensor worn now has left (15 days from when it was put on),
-    in `warning` on its last day and in `danger` once it has ended."""
+    """How long the sensor worn now has left (the days of its brand, 15 without
+    one, from when it was put on), in `warning` on its last day and in `danger`
+    once it has ended."""
     if current_sensor is None:
         return Span("none logged", cls="text-[11px] text-gray-500 font-normal")
-    timing = sensor_timing(to_local(current_sensor.values.changed_at), now_local)
+    timing = sensor_timing(to_local(current_sensor.row.values.changed_at), now_local, current_sensor.life_days)
     if timing.expired:
         return Span("ended · log the new one", cls="text-[11px] text-danger font-normal")
     if timing.days_left == 0:
@@ -559,14 +637,148 @@ def sensor_hint(current_sensor, now_local: datetime):
     )
 
 
-def _new_modals(now_local: datetime, medication_names, today_daily=None, kinds=tuple(StudyLogKind)):
+def _sensor_ring(left: int, life: int, tone: str):
+    """A ring with the part of its life the sensor has left, and the days."""
+    radius = 20
+    length = 2 * 3.14159 * radius
+    share = max(0.0, min(1.0, left / life)) if life else 0.0
+    return Div(
+        NotStr(
+            f'<svg viewBox="0 0 48 48" class="sensor_ring_svg" aria-hidden="true">'
+            f'<circle cx="24" cy="24" r="{radius}" class="sensor_ring_track"/>'
+            f'<circle cx="24" cy="24" r="{radius}" class="sensor_ring_bar" '
+            f'stroke-dasharray="{length * share:.1f} {length:.1f}" transform="rotate(-90 24 24)"/></svg>'
+        ),
+        Span(str(left), cls="sensor_ring_days"),
+        cls=f"sensor_ring sensor_ring_{tone}",
+    )
+
+
+def SensorCard(current_sensor, now_local: datetime):
+    """The menu's sensor row (frontend §9.23): a ring with the days left, the
+    arm, the brand and when it ends, and `Change`, which opens the applicator.
+    The row itself opens the list of sensor changes."""
+    change = Button(
+        "Change",
+        type="button",
+        cls="sensor_card_change",
+        onclick="event.stopPropagation();" + open_modal_js(new_modal_id(StudyLogKind.SENSOR)),
+    )
+    # The row itself opens the sensor changes, fetched each time.
+    opens = dict(
+        role="button",
+        tabindex="0",
+        aria_label="Sensor changes",
+        hx_get=SENSOR_HISTORY_URL,
+        hx_target=f"#{SENSOR_HISTORY_LIST_ID}",
+        hx_swap="innerHTML",
+        hx_trigger="click, keydown[key=='Enter']",
+        onclick=open_modal_js(SENSOR_HISTORY_MODAL_ID),
+    )
+    if current_sensor is None:
+        return Div(
+            _sensor_ring(0, 1, "muted"),
+            Div(
+                Span("Sensor", cls="web_section_label"),
+                Span("No sensor logged", cls="sensor_card_title"),
+                Span("Log the one you wear", cls="sensor_card_sub"),
+                cls="sensor_card_text",
+            ),
+            change,
+            cls="web_button sensor_card",
+            **opens,
+        )
+    values = current_sensor.row.values
+    timing = sensor_timing(to_local(values.changed_at), now_local, current_sensor.life_days)
+    arm = ARM_LABELS[values.arm].lower()
+    if timing.expired:
+        title, tone, left = f"Ended · {arm}", "danger", 0
+    elif timing.days_left == 0:
+        title, tone, left = f"Ends today · {arm}", "warning", 0
+    else:
+        left = timing.days_left
+        title = f"{left} day{'' if left == 1 else 's'} left · {arm}"
+        tone = "warning" if left == 1 else "ink"
+    brand = current_sensor.brand.name if current_sensor.brand else "Sensor"
+    ends = f"ends {timing.ends_at:%a} {timing.ends_at.day} {timing.ends_at:%b %H:%M}"
+    return Div(
+        _sensor_ring(left, current_sensor.life_days, tone),
+        Div(
+            Span("Sensor", cls="web_section_label"),
+            Span(title, cls="sensor_card_title"),
+            Span(f"{brand} · {'ended' if timing.expired else ends}", cls="sensor_card_sub"),
+            cls="sensor_card_text",
+        ),
+        change,
+        cls="web_button sensor_card",
+        **opens,
+    )
+
+
+SENSOR_HISTORY_URL = "/log/sensor/history"
+SENSOR_HISTORY_MODAL_ID = "sensor_history_modal"
+SENSOR_HISTORY_LIST_ID = "sensor_history_list"
+
+
+def SensorHistoryModal():
+    """The pop-up of the sensor changes, filled by GET /log/sensor/history."""
+    return ModalLayer(
+        P("Sensor changes", cls="text-lg font-semibold"),
+        Div(id=SENSOR_HISTORY_LIST_ID, cls="flex flex-col gap-2 max-h-[60vh] overflow-y-auto"),
+        modal_id=SENSOR_HISTORY_MODAL_ID,
+        card_cls="gap-3",
+    )
+
+
+def sensor_history(rows, brands):
+    """The last sensor changes, the latest first; one opens the applicator
+    with it, to correct or delete it."""
+    if not rows:
+        return P("No sensor changes yet.", cls="text-sm text-muted text-center py-6")
+    items = []
+    for row in rows:
+        values = row.values
+        brand = brands.get(values.sensor_brand_id) if values.sensor_brand_id else None
+        items.append(
+            Button(
+                Span(f"{to_local(values.changed_at):%a %-d %b · %H:%M}", cls="text-sm font-semibold text-ink"),
+                Span(
+                    f"{ARM_LABELS[values.arm]} · {brand.name if brand else 'no brand'}",
+                    cls="text-xs text-muted",
+                ),
+                type="button",
+                cls="web_container w-full flex flex-col items-start gap-0.5 px-4 py-3 text-left cursor-pointer",
+                hx_get=f"/log/{StudyLogKind.SENSOR.value}/{row.id}/edit",
+                hx_target=f"#{MODAL_SLOT_ID}",
+                hx_swap="innerHTML",
+                onclick=close_modal_js(SENSOR_HISTORY_MODAL_ID),
+            )
+        )
+    return tuple(items)
+
+
+def _modal_slot():
+    """Where a log's pop-up to edit it comes; only its own swap opens it (a
+    swap inside it, the pop-up's error, bubbles here too)."""
+    return Div(
+        id=MODAL_SLOT_ID,
+        **{
+            "hx-on::after-swap": (
+                "if(event.target!==this)return;"
+                "const m=this.querySelector('dialog [id]');if(m&&window.dbOpenModal){window.dbOpenModal(m.id);}"
+            )
+        },
+    )
+
+
+def _new_modals(now_local: datetime, suggestions, today_daily=None, kinds=tuple(StudyLogKind)):
     """One pop-up per kind to add a log. Today's
     check-in, once filled, opens with its answers: saving it again replaces it."""
     return [
         StudyLogModal(
             kind,
             now_local,
-            medication_names=medication_names,
+            suggestions=suggestions,
             values=today_daily.values if kind is StudyLogKind.DAILY and today_daily else None,
         )
         for kind in kinds
@@ -591,7 +803,7 @@ def _days(rows, now_local: datetime, empty: str = "Nothing logged in these days.
     ] or [P(empty, cls="text-sm text-gray-600")]
 
 
-def study_log_body(rows, open_periods, now_local: datetime, medication_names=(), today_daily=None, current_sensor=None):
+def study_log_body(rows, open_periods, now_local: datetime, suggestions=None, today_daily=None, current_sensor=None):
     """The page under its title: add buttons, open periods and the last days,
     grouped by local day. Repainted whole after a change."""
     days = _days(rows, now_local)
@@ -626,7 +838,7 @@ def study_log_body(rows, open_periods, now_local: datetime, medication_names=(),
         ),
         open_block,
         *days,
-        Div(*_new_modals(now_local, medication_names, today_daily)),
+        Div(*_new_modals(now_local, suggestions, today_daily)),
         Div(
             # Only its own swap opens the pop-up: a swap inside it (the
             # pop-up's error) bubbles here too.
@@ -643,7 +855,7 @@ def study_log_body(rows, open_periods, now_local: datetime, medication_names=(),
 
 
 def study_log_page(
-    rows, open_periods, now_local: datetime, medication_names=(), today_daily=None, current_sensor=None, days: int = 7
+    rows, open_periods, now_local: datetime, suggestions=None, today_daily=None, current_sensor=None, days: int = 7
 ):
     return Div(
         Div(
@@ -653,7 +865,7 @@ def study_log_page(
         H1("Study log", cls="text-xl font-bold"),
         P(f"What the app does not get from the sensor or the watch. Last {days} days.", cls="text-sm text-gray-600 text-center"),
         Div(
-            study_log_body(rows, open_periods, now_local, medication_names, today_daily, current_sensor),
+            study_log_body(rows, open_periods, now_local, suggestions, today_daily, current_sensor),
             data_study_log_refresh="/log/list",
             cls="w-full",
         ),
@@ -671,7 +883,7 @@ def glucometer_log_body(rows, now_local: datetime):
     return Div(
         _add_button(StudyLogKind.GLUCOMETER, primary=True, hint=Span("new reading", cls="text-[11px] font-normal")),
         *_days(rows, now_local, empty="No readings in these days."),
-        Div(*_new_modals(now_local, (), kinds=(StudyLogKind.GLUCOMETER,))),
+        Div(*_new_modals(now_local, None, kinds=(StudyLogKind.GLUCOMETER,))),
         Div(
             # Only its own swap opens the pop-up: a swap inside it (the
             # pop-up's error) bubbles here too.
@@ -733,13 +945,6 @@ def menu_study_block(now_local: datetime, today_daily=None, current_sensor=None)
                     onclick=open_modal_js(new_modal_id(StudyLogKind.DAILY)),
                 ),
                 Button(
-                    Span("Sensor"),
-                    sensor_hint(current_sensor, now_local),
-                    type="button",
-                    cls=small_cls,
-                    onclick=open_modal_js(new_modal_id(StudyLogKind.SENSOR)),
-                ),
-                Button(
                     Span("Weight"),
                     Span("on the scale", cls="text-[11px] text-gray-500 font-normal"),
                     type="button",
@@ -750,19 +955,22 @@ def menu_study_block(now_local: datetime, today_daily=None, current_sensor=None)
                     Span("All logs"),
                     Span("meds, periods, notes…", cls="text-[11px] text-gray-500 font-normal"),
                     type="button",
-                    cls=f"{small_cls} col-span-2",
+                    cls=small_cls,
                     **_page_link("/log"),
                 ),
                 cls="grid grid-cols-2 gap-3",
             ),
+            SensorCard(current_sensor, now_local),
             data_menu_study="true",
             cls="web_container w-full p-4 flex flex-col gap-3",
             **auto,
         ),
         Div(
             *_new_modals(
-                now_local, (), today_daily, kinds=(StudyLogKind.GLUCOMETER, StudyLogKind.DAILY, StudyLogKind.SENSOR, StudyLogKind.WEIGHT)
-            )
+                now_local, None, today_daily, kinds=(StudyLogKind.GLUCOMETER, StudyLogKind.DAILY, StudyLogKind.SENSOR, StudyLogKind.WEIGHT)
+            ),
+            SensorHistoryModal(),
+            _modal_slot(),
         ),
     )
 

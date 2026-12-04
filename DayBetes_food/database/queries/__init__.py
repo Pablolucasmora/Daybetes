@@ -151,6 +151,12 @@ from DayBetes_food.database.queries.menu import (
     delete_menu_item,
     delete_menu_place,
 )
+from DayBetes_food.database.queries.sensor_brand import (
+    create_sensor_brand,
+    delete_sensor_brand,
+    get_sensor_brand,
+    list_sensor_brands,
+)
 from DayBetes_food.database.queries.study_log import (
     create_study_log,
     delete_study_log,
@@ -158,6 +164,8 @@ from DayBetes_food.database.queries.study_log import (
     get_study_log,
     get_current_sensor,
     study_log_table,
+    list_log_kinds,
+    list_log_suggestions,
     list_medication_names,
     list_open_periods,
     list_study_logs,
@@ -531,7 +539,13 @@ __all__ = [
     "get_daily_log",
     "get_study_log",
     "get_current_sensor",
+    "create_sensor_brand",
+    "delete_sensor_brand",
+    "get_sensor_brand",
+    "list_sensor_brands",
     "study_log_table",
+    "list_log_kinds",
+    "list_log_suggestions",
     "list_medication_names",
     "list_open_periods",
     "list_study_logs",

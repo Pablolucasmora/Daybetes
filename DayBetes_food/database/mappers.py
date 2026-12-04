@@ -35,12 +35,10 @@ from DayBetes_food.domain.constants import (
     StorageLocation,
     SystemTag,
     ServingMethod,
-    ContextEventKind,
     FeverStatus,
     GlucometerReason,
     IllnessType,
     MedicationRoute,
-    PeriodKind,
     SensorArm,
     StudyLogKind,
 )
@@ -708,7 +706,7 @@ def study_log_values_from_row(kind: StudyLogKind, row: dict):
     try:
         if kind is StudyLogKind.PERIOD:
             return PeriodValues(
-                kind=PeriodKind(row["kind"]),
+                kind=row["kind"],
                 started_on=row["started_on"],
                 ended_on=row["ended_on"],
                 illness_type=_optional_enum(IllnessType, row["illness_type"]),
@@ -717,7 +715,7 @@ def study_log_values_from_row(kind: StudyLogKind, row: dict):
             )
         if kind is StudyLogKind.CONTEXT:
             return ContextEventValues(
-                kind=ContextEventKind(row["kind"]),
+                kind=row["kind"],
                 started_at=row["started_at"],
                 ended_at=row["ended_at"],
                 stress=int(row["stress"]) if row["stress"] is not None else None,
@@ -743,7 +741,12 @@ def study_log_values_from_row(kind: StudyLogKind, row: dict):
                 note=row["note"],
             )
         if kind is StudyLogKind.SENSOR:
-            return SensorChangeValues(changed_at=row["changed_at"], arm=SensorArm(row["arm"]), note=row["note"])
+            return SensorChangeValues(
+                changed_at=row["changed_at"],
+                arm=SensorArm(row["arm"]),
+                note=row["note"],
+                sensor_brand_id=row["sensor_brand_id"],
+            )
         if kind is StudyLogKind.GLUCOMETER:
             return GlucometerValues(
                 measured_at=row["measured_at"],

@@ -1641,6 +1641,7 @@ La clasificación de cada tabla se declara en este registro, que es el sitio ún
 | `shortcut_token` | **Operativa** y privada: los tokens de los atajos del iPhone de un usuario. Contrato completo en §11.2.13. | Revocar pone `revoked_at`; la fila se queda para ver su último uso. `CASCADE` desde `users`. | Decisión del usuario (2026-11-29), §5.2.1. |
 | `undo_action` | **Operativa** y privada: lo necesario para deshacer el último cambio de un usuario. Contrato completo en §11.2.14. | Físico: al deshacer, al guardar otra (solo hay una por usuario) y las de más de 24 h; `CASCADE` desde `users`. | Decisión del usuario (2026-11-30), `frontend_conventions.md` §9.17. |
 | `menu_item` | **Non-archivable** y privada: los platos de las cartas de restaurante que DiaBot leyó para un usuario. Contrato completo en §11.2.12. | Físico, solo su propietario (un plato o un sitio entero), y `CASCADE` desde `users`. | Decisión del usuario (2026-11-22), §8.12. |
+| `sensor_brand` | **Híbrida por uso**, como `insulin_brand`: una marca sin cambios de sensor es no archivable; una con alguno es archivable (`deleted_at`), sin `restore_`. Contrato completo en §11.2.16. | Físico si ningún cambio de sensor la usa; si no, `deleted_at`. `CASCADE` desde `users`. | Decisión del usuario (2026-12-03). |
 | `study_period`, `context_event`, `daily_log`, `body_weight`, `medication_intake`, `sensor_change`, `glucometer_reading`, `study_note` | **Non-archivable** y privadas: los registros del estudio de un usuario. Contrato completo en §11.2.15. | Físico, solo su propietario, y `CASCADE` desde `users`. | Decisión del usuario (2026-12-02), `study_conventions.md` §6.3. |
 
 #### 11.2.2 Contrato de ciclo de vida de `catalog`
@@ -1907,10 +1908,24 @@ Decisión del usuario del 2026-12-02 (`study_conventions.md` §2.2 K–Q y §6.3
 - **Non-archivable.** Se editan (se reescriben todos sus campos; última escritura gana, §6.10) o se borran del todo. Nada apunta a ellas, así que el borrado físico no deja referencias rotas. `CASCADE` desde `users`.
 - **Instantes.** `TIMESTAMPTZ`, escritos en la zona de la petición, que se guarda en `timezone_at_event` al crear y no cambia al editar (`measurement_conventions.md` §9). El periodo y el registro de la mañana tienen días (`DATE`), no instantes.
 - **Un registro de la mañana por usuario y día** (`uq_daily_log_users_id_log_date`): volver a rellenarlo desde el menú lo sustituye (`ON CONFLICT … DO UPDATE`); moverlo al día de otro es `409` dentro del pop-up.
-- **Sensor puesto.** El último `sensor_change` por `changed_at` (`get_current_sensor`); dura `SENSOR_LIFE_DAYS` (15) días, y lo que le queda lo calcula `sensor_timing` en días naturales locales (`frontend_conventions.md` §9.18).
+- **Sensor puesto.** El último `sensor_change` por `changed_at` (`get_current_sensor`), con su marca. Dura los días de su marca (§11.2.16), o `SENSOR_LIFE_DAYS` (15) si no tiene, y lo que le queda lo calcula `sensor_timing` en días naturales locales (`frontend_conventions.md` §9.18 y §9.23).
 - **Medicación.** La "lista propia" de `study_conventions.md` §2.2 Q son los nombres que el usuario ya escribió (`list_medication_names`), ofrecidos como sugerencias; no hay tabla de medicamentos.
+- **Tipo de periodo y de evento de contexto.** `kind` es texto (decisión del usuario del 2026-12-03, como el subtipo de alimento): un tipo de serie (`PeriodKind`, `ContextEventKind`) se guarda con su valor, y lo demás, con las palabras del usuario (espacios normalizados, hasta 30, no vacío: `ck_study_period_kind_text`, `ck_context_event_kind_text`, que sustituyen a la lista cerrada). El campo es un texto con sugerencias: las etiquetas de serie y los tipos ya usados (`list_log_kinds`); una etiqueta o un valor de serie escrito, en cualquier mayúscula, es ese tipo (`kind_value`). Los campos de enfermedad siguen solo en `illness`. No hay tabla de tipos.
 - **Un módulo para las ocho.** `database/queries/study_log.py`: la tabla y sus columnas salen de una lista de constantes del módulo (`_SPECS`), nunca de la petición (§11.9).
 - **Auditoría de cambios** (§11.10): no se requiere. **Deshacer** (§11.2.14): no; el borrado pide confirmación.
+
+#### 11.2.16 Contrato de `sensor_brand`
+
+Decisión del usuario del 2026-12-03 (`frontend_conventions.md` §9.23). Las marcas de sensor de un usuario: nombre y días que dura. El mismo contrato que `insulin_brand` (§11.2.7).
+
+- **Propietario.** `users_id`, `NOT NULL`, propietario y actor. Privada: solo su propietario la lee y la escribe, con la condición en el SQL.
+- **Nombre.** Obligatorio, normalizado y de hasta `SENSOR_BRAND_NAME_MAX_LENGTH` (100) caracteres. Único por usuario entre las activas, sin distinguir mayúsculas: `uq_sensor_brand_users_id_name` sobre `(users_id, lower(name)) WHERE deleted_at IS NULL`. Un choque es un error dentro del pop-up.
+- **Días.** `life_days`, entero de 1 a 30 (`SENSOR_LIFE_DAYS_RANGE`, `ck_sensor_brand_life_days`). Cambiarlos no está en la interfaz.
+- **El cambio de sensor apunta a su marca.** `sensor_change.sensor_brand_id`, opcional: los cambios de antes de las marcas no tienen y duran 15 días. La FK va sobre `(sensor_brand_id, users_id)` contra `uq_sensor_brand_id_users_id`, así que un cambio solo puede usar una marca de su usuario; la ruta lo comprueba antes para dar el mensaje. `NO ACTION DEFERRABLE INITIALLY DEFERRED`, como la de `insulin_pen` (§11.2.7).
+- **Borrar una marca.** Bloquea la marca (§6.8). Si ningún cambio de sensor la usa, se borra físicamente; si alguno la usa, se archiva: deja de ofrecerse, pero sus cambios la siguen mostrando con sus días. No hay `restore_`.
+- **Borrado del usuario.** `CASCADE` desde `users`.
+- **Auditoría de cambios** (§11.10): no se requiere.
+- **Timestamps.** `created_at` y `updated_at`.
 
 #### Contrato HTMX de los registros del estudio
 
@@ -1928,6 +1943,10 @@ Página `Log` y bloque `Study` del menú (`frontend_conventions.md` §9.18, `rou
 | `GET /log/weight/history` | la lista de la báscula | `innerHTML` | los 10 últimos pesos (`frontend_conventions.md` §9.20) |
 | `GET /log/weight/{id}/scale` | la capa del pop-up de la báscula | `outerHTML` | la báscula con ese peso cargado para corregirlo, y por `hx-swap-oob` la confirmación de borrarlo |
 | `GET /log/weight/scale` | la capa del pop-up de la báscula | `outerHTML` | la báscula nueva, al cerrar una corrección |
+| `GET /log/sensor/brands?selected=` | las marcas del aplicador (`data-applicator-brands`) | `outerHTML` | las marcas como chips, con la elegida: un id, `none` o `current` (la del sensor puesto, o la primera) |
+| `POST /log/sensor/brands` (`brand_name`, `brand_days`) | las marcas del aplicador | `outerHTML` | los chips con la nueva elegida y el formulario plegado; un nombre repetido o inválido sale en el formulario, abierto |
+| `GET /log/sensor/history` | la lista de `Sensor changes` del menú | `innerHTML` | los últimos 20 cambios de sensor; uno pide su pop-up de editar (`GET /log/sensor/{id}/edit`) al hueco del menú |
+| `POST /log/sensor/brands/{id}/delete` | las marcas del aplicador | `outerHTML` | los chips sin ella (§11.2.16) |
 
 Repetir una escritura: crear duplica el registro (salvo el de la mañana, que lo sustituye); editar deja el mismo resultado; borrar otra vez es `404`.
 
