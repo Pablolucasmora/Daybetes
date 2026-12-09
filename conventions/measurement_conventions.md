@@ -1232,7 +1232,7 @@ Cuando se incorporen datos de glucosa, deberán definirse antes de integrar una 
 
 ### 14.1 Glucemia capilar del glucómetro (decisión del usuario del 2026-12-02)
 
-La primera glucosa que guarda DayBetes: las mediciones del glucómetro, escritas a mano (`glucometer_reading`, `study_conventions.md` §6.3). La del sensor sigue fuera de la app (§14, decisión del 2026-11-17).
+La primera glucosa que guarda DayBetes: las mediciones del glucómetro, escritas a mano (`glucometer_reading`, `study_conventions.md` §6.3). La del sensor entra en la app desde el 2026-12-09 importando el CSV de LibreView (§14.3).
 
 - **Unidad canónica:** mg/dL, número entero (`glucose_mg_dl SMALLINT`). Es la del glucómetro del usuario; no se acepta ni se convierte mmol/L.
 - **Rango:** 10–600 mg/dL, el que muestra el glucómetro; fuera de él es `422` y `CHECK`.
@@ -1240,6 +1240,39 @@ La primera glucosa que guarda DayBetes: las mediciones del glucómetro, escritas
 - **Tipo y fuente:** lectura puntual capilar, a mano. No es una lectura del sensor continuo y no se mezcla con ellas: el análisis las compara.
 - **Motivo:** opcional (`GlucometerReason`: comprobación de la mañana, de una hipo, de una hiper, otro); vacío es "no indicado".
 - **Faltantes y duplicados:** no hay lecturas faltantes que tratar (cada fila es una medición hecha); dos lecturas seguidas son dos filas, como en el glucómetro.
+
+### 14.2 Dosis del boli en la exportación de LibreView (acordado el 2026-12-09)
+
+Cómo llegan las dosis del NovoPen Echo Plus en el CSV de LibreView. Se comprobó con el histórico del 17-10-2025 al 02-12-2026 (`audit/exploracion_libreview.ipynb`).
+
+- **Registro:** `Record Type` 4, con las unidades en `Rapid-Acting Insulin (units)`. Cada fila es lo que marcó el boli, con las purgas incluidas y sin distinguirlas.
+- **Unidad:** U (§8), con un paso de 0,5 U en todos los registros.
+- **Hora:** `Device Timestamp`, hora local sin zona y sin segundos (resolución de 1 min).
+- **Orden:** dentro del mismo minuto, el orden del archivo es el real (purga y luego dosis). Al importar se ordena de forma estable para no perderlo.
+- **Duplicados:** en el boli, dos filas idénticas **no** son un duplicado. Una purga de 1 U y una dosis de 1 U en el mismo minuto dan la misma fila. No se quitan filas por igualdad.
+- **Purga o dosis:** se decide con las reglas de `study_conventions.md` §4.2.
+- **Dónde se guarda:** cada fila tal cual en `pen_record` y, recalculado en cada importación, lo que de verdad se pinchó en `pen_injection` (`code_conventions.md` §11.2.17).
+
+### 14.3 Glucosa del sensor (decisión del usuario del 2026-12-09)
+
+Las lecturas del sensor continuo llegan importando el CSV de LibreView desde la app (decisión D1 de `plan/replanteamiento.md`). Se comprobó con el histórico del usuario (75.592 lecturas, de 40 a 341 mg/dL, todas enteras).
+
+- **Qué se guarda:** las lecturas históricas (`Record Type` 0, cada 15 min) y los escaneos (`Record Type` 1) en `cgm_reading`, con su tipo (`CgmReadingKind`: `historic` o `scan`). Las notas, los hidratos y el resto de columnas no se importan.
+- **Unidad canónica:** mg/dL, entero (`glucose_mg_dl SMALLINT`), como el glucómetro (§14.1). Una exportación en mmol/L no se convierte: se rechaza entera con un mensaje.
+- **Rango:** el mismo `GLUCOSE_MG_DL_RANGE` (10–600). Una fila fuera de rango o con un valor no numérico se salta y se cuenta en el resumen de la importación.
+- **Instante:** `Device Timestamp` es hora local sin zona. Se interpreta en la zona de la petición que importa, que se guarda en `timezone_at_event` (§9), y se guarda como `TIMESTAMPTZ`. **La hora repetida al atrasar el reloj en octubre se descarta** (es ambigua: no se sabe a qué pasada pertenece cada fila); una hora que no existe, al adelantarlo, también.
+- **Duplicados:** únicos por usuario, tipo e instante (`uq_cgm_reading_users_id_kind_measured_at`). Volver a importar un archivo que se solapa con otro no duplica: lo ya guardado se queda como estaba (`ON CONFLICT DO NOTHING`), porque es un dato original (§13).
+- **Faltantes:** no se rellenan. Un hueco (calentamiento de un sensor nuevo, pérdida de conexión) es un hueco: la gráfica corta la línea cuando entre dos lecturas históricas seguidas pasan más de `CGM_GAP_MINUTES` (20 min).
+- **Sensor y glucómetro no se mezclan:** el glucómetro sigue en `glucometer_reading` y la gráfica los dibuja aparte.
+
+### 14.4 Ventana de una comida sin hora de fin (derivado, decisión del usuario del 2026-12-09)
+
+La gráfica de glucosa sombrea cada comida desde `meal_time` hasta su fin. Si la comida no tiene `ended_at`, el fin se **estima** al dibujar y no se guarda (§13: se puede recalcular).
+
+- **Velocidad del usuario:** la mediana de kcal por minuto de sus últimas 30 comidas consumidas con `ended_at` y más de 0 kcal (`MEAL_SPEED_SAMPLE`). Con menos de 5 (`MEAL_SPEED_MIN_SAMPLE`), 25 kcal/min (`MEAL_SPEED_DEFAULT_KCAL_MIN`).
+- **Duración:** kcal de la comida ÷ velocidad, acotada entre 5 y 60 min (`MEAL_WINDOW_MINUTES_RANGE`). Una comida sin kcal dura el mínimo.
+- **Versión de la fórmula:** `meal_window_v1`. Es una ayuda visual, no entra en el análisis.
+- La ventana estimada se dibuja con el final desvanecido, para que se distinga de una con fin real.
 
 Cuando se incorporen datos de actividad física, deberán definirse por separado:
 

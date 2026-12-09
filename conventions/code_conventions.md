@@ -490,7 +490,7 @@ Está prohibido hacer un `SELECT` por ID, obtener el registro y comprobar poster
 - Toda respuesta de la app lleva `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Strict-Transport-Security` y `Content-Security-Policy`, puestas por `security_headers.py`: el middleware exterior las pone en todas, también en las que responde por sí solo el de autenticación y en los estáticos; las que nacen fuera de él (cuerpo demasiado grande y error inesperado) las añaden ellas.
 - La `Content-Security-Policy` (decisión 2026-11-17, auditoría general H-18) es una segunda barrera, no la principal: el escapado del HTML sigue siendo obligatorio. Limita los orígenes de scripts, estilos y conexiones a la propia app y a los CDN que cargan las páginas, y prohíbe `object`, `base` ajeno, formularios hacia otros orígenes y que la app se incruste en marcos. Mientras las páginas usen manejadores en línea (`onclick=`, `Script` con código, `hx-on`), admite `'unsafe-inline'` y `'unsafe-eval'` en scripts. Pasar a una política con `nonce` exige quitar antes esos manejadores; es requisito de la fase 2 (contenido de otros usuarios).
 - Un script o estilo de un origen nuevo se añade a la política en el mismo cambio que lo introduce.
-- **Tamaño del cuerpo** (auditoría general H-31). `body_limit.py` corta una petición cuyo cuerpo supera 1 MB, o el de las fotos del asistente en `/assistant/message` (cuatro fotos al máximo más 1 MB), antes de que Starlette la lea entera: por su `Content-Length` o contando los bytes si no lo declara. Responde `400 malformed_request` por el canal de errores (`error_conventions.md` §7.1). Una ruta nueva que reciba archivos declara su límite en ese módulo.
+- **Tamaño del cuerpo** (auditoría general H-31). `body_limit.py` corta una petición cuyo cuerpo supera 1 MB, o el de las fotos del asistente en `/assistant/message` (cuatro fotos al máximo más 1 MB) o el del CSV de LibreView en `/glucose/import` (25 MB más 1 MB), antes de que Starlette la lea entera: por su `Content-Length` o contando los bytes si no lo declara. Responde `400 malformed_request` por el canal de errores (`error_conventions.md` §7.1). Una ruta nueva que reciba archivos declara su límite en ese módulo.
 
 ## 6. Concurrencia e idempotencia
 
@@ -1643,6 +1643,9 @@ La clasificación de cada tabla se declara en este registro, que es el sitio ún
 | `menu_item` | **Non-archivable** y privada: los platos de las cartas de restaurante que DiaBot leyó para un usuario. Contrato completo en §11.2.12. | Físico, solo su propietario (un plato o un sitio entero), y `CASCADE` desde `users`. | Decisión del usuario (2026-11-22), §8.12. |
 | `sensor_brand` | **Híbrida por uso**, como `insulin_brand`: una marca sin cambios de sensor es no archivable; una con alguno es archivable (`deleted_at`), sin `restore_`. Contrato completo en §11.2.16. | Físico si ningún cambio de sensor la usa; si no, `deleted_at`. `CASCADE` desde `users`. | Decisión del usuario (2026-12-03). |
 | `study_period`, `context_event`, `daily_log`, `body_weight`, `medication_intake`, `sensor_change`, `glucometer_reading`, `study_note` | **Non-archivable** y privadas: los registros del estudio de un usuario. Contrato completo en §11.2.15. | Físico, solo su propietario, y `CASCADE` desde `users`. | Decisión del usuario (2026-12-02), `study_conventions.md` §6.3. |
+| `cgm_reading` | **Historical** y privada: las lecturas del sensor importadas de LibreView, datos originales. Non-archivable. Contrato completo en §11.2.17. | Solo `CASCADE` desde `users`; ninguna ruta la borra. | Decisión del usuario (2026-12-09), `measurement_conventions.md` §14.3. |
+| `pen_record` | **Historical** y privada: cada fila del boli del CSV, tal cual. Non-archivable. Contrato completo en §11.2.17. | Solo `CASCADE` desde `users`; ninguna ruta la borra. | Decisión del usuario (2026-12-09), `study_conventions.md` §4.2. |
+| `pen_injection` | **Derivada** y privada: los pinchazos que salen de `pen_record`. Contrato completo en §11.2.17. | Físico: se rehace entera en cada importación; `CASCADE` desde `users`. | Decisión del usuario (2026-12-09), `study_conventions.md` §4.2. |
 
 #### 11.2.2 Contrato de ciclo de vida de `catalog`
 
@@ -1926,6 +1929,30 @@ Decisión del usuario del 2026-12-03 (`frontend_conventions.md` §9.23). Las mar
 - **Borrado del usuario.** `CASCADE` desde `users`.
 - **Auditoría de cambios** (§11.10): no se requiere.
 - **Timestamps.** `created_at` y `updated_at`.
+
+#### 11.2.17 Contrato de la glucosa del sensor y del boli
+
+Decisiones D1 y D2 del usuario del 2026-12-09 (`measurement_conventions.md` §14.2–§14.3, `study_conventions.md` §4.2). Tres tablas que llena la importación del CSV de LibreView (`services/glucose_import.py`); nada más las escribe.
+
+- **Propietario.** `users_id`, `NOT NULL`, propietario y actor; en Python, `user_id`. Privadas: solo su propietario las lee, con la condición en el SQL. `CASCADE` desde `users`.
+- **`cgm_reading`.** Una lectura por fila: `measured_at`, `kind` (`CgmReadingKind`), `glucose_mg_dl` y `timezone_at_event`. Única por `(users_id, kind, measured_at)`. Es un dato original: la importación solo añade (`ON CONFLICT DO NOTHING`), nunca cambia ni borra una lectura.
+- **`pen_record`.** Una fila del boli por fila del CSV: `recorded_at` (al minuto), `seq` (su orden dentro de ese minuto en el archivo, desde 0), `units` y `timezone_at_event`. Única por `(users_id, recorded_at, seq)`, así que volver a importar no duplica. Dos filas iguales en el mismo minuto son dos registros (§14.2), y `seq` las distingue.
+- **`pen_injection`.** Un pinchazo por fila: `injected_at` (la hora del registro de la dosis), `units`, `purge_units` (la suma de lo purgado antes, en ese pinchazo), `status` (`PenDoseStatus`), `confirmed` (la respuesta del usuario a `Real dose?`; solo en `possible_check`, `NULL` mientras no conteste) e `insulin_injection_id`, la inyección de la app emparejada (`ON DELETE SET NULL`). **Se rehace entera** en cada importación, en la misma transacción, a partir de todo `pen_record` del usuario y de sus inyecciones de rápida; las respuestas a `Real dose?` se trasladan a la fila con el mismo instante y las mismas unidades.
+- **Qué cuenta como dosis.** `sure` y `doubtful` cuentan; `possible_check` solo si `confirmed` es `TRUE` o si a 30 min o menos hay una inyección de rápida en la app (eso se mira al leer, así que una inyección registrada después de importar también vale).
+- **Unidades.** `NUMERIC(4,1)`, mayores que 0.
+- **Auditoría de cambios** (§11.10): no se requiere: lo original no cambia y lo derivado se recalcula.
+
+#### Contrato HTMX de la glucosa
+
+Tarjeta de glucosa del inicio y pestaña `Glucose` del histórico (`frontend_conventions.md` §9.2, §9.14 y §9.24; `routes/glucose_routes.py`). Cada acción exige `HX-Request` (`403` si falta).
+
+| Acción | `hx-target` | `hx-swap` | Fragmento de éxito |
+|---|---|---|---|
+| `POST /glucose/import` (multipart, `file`) | ninguno | `none` | cuerpo vacío y `glucoseImported` con `{notice}` (`Imported 1,240 readings · 18 doses`): `static/js/glucose_chart.js` avisa y las tarjetas con `data-glucose-refresh` se piden de nuevo. Un archivo que no es una exportación de LibreView, en mmol/L o de más de `GLUCOSE_IMPORT_MAX_BYTES` es `422` por el canal de error visible |
+| `GET /glucose/card?day=&place=` | la tarjeta (`data-glucose-refresh`) | `outerHTML` | la tarjeta del día (`place` es `home` o `history`) |
+| `POST /glucose/pen/{id}/answer` (`real`: `yes` o `no`) | ninguno | `none` | cuerpo vacío y `glucoseImported` sin aviso; un pinchazo de otro usuario o que no es `possible_check` es `404` |
+
+Repetir una importación deja el mismo resultado; repetir una respuesta, también.
 
 #### Contrato HTMX de los registros del estudio
 

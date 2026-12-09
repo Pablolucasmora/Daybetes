@@ -333,6 +333,76 @@ html.composer-focused #floating_island * {
     .web_section_label {
         @apply text-[11px] uppercase tracking-wide font-semibold text-muted;
     }
+    /* Glucose chart (frontend_conventions.md §9.24, components/glucose_chart.py). */
+    .glucose_chart {
+        display: block;
+        width: 100%;
+        overflow: visible;
+        touch-action: pan-y;
+    }
+    .glucose_line {
+        fill: none;
+        stroke-width: 2.4;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+    .glucose_axis {
+        font-size: 9.5px;
+        fill: var(--color-muted);
+        font-variant-numeric: tabular-nums;
+    }
+    .glucose_tip_bg {
+        fill: var(--color-ink);
+    }
+    .glucose_tip_text {
+        fill: #fff;
+        font-size: 11px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+    }
+    .glucose_value {
+        font-weight: 800;
+        line-height: 0.9;
+        letter-spacing: -1px;
+        font-variant-numeric: tabular-nums;
+    }
+    .glucose_tile {
+        border-radius: 14px;
+        padding: 7px 8px;
+        background: rgb(255 255 255 / 0.55);
+        border: 1px solid rgb(255 255 255 / 0.8);
+    }
+    /* Glucose / Macros of the History card (§9.14). */
+    .glucose_tabs {
+        display: flex;
+        padding: 3px;
+        border-radius: 9999px;
+        background: rgb(255 255 255 / 0.55);
+        border: 1px solid rgb(255 255 255 / 0.8);
+    }
+    .glucose_tab {
+        flex: 1;
+        padding: 6px 0;
+        border-radius: 9999px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--color-muted);
+        cursor: pointer;
+    }
+    .glucose_tab_on {
+        background: var(--color-ink);
+        color: #fff;
+    }
+    /* A time band of the day list, folded (§9.14). */
+    .glucose_fold > summary {
+        list-style: none;
+    }
+    .glucose_fold > summary::-webkit-details-marker {
+        display: none;
+    }
+    .glucose_fold[open] .glucose_fold_chev {
+        transform: rotate(180deg);
+    }
     /* A number field without the arrows of the browser. */
     .no_spinner {
         appearance: textfield;
@@ -2131,5 +2201,28 @@ html.composer-focused #floating_island * {
     /* Rescue pop-up (static/js/rescue.js): a picked food rises in. */
     [data-rescue-line][data-enter] {
         animation: db-rise-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    }
+
+    /* Glucose chart (frontend §9.24, §10 exception): the markers fade in once
+       the line has gone past (static/js/glucose_chart.js); the chevron of a
+       time band turns. */
+    .glucose_chart_box:not(.glucose_drawn) .glucose_marker {
+        opacity: 0;
+    }
+    .glucose_drawn .glucose_marker {
+        animation: glucose-marker-in 260ms ease backwards;
+    }
+    .glucose_fold_chev {
+        display: inline-block;
+        transition: transform 200ms ease;
+    }
+}
+
+@keyframes glucose-marker-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
     }
 }

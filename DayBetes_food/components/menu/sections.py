@@ -151,6 +151,7 @@ def quick_actions(
     default_pen_id: int | None = None,
     today_daily=None,
     current_sensor=None,
+    glucose_card=None,
 ):
     default_pen_type = next((pen.insulin_type for pen in pens if pen.id == default_pen_id), None)
     now = local_now()
@@ -197,6 +198,8 @@ def quick_actions(
     create_button_cls = "web_button w-full py-3 text-sm font-medium flex flex-col items-center gap-1"
     study_block, study_modals = menu_study_block(now, today_daily, current_sensor)
     quick_grid = Div(
+        # The glucose of the day goes first (frontend §9.2, §9.24).
+        glucose_card,
         _current_meal_card(latest_event, portions),
         _review_reminder(review_count),
         # The study logs of every day, at hand at the top (frontend §9.18).

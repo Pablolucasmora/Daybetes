@@ -48,6 +48,8 @@ from DayBetes_food.domain.constants import (
     MedicationRoute,
     PeriodKind,
     SensorArm,
+    CgmReadingKind,
+    PenDoseStatus,
     sql_in_list,
 )
 from DayBetes_food.domain.search_text import search_text_sql
@@ -1453,3 +1455,68 @@ def study_log_tables() -> list[str]:
     """
         )
     return statements
+
+
+def glucose_tables() -> list[str]:
+    """Sensor readings and pen records imported from LibreView, and the
+    injections resolved from the pen (code §11.2.17). After users and
+    insulin_injections, which pen_injection references."""
+    kinds = sql_in_list(CgmReadingKind)
+    statuses = sql_in_list(PenDoseStatus)
+    low, high = int(GLUCOSE_MG_DL_RANGE.minimum), int(GLUCOSE_MG_DL_RANGE.maximum)
+    return [
+        f"""
+    CREATE TABLE IF NOT EXISTS cgm_reading (
+        id BIGSERIAL CONSTRAINT pk_cgm_reading PRIMARY KEY,
+        users_id INTEGER NOT NULL
+            CONSTRAINT fk_cgm_reading_users_id_users
+            REFERENCES users(id) ON DELETE CASCADE,
+        measured_at TIMESTAMPTZ NOT NULL, -- Device Timestamp read in timezone_at_event
+        kind VARCHAR(10) NOT NULL, -- CgmReadingKind
+        glucose_mg_dl SMALLINT NOT NULL, -- mg/dL (measurement 14.3)
+        timezone_at_event TEXT NOT NULL, -- zone of the request that imported it
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT uq_cgm_reading_users_id_kind_measured_at UNIQUE (users_id, kind, measured_at),
+        CONSTRAINT ck_cgm_reading_kind CHECK (kind IN ({kinds})),
+        CONSTRAINT ck_cgm_reading_glucose_mg_dl CHECK (glucose_mg_dl >= {low} AND glucose_mg_dl <= {high})
+    );
+    """,
+        """
+    CREATE TABLE IF NOT EXISTS pen_record (
+        id BIGSERIAL CONSTRAINT pk_pen_record PRIMARY KEY,
+        users_id INTEGER NOT NULL
+            CONSTRAINT fk_pen_record_users_id_users
+            REFERENCES users(id) ON DELETE CASCADE,
+        recorded_at TIMESTAMPTZ NOT NULL, -- to the minute, as the pen gives it
+        seq SMALLINT NOT NULL, -- order within that minute in the file, from 0 (measurement 14.2)
+        units NUMERIC(4,1) NOT NULL, -- U, purges included
+        timezone_at_event TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT uq_pen_record_users_id_recorded_at_seq UNIQUE (users_id, recorded_at, seq),
+        CONSTRAINT ck_pen_record_units CHECK (units > 0),
+        CONSTRAINT ck_pen_record_seq CHECK (seq >= 0)
+    );
+    """,
+        f"""
+    CREATE TABLE IF NOT EXISTS pen_injection (
+        id BIGSERIAL CONSTRAINT pk_pen_injection PRIMARY KEY,
+        users_id INTEGER NOT NULL
+            CONSTRAINT fk_pen_injection_users_id_users
+            REFERENCES users(id) ON DELETE CASCADE,
+        injected_at TIMESTAMPTZ NOT NULL, -- time of the dose record
+        units NUMERIC(4,1) NOT NULL, -- U injected
+        purge_units NUMERIC(4,1) NOT NULL DEFAULT 0, -- U purged before it, same injection
+        status VARCHAR(20) NOT NULL, -- PenDoseStatus
+        confirmed BOOLEAN, -- answer to "Real dose?"; only possible_check, NULL = not answered
+        insulin_injection_id INTEGER
+            CONSTRAINT fk_pen_injection_insulin_injection_id_insulin_injections
+            REFERENCES insulin_injections(id) ON DELETE SET NULL, -- app injection it matched
+        timezone_at_event TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT ck_pen_injection_units CHECK (units > 0),
+        CONSTRAINT ck_pen_injection_purge_units CHECK (purge_units >= 0),
+        CONSTRAINT ck_pen_injection_status CHECK (status IN ({statuses})),
+        CONSTRAINT ck_pen_injection_confirmed CHECK (confirmed IS NULL OR status = '{PenDoseStatus.POSSIBLE_CHECK.value}')
+    );
+    """,
+    ]

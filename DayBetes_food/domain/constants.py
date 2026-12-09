@@ -519,6 +519,23 @@ class GlucometerReason(str, Enum):
     HIGH = "high"
     OTHER = "other"
 
+
+@unique
+class CgmReadingKind(str, Enum):
+    """Kind of a sensor reading imported from LibreView (measurement §14.3)."""
+
+    HISTORIC = "historic"  # Record Type 0, every 15 min
+    SCAN = "scan"  # Record Type 1
+
+
+@unique
+class PenDoseStatus(str, Enum):
+    """How sure a pen injection is (study §4.2, code §11.2.17)."""
+
+    SURE = "sure"
+    DOUBTFUL = "doubtful"  # the purge rules cannot tell; it still counts
+    POSSIBLE_CHECK = "possible_check"  # lone <= 0.5 U: counts only once confirmed
+
 NOVA_MIN, NOVA_MAX = 1, 4
 YUKA_MIN, YUKA_MAX = 0, 100
 

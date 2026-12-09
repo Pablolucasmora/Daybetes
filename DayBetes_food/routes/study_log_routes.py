@@ -74,6 +74,10 @@ STUDY_LOG_PAGE_DAYS = 7
 SCALE_HISTORY_COUNT = 10
 # Sensor changes the menu's sensor row lists (frontend §9.23).
 SENSOR_HISTORY_COUNT = 20
+# The page's list leaves out what the History already shows (frontend §9.18, 2026-12-09).
+_PAGE_KINDS = tuple(
+    kind for kind in StudyLogKind if kind not in (StudyLogKind.GLUCOMETER, StudyLogKind.SENSOR, StudyLogKind.WEIGHT)
+)
 
 
 def _parse_kind(raw: str) -> StudyLogKind | None:
@@ -153,7 +157,7 @@ def _page_data(connection, user_id: int):
     now_local = local_now()
     since, until = _page_window(now_local)
     return dict(
-        rows=list_study_logs(connection, user_id, since, until),
+        rows=list_study_logs(connection, user_id, since, until, kinds=_PAGE_KINDS),
         open_periods=list_open_periods(connection, user_id, now_local.date()),
         now_local=now_local,
         suggestions=list_log_suggestions(connection, user_id),

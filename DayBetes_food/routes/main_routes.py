@@ -7,7 +7,9 @@ from DayBetes_food.routes.navigation import hx_location
 from DayBetes_food.components.app_head import MANIFEST_PATH, app_manifest
 from DayBetes_food.auth.context import get_current_user_id
 from DayBetes_food.components.menu.layout import ReviewDot
+from DayBetes_food.components.glucose_chart import glucose_card
 from DayBetes_food.components.menu.main_menu import main_menu
+from DayBetes_food.services.glucose import load_glucose_day
 from DayBetes_food.components.scanner.scanner_main import scanner_main
 from DayBetes_food.components.modal import ModalFormError
 from DayBetes_food.components.ui import render_fragment, render_page
@@ -53,7 +55,7 @@ def setup_main_routes(rt):
         user_id = get_current_user_id()
         user, latest_event, portions, pens, brands, review_count = None, None, [], [], [], 0
         default_pen_id = None
-        today_daily = current_sensor = None
+        today_daily = current_sensor = card = None
         if user_id:
             with get_connection() as connection:
                 user = get_user_by_id(connection, int(user_id))
@@ -69,12 +71,17 @@ def setup_main_routes(rt):
                 # The study block shows whether this morning's check-in is done (frontend §9.18).
                 today_daily = get_daily_log(connection, int(user_id), local_now().date())
                 current_sensor = get_current_sensor(connection, int(user_id))
+                now_local = local_now()
+                card = glucose_card(
+                    load_glucose_day(connection, int(user_id), now_local.date(), current_timezone()), now_local, place="home"
+                )
         return render_page(
             req,
             main_menu(
                 user, latest_event, portions, pens, brands, review_count, default_pen_id=default_pen_id,
                 today_daily=today_daily,
                 current_sensor=current_sensor,
+                glucose_card=card,
             ),
         )
 

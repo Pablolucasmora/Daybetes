@@ -11,6 +11,7 @@ channel of error_conventions.md §7.1, before any route or form parser runs.
 from starlette.requests import Request
 
 from DayBetes_food.domain.assistant import ASSISTANT_PHOTO_MAX_BYTES, ASSISTANT_PHOTOS_MAX
+from DayBetes_food.domain.glucose import GLUCOSE_IMPORT_MAX_BYTES
 from DayBetes_food.errors import MalformedRequestError
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.security_headers import add_security_headers
@@ -19,7 +20,12 @@ from DayBetes_food.security_headers import add_security_headers
 DEFAULT_MAX_BODY_BYTES = 1_000_000
 # The assistant message: its photos at their limit, plus the text and the form.
 _ASSISTANT_MAX_BODY_BYTES = ASSISTANT_PHOTOS_MAX * ASSISTANT_PHOTO_MAX_BYTES + 1_000_000
-MAX_BODY_BYTES_BY_PATH = {"/assistant/message": _ASSISTANT_MAX_BODY_BYTES}
+# The LibreView export (measurement §14.3): the file at its limit, plus the form.
+_GLUCOSE_IMPORT_MAX_BODY_BYTES = GLUCOSE_IMPORT_MAX_BYTES + 1_000_000
+MAX_BODY_BYTES_BY_PATH = {
+    "/assistant/message": _ASSISTANT_MAX_BODY_BYTES,
+    "/glucose/import": _GLUCOSE_IMPORT_MAX_BODY_BYTES,
+}
 TOO_LARGE_MESSAGE = "The request is too large."
 
 

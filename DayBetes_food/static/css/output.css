@@ -511,6 +511,9 @@
   .mt-28 {
     margin-top: calc(var(--spacing) * 28);
   }
+  .mt-\[3px\] {
+    margin-top: 3px;
+  }
   .mt-auto {
     margin-top: auto;
   }
@@ -546,6 +549,9 @@
   }
   .mb-4 {
     margin-bottom: calc(var(--spacing) * 4);
+  }
+  .mb-\[3px\] {
+    margin-bottom: 3px;
   }
   .ml-0\.5 {
     margin-left: calc(var(--spacing) * 0.5);
@@ -895,6 +901,9 @@
   .flex-1 {
     flex: 1;
   }
+  .flex-shrink {
+    flex-shrink: 1;
+  }
   .shrink {
     flex-shrink: 1;
   }
@@ -964,6 +973,9 @@
   .grid-cols-3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .grid-cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
   .grid-cols-5 {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
@@ -984,6 +996,9 @@
   }
   .flex-wrap {
     flex-wrap: wrap;
+  }
+  .place-items-center {
+    place-items: center;
   }
   .items-baseline {
     align-items: baseline;
@@ -1122,6 +1137,9 @@
   .rounded-none {
     border-radius: 0;
   }
+  .rounded-sm {
+    border-radius: var(--radius-sm);
+  }
   .rounded-xl {
     border-radius: var(--radius-xl);
   }
@@ -1202,6 +1220,12 @@
       border-color: color-mix(in oklab, var(--color-danger) 25%, transparent);
     }
   }
+  .border-danger\/30 {
+    border-color: color-mix(in srgb, #b91c1c 30%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-danger) 30%, transparent);
+    }
+  }
   .border-gray-200 {
     border-color: var(--color-gray-200);
   }
@@ -1213,6 +1237,12 @@
   }
   .border-ink {
     border-color: var(--color-ink);
+  }
+  .border-ink\/40 {
+    border-color: color-mix(in srgb, #2b2622 40%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-ink) 40%, transparent);
+    }
   }
   .border-line {
     border-color: var(--color-line);
@@ -1246,6 +1276,9 @@
   }
   .border-white {
     border-color: var(--color-white);
+  }
+  .bg-\[\#7cb48c\] {
+    background-color: #7cb48c;
   }
   .bg-amber-50 {
     background-color: var(--color-amber-50);
@@ -1336,6 +1369,9 @@
   }
   .bg-transparent {
     background-color: transparent;
+  }
+  .bg-warning {
+    background-color: var(--color-warning);
   }
   .bg-white {
     background-color: var(--color-white);
@@ -1607,6 +1643,9 @@
   .text-\[10px\] {
     font-size: 10px;
   }
+  .text-\[11\.5px\] {
+    font-size: 11.5px;
+  }
   .text-\[11px\] {
     font-size: 11px;
   }
@@ -1630,6 +1669,12 @@
   }
   .text-\[22px\] {
     font-size: 22px;
+  }
+  .text-\[34px\] {
+    font-size: 34px;
+  }
+  .text-\[44px\] {
+    font-size: 44px;
   }
   .leading-none {
     --tw-leading: 1;
@@ -2729,6 +2774,73 @@ html.keyboard-open #floating_island, html.composer-focused #floating_island, htm
     letter-spacing: var(--tracking-wide);
     color: var(--color-muted);
     text-transform: uppercase;
+  }
+  .glucose_chart {
+    display: block;
+    width: 100%;
+    overflow: visible;
+    touch-action: pan-y;
+  }
+  .glucose_line {
+    fill: none;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .glucose_axis {
+    font-size: 9.5px;
+    fill: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .glucose_tip_bg {
+    fill: var(--color-ink);
+  }
+  .glucose_tip_text {
+    fill: #fff;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .glucose_value {
+    font-weight: 800;
+    line-height: 0.9;
+    letter-spacing: -1px;
+    font-variant-numeric: tabular-nums;
+  }
+  .glucose_tile {
+    border-radius: 14px;
+    padding: 7px 8px;
+    background: rgb(255 255 255 / 0.55);
+    border: 1px solid rgb(255 255 255 / 0.8);
+  }
+  .glucose_tabs {
+    display: flex;
+    padding: 3px;
+    border-radius: 9999px;
+    background: rgb(255 255 255 / 0.55);
+    border: 1px solid rgb(255 255 255 / 0.8);
+  }
+  .glucose_tab {
+    flex: 1;
+    padding: 6px 0;
+    border-radius: 9999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--color-muted);
+    cursor: pointer;
+  }
+  .glucose_tab_on {
+    background: var(--color-ink);
+    color: #fff;
+  }
+  .glucose_fold > summary {
+    list-style: none;
+  }
+  .glucose_fold > summary::-webkit-details-marker {
+    display: none;
+  }
+  .glucose_fold[open] .glucose_fold_chev {
+    transform: rotate(180deg);
   }
   .no_spinner {
     appearance: textfield;
@@ -4813,6 +4925,24 @@ html.keyboard-open #floating_island, html.composer-focused #floating_island, htm
   }
   [data-rescue-line][data-enter] {
     animation: db-rise-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .glucose_chart_box:not(.glucose_drawn) .glucose_marker {
+    opacity: 0;
+  }
+  .glucose_drawn .glucose_marker {
+    animation: glucose-marker-in 260ms ease backwards;
+  }
+  .glucose_fold_chev {
+    display: inline-block;
+    transition: transform 200ms ease;
+  }
+}
+@keyframes glucose-marker-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
   }
 }
 @property --tw-translate-x {
