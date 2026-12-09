@@ -20,8 +20,10 @@ from DayBetes_food.errors import ValidationError
 GLUCOSE_IMPORT_MAX_BYTES = 25 * 1024 * 1024
 
 # Range of the chart and the figures (study §5, Battelino 2019).
+GLUCOSE_VERY_LOW = 54
 GLUCOSE_LOW = 70
 GLUCOSE_HIGH = 180
+GLUCOSE_VERY_HIGH = 240
 # Fewer historic readings than this in a day: no figures (§9.24, 6 h of 15 min).
 GLUCOSE_STATS_MIN_READINGS = 24
 # Two historic readings further apart than this break the line (measurement §14.3).
@@ -387,9 +389,13 @@ def trend_arrow(readings: list[CgmReading]) -> str | None:
 
 
 def glucose_level(value: int) -> str:
-    """'low', 'in' or 'high' against the range (§9.24)."""
+    """'very_low', 'low', 'in', 'high' or 'very_high' against the range (§9.24)."""
+    if value < GLUCOSE_VERY_LOW:
+        return "very_low"
     if value < GLUCOSE_LOW:
         return "low"
+    if value > GLUCOSE_VERY_HIGH:
+        return "very_high"
     if value > GLUCOSE_HIGH:
         return "high"
     return "in"

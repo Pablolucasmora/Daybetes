@@ -193,3 +193,11 @@ def test_glucose_stats_need_enough_readings():
     assert glucose_stats([100] * 23) is None
     stats = glucose_stats([60] * 6 + [100] * 12 + [200] * 6)
     assert stats.below == 0.25 and stats.in_range == 0.5 and stats.above == 0.25
+
+
+def test_glucose_level_has_four_bands_out_of_range():
+    from DayBetes_food.domain.glucose import glucose_level
+
+    assert [glucose_level(v) for v in (53, 54, 69, 70, 180, 181, 240, 241)] == [
+        "very_low", "low", "low", "in", "in", "high", "high", "very_high",
+    ]

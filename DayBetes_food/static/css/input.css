@@ -29,6 +29,12 @@
     --color-lcd-ink: #1d231d;             /* the segments of the LCD */
     --color-strip-tip: #e8b23a;           /* the test strip: the band that takes the blood */
     --color-blood: #c81e1e;               /* the blood on that band */
+    /* Glucose out of range (frontend §9.24): soft, darker with severity;
+       lows in red, highs in amber, never the red of a warning. */
+    --color-glucose-very-low: #b5473f;    /* under 54 */
+    --color-glucose-low: #d9776b;         /* 54 to 69 */
+    --color-glucose-high: #eeaa2e;        /* 181 to 240 */
+    --color-glucose-very-high: #f07f3c;   /* over 240 */
 }
 
 @layer base {

@@ -106,6 +106,10 @@
     --color-lcd-ink: #1d231d;
     --color-strip-tip: #e8b23a;
     --color-blood: #c81e1e;
+    --color-glucose-very-low: #b5473f;
+    --color-glucose-low: #d9776b;
+    --color-glucose-high: #eeaa2e;
+    --color-glucose-very-high: #f07f3c;
   }
 }
 @layer base {
@@ -1220,10 +1224,28 @@
       border-color: color-mix(in oklab, var(--color-danger) 25%, transparent);
     }
   }
-  .border-danger\/30 {
-    border-color: color-mix(in srgb, #b91c1c 30%, transparent);
+  .border-glucose-high\/40 {
+    border-color: color-mix(in srgb, #eeaa2e 40%, transparent);
     @supports (color: color-mix(in lab, red, red)) {
-      border-color: color-mix(in oklab, var(--color-danger) 30%, transparent);
+      border-color: color-mix(in oklab, var(--color-glucose-high) 40%, transparent);
+    }
+  }
+  .border-glucose-low\/40 {
+    border-color: color-mix(in srgb, #d9776b 40%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-glucose-low) 40%, transparent);
+    }
+  }
+  .border-glucose-very-high\/40 {
+    border-color: color-mix(in srgb, #f07f3c 40%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-glucose-very-high) 40%, transparent);
+    }
+  }
+  .border-glucose-very-low\/40 {
+    border-color: color-mix(in srgb, #b5473f 40%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-glucose-very-low) 40%, transparent);
     }
   }
   .border-gray-200 {
@@ -1749,6 +1771,18 @@
   }
   .text-danger {
     color: var(--color-danger);
+  }
+  .text-glucose-high {
+    color: var(--color-glucose-high);
+  }
+  .text-glucose-low {
+    color: var(--color-glucose-low);
+  }
+  .text-glucose-very-high {
+    color: var(--color-glucose-very-high);
+  }
+  .text-glucose-very-low {
+    color: var(--color-glucose-very-low);
   }
   .text-gray-300 {
     color: var(--color-gray-300);
