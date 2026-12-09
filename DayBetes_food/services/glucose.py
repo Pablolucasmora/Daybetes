@@ -1,0 +1,266 @@
+"""Glucose of a day and the LibreView import (code_conventions.md §11.2.17,
+frontend_conventions.md §9.24). The route owns the connection; the rules are in
+domain/glucose.py."""
+
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+from DayBetes_food.database.queries import (
+    list_consumed_intake_events_between,
+    list_insulin_injections_between,
+    list_portions_by_events,
+    list_study_logs,
+)
+from DayBetes_food.database.queries.glucose import (
+    insert_cgm_readings,
+    insert_pen_records,
+    has_cgm_readings,
+    list_cgm_readings,
+    list_ended_meals,
+    list_pen_injections,
+    list_pen_records,
+    replace_pen_injections,
+)
+from DayBetes_food.domain.constants import CgmReadingKind, InsulinType, PenDoseStatus, StudyLogKind
+from DayBetes_food.domain.glucose import (
+    MEAL_SPEED_SAMPLE,
+    SENSOR_WARMUP_MAX,
+    AppRapid,
+    GlucoseStats,
+    awaiting_answer,
+    carry_answers,
+    counts_as_dose,
+    estimated_meal_minutes,
+    glucose_level,
+    glucose_stats,
+    meal_speed,
+    parse_libreview_csv,
+    resolve_pen,
+    trend_arrow,
+)
+from DayBetes_food.domain.history import nutrient_totals
+
+
+@dataclass(frozen=True)
+class ImportSummary:
+    readings: int  # new ones
+    pen_records: int  # new ones
+    doses: int  # injections resolved from the whole pen history
+    skipped: int
+    ambiguous: int
+
+
+def _all_app_rapid(connection, user_id: int) -> list[AppRapid]:
+    injections = list_insulin_injections_between(
+        connection, user_id, datetime(1970, 1, 1, tzinfo=timezone.utc), datetime.now(timezone.utc) + timedelta(days=1)
+    )
+    return [
+        AppRapid(i.id, i.shot_time, Decimal(str(i.units)) if i.units is not None else None)
+        for i in injections
+        if i.insulin_type is InsulinType.RAPID
+    ]
+
+
+def import_libreview(connection, user_id: int, raw: bytes, zone_name: str) -> ImportSummary:
+    """Add the export's readings and pen rows and rebuild the pen injections,
+    all in one transaction. Raises ValidationError on a file that is not an
+    export (domain.glucose.parse_libreview_csv)."""
+    export = parse_libreview_csv(raw, zone_name)
+    try:
+        new_readings = insert_cgm_readings(connection, user_id, export.readings, zone_name)
+        new_records = insert_pen_records(connection, user_id, export.pen_records, zone_name)
+        old = list_pen_injections(connection, user_id)
+        injections = carry_answers(resolve_pen(list_pen_records(connection, user_id), _all_app_rapid(connection, user_id)), old)
+        replace_pen_injections(connection, user_id, injections, zone_name)
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    doses = sum(1 for i in injections if i.status is not PenDoseStatus.POSSIBLE_CHECK)
+    return ImportSummary(new_readings, new_records, doses, export.skipped, export.ambiguous)
+
+
+# --- A day for the chart and the list -----------------------------------------
+
+
+@dataclass(frozen=True)
+class DayReading:
+    at: datetime  # local
+    value: int
+    kind: CgmReadingKind
+
+
+@dataclass(frozen=True)
+class DayInjection:
+    at: datetime  # local
+    insulin_type: InsulinType
+    units: float | None
+    from_pen: bool  # units from the pen (matched or pen only)
+    app_id: int | None
+    pen_id: int | None
+    doubtful: bool
+    awaiting: bool  # possible check not answered: listed with "Real dose?", not drawn
+
+
+@dataclass(frozen=True)
+class DayMeal:
+    id: int
+    start: datetime  # local
+    end: datetime  # local
+    estimated_end: bool
+    title: str
+    kcal: float | None
+    carbs: float | None
+
+
+@dataclass(frozen=True)
+class DayMark:
+    """A glucometer reading or a sensor change."""
+
+    kind: str  # StudyLogKind value
+    id: int
+    at: datetime  # local
+    value: int | None = None  # glucometer mg/dL
+    warmup_end: datetime | None = None  # sensor: first reading after it, at most 2 h
+
+
+@dataclass(frozen=True)
+class GlucoseDay:
+    day: date
+    zone: str
+    start: datetime  # local midnight
+    readings: list[DayReading]
+    last: DayReading | None
+    arrow: str | None
+    level: str | None
+    stats: GlucoseStats | None
+    injections: list[DayInjection]
+    meals: list[DayMeal]
+    marks: list[DayMark]
+    has_any_reading: bool  # the user ever imported readings
+
+
+def day_bounds(day: date, zone: ZoneInfo) -> tuple[datetime, datetime]:
+    start = datetime.combine(day, datetime.min.time(), tzinfo=zone)
+    end = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=zone)
+    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+
+
+def _meal_title(event) -> str:
+    if event.name:
+        return event.name
+    if event.meal_type is not None:
+        return event.meal_type.value.replace("_", " ").capitalize()
+    return "Meal"
+
+
+def _meals(connection, user_id: int, start: datetime, end: datetime, zone: ZoneInfo) -> list[DayMeal]:
+    events = list_consumed_intake_events_between(connection, user_id, start, end)
+    if not events:
+        return []
+    portions: dict[int, list] = {}
+    for portion in list_portions_by_events(connection, user_id, [e.id for e in events]):
+        portions.setdefault(portion.destination_id, []).append(portion)
+    ended = list_ended_meals(connection, user_id, MEAL_SPEED_SAMPLE)
+    ended_portions: dict[int, list] = {}
+    for portion in list_portions_by_events(connection, user_id, [event_id for event_id, _ in ended]):
+        ended_portions.setdefault(portion.destination_id, []).append(portion)
+    speed = meal_speed(
+        [((nutrient_totals(ended_portions.get(event_id, []))["calories"] or 0.0), minutes) for event_id, minutes in ended]
+    )
+    meals = []
+    for event in events:
+        totals = nutrient_totals(portions.get(event.id, []))
+        kcal = totals["calories"]
+        carbs = totals["carbs"] if not event.is_rough else event.rough_carbs
+        begin = event.meal_time.astimezone(zone)
+        if event.ended_at is not None and event.ended_at > event.meal_time:
+            finish, estimated = event.ended_at.astimezone(zone), False
+        else:
+            finish, estimated = begin + timedelta(minutes=estimated_meal_minutes(kcal, speed)), True
+        meals.append(DayMeal(event.id, begin, finish, estimated, _meal_title(event), kcal, carbs))
+    return meals
+
+
+def _injections(connection, user_id: int, start: datetime, end: datetime, zone: ZoneInfo) -> list[DayInjection]:
+    # A margin around the day: the "app wins" check looks 30 min to each side.
+    margin = timedelta(hours=1)
+    app = list_insulin_injections_between(connection, user_id, start - margin, end + margin)
+    app_rapid_times = [i.shot_time for i in app if i.insulin_type is InsulinType.RAPID]
+    pen = list_pen_injections(connection, user_id, start, end)
+    pen_by_app = {p.insulin_injection_id: p for p in pen if p.insulin_injection_id is not None}
+    result: list[DayInjection] = []
+    for injection in app:
+        if not start <= injection.shot_time < end:
+            continue
+        matched = pen_by_app.get(injection.id)
+        result.append(
+            DayInjection(
+                at=(matched.injected_at if matched else injection.shot_time).astimezone(zone),
+                insulin_type=injection.insulin_type,
+                units=float(matched.units) if matched else injection.units,
+                from_pen=matched is not None,
+                app_id=injection.id,
+                pen_id=matched.id if matched else None,
+                doubtful=bool(matched and matched.status is PenDoseStatus.DOUBTFUL),
+                awaiting=False,
+            )
+        )
+    for injection in pen:
+        if injection.insulin_injection_id is not None and injection.insulin_injection_id in {i.id for i in app}:
+            continue
+        waiting = awaiting_answer(injection, app_rapid_times)
+        if not waiting and not counts_as_dose(injection, app_rapid_times):
+            continue
+        result.append(
+            DayInjection(
+                at=injection.injected_at.astimezone(zone),
+                insulin_type=InsulinType.RAPID,
+                units=float(injection.units),
+                from_pen=True,
+                app_id=None,
+                pen_id=injection.id,
+                doubtful=injection.status is PenDoseStatus.DOUBTFUL,
+                awaiting=waiting,
+            )
+        )
+    result.sort(key=lambda i: i.at)
+    return result
+
+
+def load_glucose_day(connection, user_id: int, day: date, zone: ZoneInfo) -> GlucoseDay:
+    start, end = day_bounds(day, zone)
+    rows = list_cgm_readings(connection, user_id, start, end)
+    readings = [DayReading(r.measured_at.astimezone(zone), r.glucose_mg_dl, r.kind) for r, _ in rows]
+    historic = [r for r, _ in rows if r.kind is CgmReadingKind.HISTORIC]
+    last_raw = max((r for r, _ in rows), key=lambda r: r.measured_at, default=None)
+    has_any = bool(rows) or has_cgm_readings(connection, user_id)
+
+    logs = list_study_logs(connection, user_id, start, end, kinds=(StudyLogKind.GLUCOMETER, StudyLogKind.SENSOR))
+    marks = []
+    for log in sorted(logs, key=lambda l: l.at):
+        at = log.at.astimezone(zone)
+        if log.kind == StudyLogKind.GLUCOMETER.value:
+            marks.append(DayMark(log.kind, log.id, at, value=int(log.values.glucose_mg_dl)))
+        else:
+            first_after = next((r.at for r in readings if r.kind is CgmReadingKind.HISTORIC and r.at > at), None)
+            limit = at + SENSOR_WARMUP_MAX
+            marks.append(DayMark(log.kind, log.id, at, warmup_end=min(first_after, limit) if first_after else limit))
+
+    last = DayReading(last_raw.measured_at.astimezone(zone), last_raw.glucose_mg_dl, last_raw.kind) if last_raw else None
+    return GlucoseDay(
+        day=day,
+        zone=zone.key,
+        start=datetime.combine(day, datetime.min.time(), tzinfo=zone),
+        readings=readings,
+        last=last,
+        arrow=trend_arrow([r for r, _ in rows]),
+        level=glucose_level(last.value) if last else None,
+        stats=glucose_stats([r.glucose_mg_dl for r in historic]),
+        injections=_injections(connection, user_id, start, end, zone),
+        meals=_meals(connection, user_id, start, end, zone),
+        marks=marks,
+        has_any_reading=has_any,
+    )

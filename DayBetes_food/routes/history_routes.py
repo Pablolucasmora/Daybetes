@@ -36,11 +36,12 @@ from DayBetes_food.domain.intake_event import RoughMealCreate
 from DayBetes_food.routes.food.helpers import _rough_error, parse_rough_form
 from DayBetes_food.routes.navigation import hx_location
 from DayBetes_food.services.intake_event import meal_type_for_time
-from DayBetes_food.time_utils import to_local
+from DayBetes_food.time_utils import current_timezone, local_now, to_local
 from starlette.responses import HTMLResponse
 from DayBetes_food.domain.history import event_day, shift_month
 from DayBetes_food.errors import AuthenticationError, AuthorizationError, NotFoundError, ValidationError
 from DayBetes_food.http_errors import app_error_response
+from DayBetes_food.services.glucose import load_glucose_day
 from DayBetes_food.services.history import load_history_day, load_month_days
 from DayBetes_food.services.intake_event import cart_preparation_to_confirm
 from DayBetes_food.time_utils import local_naive_to_utc_aware, local_today
@@ -96,7 +97,10 @@ def setup_history_routes(rt):
             days_with_meals = load_month_days(connection, int(user_id), *_month_bounds(open_day.year, open_day.month))
             chart = get_history_chart(connection, int(user_id))
             weights = _weights_up_to(connection, int(user_id), open_day)
-        return render_page(request, history_page(history_day, today, days_with_meals, chart, weights))
+            glucose_day = load_glucose_day(connection, int(user_id), open_day, current_timezone())
+        return render_page(
+            request, history_page(history_day, today, days_with_meals, chart, weights, glucose_day, local_now())
+        )
 
     @rt("/history/calendar")
     def get(request: Request, month: str = "", day: str = ""):

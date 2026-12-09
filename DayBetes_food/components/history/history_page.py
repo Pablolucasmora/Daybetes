@@ -16,9 +16,6 @@ from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.components.preparation import pill_cls
 from DayBetes_food.domain.constants import HistoryChart, MealType
 from DayBetes_food.domain.history import (
-    BAND_AFTERNOON,
-    BAND_MORNING,
-    BAND_NIGHT,
     BAR_NUTRIENTS,
     bar_widths,
     energy_shares,
@@ -27,9 +24,9 @@ from DayBetes_food.domain.history import (
     month_weeks,
     nutrient_totals,
     shift_month,
-    time_band,
 )
 from DayBetes_food.domain.intake_plate import derive_plate_name, plate_label
+from DayBetes_food.components.glucose_chart import day_list, glucose_card, history_tabs
 
 HISTORY_PATH = "/history"
 HISTORY_DAY_ID = "history_day"
@@ -41,7 +38,6 @@ _BAR_LABELS = {"carbs": "Carbs", "proteins": "Protein", "fats": "Fats"}
 _BAR_COLOR = {"carbs": "bg-macro-carbs", "proteins": "bg-macro-proteins", "fats": "bg-macro-fats"}
 _STROKE_VAR = {key: f"var(--color-macro-{key})" for key in ("carbs", "proteins", "fats")}
 _CHART_LABELS = {HistoryChart.BARS: "Bars", HistoryChart.RING: "Ring", HistoryChart.STACKED: "Stacked"}
-_BAND_LABELS = {BAND_MORNING: "Morning", BAND_AFTERNOON: "Afternoon", BAND_NIGHT: "Night"}
 _ROUND_BUTTON_CLS = (
     "w-9 h-9 rounded-full flex items-center justify-center text-lg bg-surface/70 border border-line "
     "cursor-pointer transition active:scale-95"
@@ -338,7 +334,8 @@ def ChartPicker(chart: HistoryChart, day: date):
     )
 
 
-def MacroCard(history_day, chart: HistoryChart = HistoryChart.BARS):
+def MacroCard(history_day, chart: HistoryChart = HistoryChart.BARS, hidden: bool = False):
+    """The `Macros` tab of the day card (§9.14); hidden while `Glucose` is the open tab."""
     if history_day.averages:
         legend = (
             ("▍ " if chart is HistoryChart.BARS else "")
@@ -353,12 +350,14 @@ def MacroCard(history_day, chart: HistoryChart = HistoryChart.BARS):
     else:
         body = [_bar(key, history_day) for key in BAR_NUTRIENTS]
     return Div(
-        Div(ChartPicker(chart, history_day.day), cls="flex justify-end -mt-1 -mr-1"),
+        history_tabs("macros"),
+        Div(ChartPicker(chart, history_day.day), cls="flex justify-end -mr-1"),
         *body,
         P(legend, cls="text-[11px] text-muted"),
         MorePanel(history_day),
         id=MACRO_CARD_ID,
-        cls="web_container w-full p-4 flex flex-col gap-2.5",
+        cls="web_container w-full p-4 flex flex-col gap-2.5" + (" hidden" if hidden else ""),
+        **{"data-history-panel": "macros"},
     )
 
 
@@ -444,23 +443,6 @@ def _plate_carbs(entry) -> float | None:
     return nutrient_totals(entry.portions).get("carbs")
 
 
-def MealList(history_day):
-    if not history_day.meals:
-        return Div(
-            P("Nothing logged this day", cls="text-sm text-muted text-center py-6"),
-            cls="w-full",
-        )
-    blocks = []
-    current_band = None
-    for meal in history_day.meals:
-        band = time_band(event_local_time(meal.event))
-        if band != current_band:
-            blocks.append(P(_BAND_LABELS[band], cls="web_section_label px-1 pt-2"))
-            current_band = band
-        blocks.append(MealRow(meal))
-    return Div(*blocks, cls="w-full flex flex-col gap-2")
-
-
 def CalendarMonth(year: int, month: int, open_day: date, today: date, days_with_meals: set[date]):
     """One month of the calendar pop-up; its arrows ask for the next one."""
     prev_year, prev_month = shift_month(year, month, -1)
@@ -544,14 +526,19 @@ def CalendarModal(history_day, today: date, days_with_meals: set[date]):
     )
 
 
-def HistoryDayView(history_day, today: date, days_with_meals: set[date], chart: HistoryChart, weights=()):
+def HistoryDayView(
+    history_day, today: date, days_with_meals: set[date], chart: HistoryChart, weights=(), glucose_day=None, now_local=None
+):
     """What changes with the day: swapped whole by the arrows and the calendar.
-    `weights`: (local day, kg), the oldest first (components/history/weight_trend.py)."""
+    `weights`: (local day, kg), the oldest first (components/history/weight_trend.py).
+    The day card has two tabs, `Glucose` first (§9.14, §9.24), and the list
+    holds everything of the day folded by time band."""
     return Div(
         DayHeader(history_day, today),
         WeightRow(weights, history_day.day),
-        MacroCard(history_day, chart),
-        MealList(history_day),
+        glucose_card(glucose_day, now_local, place="history"),
+        MacroCard(history_day, chart, hidden=True),
+        day_list(history_day.meals, glucose_day, now_local, MealRow, lambda meal: event_local_time(meal.event)),
         CalendarModal(history_day, today, days_with_meals),
         WeightModal(weights, history_day.day, today),
         id=HISTORY_DAY_ID,
@@ -559,9 +546,11 @@ def HistoryDayView(history_day, today: date, days_with_meals: set[date], chart: 
     )
 
 
-def history_page(history_day, today: date, days_with_meals: set[date], chart: HistoryChart, weights=()):
+def history_page(
+    history_day, today: date, days_with_meals: set[date], chart: HistoryChart, weights=(), glucose_day=None, now_local=None
+):
     return Div(
-        HistoryDayView(history_day, today, days_with_meals, chart, weights),
+        HistoryDayView(history_day, today, days_with_meals, chart, weights, glucose_day, now_local),
         # Asked for again on coming back, with the day of its URL (frontend §5).
         hx_history="false",
         cls="""
