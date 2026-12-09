@@ -106,6 +106,10 @@
     --color-lcd-ink: #1d231d;
     --color-strip-tip: #e8b23a;
     --color-blood: #c81e1e;
+    --color-glucose-very-low: #b5473f;
+    --color-glucose-low: #d9776b;
+    --color-glucose-high: #eeaa2e;
+    --color-glucose-very-high: #f07f3c;
   }
 }
 @layer base {
@@ -376,8 +380,14 @@
   .left-0 {
     left: 0px;
   }
+  .left-1 {
+    left: var(--spacing);
+  }
   .left-1\/2 {
     left: calc(1 / 2 * 100%);
+  }
+  .left-2 {
+    left: calc(var(--spacing) * 2);
   }
   .left-2\.5 {
     left: calc(var(--spacing) * 2.5);
@@ -535,6 +545,9 @@
   .-mb-1 {
     margin-bottom: calc(var(--spacing) * -1);
   }
+  .mb-0 {
+    margin-bottom: 0px;
+  }
   .mb-0\.5 {
     margin-bottom: calc(var(--spacing) * 0.5);
   }
@@ -552,6 +565,9 @@
   }
   .mb-\[3px\] {
     margin-bottom: 3px;
+  }
+  .ml-0 {
+    margin-left: 0px;
   }
   .ml-0\.5 {
     margin-left: calc(var(--spacing) * 0.5);
@@ -606,6 +622,9 @@
   }
   .aspect-\[4\/3\] {
     aspect-ratio: 4/3;
+  }
+  .h-0 {
+    height: 0px;
   }
   .h-0\.5 {
     height: calc(var(--spacing) * 0.5);
@@ -735,6 +754,9 @@
   }
   .\!w-full {
     width: 100% !important;
+  }
+  .w-0 {
+    width: 0px;
   }
   .w-0\.5 {
     width: calc(var(--spacing) * 0.5);
@@ -910,8 +932,18 @@
   .shrink-0 {
     flex-shrink: 0;
   }
+  .flex-grow {
+    flex-grow: 1;
+  }
   .grow {
     flex-grow: 1;
+  }
+  .border-collapse {
+    border-collapse: collapse;
+  }
+  .-translate-x-1 {
+    --tw-translate-x: calc(var(--spacing) * -1);
+    translate: var(--tw-translate-x) var(--tw-translate-y);
   }
   .-translate-x-1\/2 {
     --tw-translate-x: calc(calc(1 / 2 * 100%) * -1);
@@ -919,6 +951,10 @@
   }
   .translate-x-20 {
     --tw-translate-x: calc(var(--spacing) * 20);
+    translate: var(--tw-translate-x) var(--tw-translate-y);
+  }
+  .-translate-y-1 {
+    --tw-translate-y: calc(var(--spacing) * -1);
     translate: var(--tw-translate-x) var(--tw-translate-y);
   }
   .-translate-y-1\/2 {
@@ -1056,6 +1092,9 @@
   }
   .gap-6 {
     gap: calc(var(--spacing) * 6);
+  }
+  .gap-x-1 {
+    column-gap: var(--spacing);
   }
   .gap-x-1\.5 {
     column-gap: calc(var(--spacing) * 1.5);
@@ -1220,10 +1259,40 @@
       border-color: color-mix(in oklab, var(--color-danger) 25%, transparent);
     }
   }
-  .border-danger\/30 {
-    border-color: color-mix(in srgb, #b91c1c 30%, transparent);
+  .border-glucose-high {
+    border-color: var(--color-glucose-high);
+  }
+  .border-glucose-high\/40 {
+    border-color: color-mix(in srgb, #eeaa2e 40%, transparent);
     @supports (color: color-mix(in lab, red, red)) {
-      border-color: color-mix(in oklab, var(--color-danger) 30%, transparent);
+      border-color: color-mix(in oklab, var(--color-glucose-high) 40%, transparent);
+    }
+  }
+  .border-glucose-low {
+    border-color: var(--color-glucose-low);
+  }
+  .border-glucose-low\/40 {
+    border-color: color-mix(in srgb, #d9776b 40%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-glucose-low) 40%, transparent);
+    }
+  }
+  .border-glucose-very-high {
+    border-color: var(--color-glucose-very-high);
+  }
+  .border-glucose-very-high\/40 {
+    border-color: color-mix(in srgb, #f07f3c 40%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-glucose-very-high) 40%, transparent);
+    }
+  }
+  .border-glucose-very-low {
+    border-color: var(--color-glucose-very-low);
+  }
+  .border-glucose-very-low\/40 {
+    border-color: color-mix(in srgb, #b5473f 40%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-glucose-very-low) 40%, transparent);
     }
   }
   .border-gray-200 {
@@ -1339,6 +1408,9 @@
   }
   .bg-macro-proteins {
     background-color: var(--color-macro-proteins);
+  }
+  .bg-page {
+    background-color: var(--color-page);
   }
   .bg-page\/35 {
     background-color: color-mix(in srgb, #fbf8f3 35%, transparent);
@@ -1538,6 +1610,9 @@
   .pr-12 {
     padding-right: calc(var(--spacing) * 12);
   }
+  .pb-0 {
+    padding-bottom: 0px;
+  }
   .pb-0\.5 {
     padding-bottom: calc(var(--spacing) * 0.5);
   }
@@ -1567,6 +1642,9 @@
   }
   .pl-1 {
     padding-left: var(--spacing);
+  }
+  .pl-2 {
+    padding-left: calc(var(--spacing) * 2);
   }
   .pl-2\.5 {
     padding-left: calc(var(--spacing) * 2.5);
@@ -1749,6 +1827,18 @@
   }
   .text-danger {
     color: var(--color-danger);
+  }
+  .text-glucose-high {
+    color: var(--color-glucose-high);
+  }
+  .text-glucose-low {
+    color: var(--color-glucose-low);
+  }
+  .text-glucose-very-high {
+    color: var(--color-glucose-very-high);
+  }
+  .text-glucose-very-low {
+    color: var(--color-glucose-very-low);
   }
   .text-gray-300 {
     color: var(--color-gray-300);
@@ -4931,10 +5021,48 @@ html.keyboard-open #floating_island, html.composer-focused #floating_island, htm
   }
   .glucose_drawn .glucose_marker {
     animation: glucose-marker-in 260ms ease backwards;
+    animation-delay: var(--glucose-at, 0ms);
+  }
+  .glucose_drawn .glucose_dose, .glucose_drawn .glucose_dose_touch {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: glucose-dose-in 340ms cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards;
+    animation-delay: var(--glucose-at, 0ms);
+  }
+  .glucose_drawn .glucose_dose_touch {
+    animation-delay: calc(var(--glucose-at, 0ms) + 300ms);
+  }
+  .glucose_drawn .glucose_dose_line {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: glucose-dose-line-in 280ms ease-out backwards;
+    animation-delay: calc(var(--glucose-at, 0ms) + 90ms);
   }
   .glucose_fold_chev {
     display: inline-block;
     transition: transform 200ms ease;
+  }
+}
+@keyframes glucose-dose-in {
+  from {
+    opacity: 0;
+    scale: 0.4;
+    translate: 0 5px;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    translate: 0 0;
+  }
+}
+@keyframes glucose-dose-line-in {
+  from {
+    opacity: 0;
+    scale: 1 0;
+  }
+  to {
+    opacity: 1;
+    scale: 1 1;
   }
 }
 @keyframes glucose-marker-in {

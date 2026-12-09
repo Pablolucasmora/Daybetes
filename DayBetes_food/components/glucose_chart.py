@@ -12,7 +12,14 @@ from datetime import datetime
 from fasthtml.common import *
 
 from DayBetes_food.domain.constants import CgmReadingKind, InsulinType, StudyLogKind
-from DayBetes_food.domain.glucose import CGM_GAP_MINUTES, GLUCOSE_HIGH, GLUCOSE_LOW, glucose_level
+from DayBetes_food.domain.glucose import (
+    CGM_GAP_MINUTES,
+    GLUCOSE_HIGH,
+    GLUCOSE_LOW,
+    GLUCOSE_VERY_HIGH,
+    GLUCOSE_VERY_LOW,
+    glucose_level,
+)
 from DayBetes_food.domain.history import BAND_AFTERNOON, BAND_MORNING, BAND_NIGHT, time_band
 
 GLUCOSE_CARD_ID = "glucose_card"
@@ -127,6 +134,27 @@ def _value_at(points: list[tuple[float, int]], hours: float) -> float | None:
     return None
 
 
+# Colours of a value out of range (§9.24), darker with severity.
+_LEVEL_FILL = {
+    "very_low": "var(--color-glucose-very-low)",
+    "low": "var(--color-glucose-low)",
+    "high": "var(--color-glucose-high)",
+    "very_high": "var(--color-glucose-very-high)",
+}
+_LEVEL_TEXT = {
+    "very_low": "text-glucose-very-low",
+    "low": "text-glucose-low",
+    "high": "text-glucose-high",
+    "very_high": "text-glucose-very-high",
+}
+_LEVEL_PILL = {
+    "very_low": "text-glucose-very-low border-glucose-very-low/40",
+    "low": "text-glucose-low border-glucose-low/40",
+    "high": "text-glucose-high border-glucose-high/40",
+    "very_high": "text-glucose-very-high border-glucose-very-high/40",
+}
+
+
 def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: float | None = None) -> tuple[str, dict]:
     """The SVG and the data the scrub needs (static/js/glucose_chart.js)."""
     points = _line_points(glucose_day)
@@ -139,10 +167,14 @@ def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: fl
         f'<svg class="glucose_chart" viewBox="0 0 {frame.w:g} {frame.h:g}" role="img" aria-label="Glucose of the day">',
         "<defs>",
         f'<linearGradient id="{uid}r" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="{_f(pt)}" y2="{_f(pb)}">'
-        f'<stop offset="{stop(GLUCOSE_HIGH + 1):.3f}" stop-color="var(--color-warning)"/>'
+        f'<stop offset="{stop(GLUCOSE_VERY_HIGH + 1):.3f}" stop-color="var(--color-glucose-very-high)"/>'
+        f'<stop offset="{stop(GLUCOSE_VERY_HIGH - 1):.3f}" stop-color="var(--color-glucose-high)"/>'
+        f'<stop offset="{stop(GLUCOSE_HIGH + 1):.3f}" stop-color="var(--color-glucose-high)"/>'
         f'<stop offset="{stop(GLUCOSE_HIGH - 1):.3f}" stop-color="{_INK}"/>'
         f'<stop offset="{stop(GLUCOSE_LOW + 1):.3f}" stop-color="{_INK}"/>'
-        f'<stop offset="{stop(GLUCOSE_LOW - 1):.3f}" stop-color="var(--color-danger)"/></linearGradient>',
+        f'<stop offset="{stop(GLUCOSE_LOW - 1):.3f}" stop-color="var(--color-glucose-low)"/>'
+        f'<stop offset="{stop(GLUCOSE_VERY_LOW + 1):.3f}" stop-color="var(--color-glucose-low)"/>'
+        f'<stop offset="{stop(GLUCOSE_VERY_LOW - 1):.3f}" stop-color="var(--color-glucose-very-low)"/></linearGradient>',
         f'<linearGradient id="{uid}e" x1="0" x2="1"><stop offset="0" stop-color="var(--color-macro-carbs)" stop-opacity=".3"/>'
         f'<stop offset=".6" stop-color="var(--color-macro-carbs)" stop-opacity=".22"/>'
         f'<stop offset="1" stop-color="var(--color-macro-carbs)" stop-opacity="0"/></linearGradient>',
@@ -197,7 +229,8 @@ def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: fl
         basal = injection.insulin_type is InsulinType.BASAL
         lane = lane_basal if basal else lane_rapid
         dash = ' stroke-dasharray="2 3"' if basal or not injection.from_pen or value is None else ""
-        s.append(f'<line class="glucose_marker" x1="{_f(frame.x(t))}" x2="{_f(frame.x(t))}" y1="{_f(lane - 8)}" '
+        s.append(f'<line class="glucose_marker glucose_dose_line" x1="{_f(frame.x(t))}" x2="{_f(frame.x(t))}" '
+                 f'y1="{_f(lane - 8)}" '
                  f'y2="{_f(top)}" stroke="{_INK}" stroke-opacity="{".3" if basal else ".42"}" stroke-width="1"{dash}/>')
 
     if points:
@@ -211,7 +244,8 @@ def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: fl
             t = _hours(glucose_day, injection.at)
             value = _value_at(points, t)
             if value is not None:
-                s.append(f'<circle class="glucose_marker" cx="{_f(frame.x(t))}" cy="{_f(frame.y(value))}" r="2.6" '
+                s.append(f'<circle class="glucose_marker glucose_dose_touch" cx="{_f(frame.x(t))}" '
+                         f'cy="{_f(frame.y(value))}" r="2.6" '
                          f'fill="#fff" stroke="{_INK}" stroke-width="1.4"/>')
     s.append("</g>")
 
@@ -243,23 +277,36 @@ def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: fl
                  f'<text x="{_f(frame.x(a) + w + 3)}" y="{_f(lane_meal + 3.5)}" font-size="9.5" font-weight="600" '
                  f'fill="{_INK}">{carbs}</text></g>')
     for insulin_type, lane in ((InsulinType.RAPID, lane_rapid), (InsulinType.BASAL, lane_basal)):
+        in_lane = [i for i in drawn if i.insulin_type is insulin_type]
+        centres = [frame.x(_hours(glucose_day, i.at)) for i in in_lane]
         lane_end = -1e9
-        for injection in (i for i in drawn if i.insulin_type is insulin_type):
+        for index, injection in enumerate(in_lane):
             label = "?" if injection.units is None else f"{injection.units:g}U"
             basal = insulin_type is InsulinType.BASAL
             pw = len(label) * 6 + 10
-            px = max(frame.x(_hours(glucose_day, injection.at)) - pw / 2, lane_end + 3)
+            cx = centres[index]
+            px = min(max(cx - pw / 2, 0), frame.w - pw)
+            crowded = px < lane_end + 3 or any(
+                px - 4 <= other <= px + pw + 4 for j, other in enumerate(centres) if j != index
+            )
+            if crowded:
+                # The pill would step on another dose of its lane: a dot, the
+                # units in the scrub and in the day list (§9.24).
+                s.append(f'<circle class="glucose_marker glucose_dose" cx="{_f(cx)}" cy="{_f(lane)}" r="3" '
+                         f'fill="{"#fff" if basal else _INK}" stroke="{_INK}" '
+                         f'stroke-opacity="{".45" if basal else "0"}"/>')
+                continue
             lane_end = px + pw
-            s.append(f'<g class="glucose_marker" transform="translate({_f(px)},{_f(lane)})">'
+            s.append(f'<g transform="translate({_f(px)},{_f(lane)})"><g class="glucose_marker glucose_dose">'
                      f'<rect y="-7" width="{pw}" height="14" rx="7" fill="{"#fff" if basal else _INK}" stroke="{_INK}" '
                      f'stroke-opacity="{".35" if basal else "0"}"/><text x="{pw / 2:g}" y="3.3" text-anchor="middle" '
-                     f'font-size="9" font-weight="700" fill="{_INK if basal else "#fff"}">{label}</text></g>')
+                     f'font-size="9" font-weight="700" fill="{_INK if basal else "#fff"}">{label}</text></g></g>')
 
     s.append(f'<line x1="{frame.pad_l:g}" x2="{_f(frame.w - frame.pad_r)}" y1="{_f(pb + 4)}" y2="{_f(pb + 4)}" '
              f'stroke="{_INK}" stroke-opacity=".08"/>')
     if glucose_day.last is not None and points:
         t, v = points[-1]
-        colour = {"low": "var(--color-danger)", "high": "var(--color-warning)"}.get(glucose_level(v), _INK)
+        colour = _LEVEL_FILL.get(glucose_level(v), _INK)
         s.append(f'<circle class="glucose_marker" cx="{_f(frame.x(t))}" cy="{_f(frame.y(v))}" r="4" fill="{colour}" '
                  'stroke="#fff" stroke-width="2"/>')
     for hour in range(0, 25, 6):
@@ -279,6 +326,11 @@ def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: fl
         "points": [[round(t, 4), v] for t, v in points],
         "warmups": warmups,
         "gap": CGM_GAP_MINUTES / 60,
+        "doses": [
+            [round(_hours(glucose_day, i.at), 4), "?" if i.units is None else f"{i.units:g}U",
+             "basal" if i.insulin_type is InsulinType.BASAL else "rapid"]
+            for i in drawn
+        ],
     }
     return "".join(s), data
 
@@ -299,7 +351,7 @@ def _now_block(glucose_day, now_local: datetime, *, big: bool):
     if last is None:
         text = "No sensor data yet" if not glucose_day.has_any_reading else "No sensor data this day"
         return Div(P(text, cls="text-xs text-muted"), cls="glucose_now")
-    colour = {"low": "text-danger", "high": "text-warning"}.get(glucose_day.level, "text-ink")
+    colour = _LEVEL_TEXT.get(glucose_day.level, "text-ink")
     when = last.at.strftime("%H:%M")
     if last.at.date() == now_local.date():
         when += " · " + _ago((now_local - last.at).total_seconds() / 60)
@@ -363,7 +415,7 @@ def _stat_tiles(glucose_day):
         Div(
             tile(pct(stats.in_range), "in range"),
             tile(f"{stats.average:.0f}", "average"),
-            tile(pct(stats.below), "below 70", "text-danger"),
+            tile(pct(stats.below), "below 70", "text-glucose-low"),
             tile(pct(stats.cv), "variability"),
             cls="grid grid-cols-4 gap-1.5",
         ),
@@ -398,7 +450,9 @@ def glucose_card(glucose_day, now_local: datetime, *, place: str):
     tall = place == "history"
     svg, data = glucose_svg(glucose_day, tall=tall, scrub=tall, uid=f"g{place}", now_hours=now_hours)
     refresh = f"/glucose/card?day={glucose_day.day.isoformat()}&place={place}"
-    chart = Div(NotStr(svg), cls="glucose_chart_box", data_glucose_chart=json.dumps(data))
+    # In the History a finger on the chart reads it, so it does not turn the page (frontend §13).
+    swipe = {"data-no-swipe": "true"} if tall else {}
+    chart = Div(NotStr(svg), cls="glucose_chart_box", data_glucose_chart=json.dumps(data), **swipe)
     if place == "home":
         return Div(
             Div(P("Glucose", cls="web_section_label"), _import_chip(), cls="flex items-center justify-between"),
@@ -472,7 +526,7 @@ def _injection_row(injection):
 def _mark_row(mark):
     if mark.kind == StudyLogKind.GLUCOMETER.value:
         level = glucose_level(mark.value)
-        colour = {"low": "text-danger border-danger/30", "high": "text-warning border-warning/30"}.get(level, "")
+        colour = _LEVEL_PILL.get(level, "")
         icon, title, pill = _DROP_ICON, "Glucometer", Span(f"{mark.value} mg/dL", cls=f"{_PILL_CLS} {colour}")
     else:
         icon, title, pill = _SENSOR_ICON, "New sensor", None

@@ -29,6 +29,12 @@
     --color-lcd-ink: #1d231d;             /* the segments of the LCD */
     --color-strip-tip: #e8b23a;           /* the test strip: the band that takes the blood */
     --color-blood: #c81e1e;               /* the blood on that band */
+    /* Glucose out of range (frontend §9.24): soft, darker with severity;
+       lows in red, highs in amber, never the red of a warning. */
+    --color-glucose-very-low: #b5473f;    /* under 54 */
+    --color-glucose-low: #d9776b;         /* 54 to 69 */
+    --color-glucose-high: #eeaa2e;        /* 181 to 240 */
+    --color-glucose-very-high: #f07f3c;   /* over 240 */
 }
 
 @layer base {
@@ -2211,10 +2217,53 @@ html.composer-focused #floating_island * {
     }
     .glucose_drawn .glucose_marker {
         animation: glucose-marker-in 260ms ease backwards;
+        animation-delay: var(--glucose-at, 0ms);
+    }
+    /* A dose comes in as the line reaches its hour: the pill (or dot) pops
+       up, its line grows to the curve, then the touch point shows. */
+    .glucose_drawn .glucose_dose,
+    .glucose_drawn .glucose_dose_touch {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: glucose-dose-in 340ms cubic-bezier(0.2, 0.9, 0.3, 1.25) backwards;
+        animation-delay: var(--glucose-at, 0ms);
+    }
+    .glucose_drawn .glucose_dose_touch {
+        animation-delay: calc(var(--glucose-at, 0ms) + 300ms);
+    }
+    .glucose_drawn .glucose_dose_line {
+        transform-box: fill-box;
+        transform-origin: 50% 100%;
+        animation: glucose-dose-line-in 280ms ease-out backwards;
+        animation-delay: calc(var(--glucose-at, 0ms) + 90ms);
     }
     .glucose_fold_chev {
         display: inline-block;
         transition: transform 200ms ease;
+    }
+}
+
+@keyframes glucose-dose-in {
+    from {
+        opacity: 0;
+        scale: 0.4;
+        translate: 0 5px;
+    }
+    to {
+        opacity: 1;
+        scale: 1;
+        translate: 0 0;
+    }
+}
+
+@keyframes glucose-dose-line-in {
+    from {
+        opacity: 0;
+        scale: 1 0;
+    }
+    to {
+        opacity: 1;
+        scale: 1 1;
     }
 }
 

@@ -3,7 +3,7 @@
 //   at the pace of the hours, so it goes on across the gaps (frontend §10).
 //   Markers fade in as it passes.
 // - In the History, a finger on the chart shows "value · HH:MM" at that point,
-//   or "New sensor · warming up" inside a warm-up.
+//   or "New sensor · warming up" inside a warm-up, plus a dose within 10 min.
 // - The Glucose / Macros tabs of the History card, page only.
 // - `glucoseImported` (HX-Trigger of the import and of "Real dose?"): gives the
 //   notice and repaints every card with `data-glucose-refresh`; in the History
@@ -53,10 +53,15 @@
     svg.appendChild(clip);
     path.setAttribute("clip-path", "url(#" + id + ")");
 
+    // Where each marker is on screen, in chart units: getBBox() would miss the
+    // translate of a pill's group.
+    var frame = svg.getBoundingClientRect();
+    var unit = (data.w || frame.width) / frame.width;
     svg.querySelectorAll(".glucose_marker").forEach(function (marker) {
-      var box2 = marker.getBBox();
-      var share = Math.min(Math.max((box2.x + box2.width / 2 - left) / full, 0), 1);
-      marker.style.animationDelay = Math.round(share * DRAW_MS) + "ms";
+      var at = marker.getBoundingClientRect();
+      var centre = (at.left + at.width / 2 - frame.left) * unit;
+      var share = Math.min(Math.max((centre - left) / full, 0), 1);
+      marker.style.setProperty("--glucose-at", Math.round(share * DRAW_MS) + "ms");
     });
     box.classList.add("glucose_drawn");
 
@@ -115,6 +120,12 @@
         }
         X = x(best[0]); Y = y(best[1]); label = best[1] + " · " + hhmm(best[0]);
       }
+      // A dose within 10 min of the finger, as its dot may carry no units.
+      var dose = null;
+      (data.doses || []).forEach(function (d) {
+        if (Math.abs(d[0] - t) <= 1 / 6 && (dose === null || Math.abs(d[0] - t) < Math.abs(dose[0] - t))) dose = d;
+      });
+      if (dose) label += " · " + dose[1] + " " + dose[2];
       tip.style.display = "";
       line.setAttribute("x1", X); line.setAttribute("x2", X);
       dot.style.display = Y === null ? "none" : "";
