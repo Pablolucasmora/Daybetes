@@ -229,7 +229,8 @@ def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: fl
         basal = injection.insulin_type is InsulinType.BASAL
         lane = lane_basal if basal else lane_rapid
         dash = ' stroke-dasharray="2 3"' if basal or not injection.from_pen or value is None else ""
-        s.append(f'<line class="glucose_marker" x1="{_f(frame.x(t))}" x2="{_f(frame.x(t))}" y1="{_f(lane - 8)}" '
+        s.append(f'<line class="glucose_marker glucose_dose_line" x1="{_f(frame.x(t))}" x2="{_f(frame.x(t))}" '
+                 f'y1="{_f(lane - 8)}" '
                  f'y2="{_f(top)}" stroke="{_INK}" stroke-opacity="{".3" if basal else ".42"}" stroke-width="1"{dash}/>')
 
     if points:
@@ -243,7 +244,8 @@ def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: fl
             t = _hours(glucose_day, injection.at)
             value = _value_at(points, t)
             if value is not None:
-                s.append(f'<circle class="glucose_marker" cx="{_f(frame.x(t))}" cy="{_f(frame.y(value))}" r="2.6" '
+                s.append(f'<circle class="glucose_marker glucose_dose_touch" cx="{_f(frame.x(t))}" '
+                         f'cy="{_f(frame.y(value))}" r="2.6" '
                          f'fill="#fff" stroke="{_INK}" stroke-width="1.4"/>')
     s.append("</g>")
 
@@ -290,15 +292,15 @@ def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: fl
             if crowded:
                 # The pill would step on another dose of its lane: a dot, the
                 # units in the scrub and in the day list (§9.24).
-                s.append(f'<circle class="glucose_marker" cx="{_f(cx)}" cy="{_f(lane)}" r="3" '
+                s.append(f'<circle class="glucose_marker glucose_dose" cx="{_f(cx)}" cy="{_f(lane)}" r="3" '
                          f'fill="{"#fff" if basal else _INK}" stroke="{_INK}" '
                          f'stroke-opacity="{".45" if basal else "0"}"/>')
                 continue
             lane_end = px + pw
-            s.append(f'<g class="glucose_marker" transform="translate({_f(px)},{_f(lane)})">'
+            s.append(f'<g transform="translate({_f(px)},{_f(lane)})"><g class="glucose_marker glucose_dose">'
                      f'<rect y="-7" width="{pw}" height="14" rx="7" fill="{"#fff" if basal else _INK}" stroke="{_INK}" '
                      f'stroke-opacity="{".35" if basal else "0"}"/><text x="{pw / 2:g}" y="3.3" text-anchor="middle" '
-                     f'font-size="9" font-weight="700" fill="{_INK if basal else "#fff"}">{label}</text></g>')
+                     f'font-size="9" font-weight="700" fill="{_INK if basal else "#fff"}">{label}</text></g></g>')
 
     s.append(f'<line x1="{frame.pad_l:g}" x2="{_f(frame.w - frame.pad_r)}" y1="{_f(pb + 4)}" y2="{_f(pb + 4)}" '
              f'stroke="{_INK}" stroke-opacity=".08"/>')
