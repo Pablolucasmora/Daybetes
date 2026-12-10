@@ -25,6 +25,12 @@
     --color-macro-carbs: #e8a77f;         /* history bars (frontend §8, §9.14) */
     --color-macro-proteins: #7fb6c9;
     --color-macro-fats: #e3be6a;
+    /* Sport and sleep (frontend §9.24, §9.25). */
+    --color-sport: #5f9e78;
+    --color-sport-deep: #3f7d59;          /* icons and text */
+    --color-sport-soft: #a3c9b1;          /* active without a workout; the usual range */
+    --color-sleep-deep: #4f8aa8;          /* the moon; its shade is ice-deep */
+    --color-heart: #c98d86;               /* heart rate of a workout */
     --color-lcd: #c3ccbe;                 /* its LCD, unlit */
     --color-lcd-ink: #1d231d;             /* the segments of the LCD */
     --color-strip-tip: #e8b23a;           /* the test strip: the band that takes the blood */
@@ -378,7 +384,7 @@ html.composer-focused #floating_island * {
         background: rgb(255 255 255 / 0.55);
         border: 1px solid rgb(255 255 255 / 0.8);
     }
-    /* Glucose / Macros of the History card (§9.14). */
+    /* Glucose / Macros / Fitness of the History card (§9.14). */
     .glucose_tabs {
         display: flex;
         padding: 3px;
@@ -1705,11 +1711,12 @@ html.composer-focused #floating_island * {
     }
     .weight_chart:has(input[value="7"]:checked) [data-range="7"],
     .weight_chart:has(input[value="30"]:checked) [data-range="30"],
-    .weight_chart:has(input[value="90"]:checked) [data-range="90"] {
+    .weight_chart:has(input[value="90"]:checked) [data-range="90"],
+    .weight_chart:has(input[value="all"]:checked) [data-range="all"] {
       @apply flex flex-col gap-2;
     }
     .weight_pills {
-      @apply grid grid-cols-3 gap-1 rounded-full bg-control p-1;
+      @apply grid grid-cols-4 gap-1 rounded-full bg-control p-1;
     }
     .weight_pill {
       @apply cursor-pointer rounded-full py-1.5 text-center text-xs font-semibold text-muted transition-colors;

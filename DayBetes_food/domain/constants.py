@@ -536,6 +536,67 @@ class PenDoseStatus(str, Enum):
     DOUBTFUL = "doubtful"  # the purge rules cannot tell; it still counts
     POSSIBLE_CHECK = "possible_check"  # lone <= 0.5 U: counts only once confirmed
 
+
+@unique
+class WorkoutKind(str, Enum):
+    """Kind of a workout (measurement §14.5). The script that cleans the export
+    (scripts/health/clean_health.py) writes these same values."""
+
+    RUNNING = "running"
+    WALKING = "walking"
+    HIKING = "hiking"
+    CYCLING = "cycling"
+    SWIMMING = "swimming"
+    STRENGTH = "strength"
+    HIIT = "hiit"
+    TENNIS = "tennis"
+    PADEL = "padel"  # never from the watch, which has no padel: written by hand
+    TABLE_TENNIS = "table_tennis"
+    RACKET = "racket"  # any other
+    FOOTBALL = "football"
+    BASKETBALL = "basketball"
+    VOLLEYBALL = "volleyball"
+    TEAM_SPORT = "team_sport"  # any other
+    MIND_BODY = "mind_body"
+    DANCE = "dance"
+    DIVING = "diving"
+    CHORES = "chores"  # never from the watch: what an active stretch often was
+    OTHER = "other"
+
+
+@unique
+class WorkoutOrigin(str, Enum):
+    """Who wrote a workout (code §11.2.18)."""
+
+    IMPORTED = "imported"
+    NAMED = "named"  # an active stretch the user gave a name
+    MANUAL = "manual"  # without the watch
+
+
+@unique
+class WorkoutSource(str, Enum):
+    """Where an imported workout was recorded."""
+
+    WATCH = "watch"
+    BEVEL = "bevel"
+
+
+@unique
+class StopAnswer(str, Enum):
+    """What the user said of a stop found inside a workout (measurement §14.5)."""
+
+    ACCEPTED = "accepted"  # it was not the workout: trimmed, or a pause
+    REJECTED = "rejected"  # it was: nothing changes
+
+
+@unique
+class SleepKind(str, Enum):
+    """A night or a nap (measurement §14.5)."""
+
+    NIGHT = "night"
+    NAP = "nap"
+
+
 NOVA_MIN, NOVA_MAX = 1, 4
 YUKA_MIN, YUKA_MAX = 0, 100
 

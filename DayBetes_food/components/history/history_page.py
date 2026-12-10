@@ -26,6 +26,7 @@ from DayBetes_food.domain.history import (
     shift_month,
 )
 from DayBetes_food.domain.intake_plate import derive_plate_name, plate_label
+from DayBetes_food.components.fitness import fitness_panel
 from DayBetes_food.components.glucose_chart import day_list, glucose_card, history_tabs
 
 HISTORY_PATH = "/history"
@@ -527,17 +528,20 @@ def CalendarModal(history_day, today: date, days_with_meals: set[date]):
 
 
 def HistoryDayView(
-    history_day, today: date, days_with_meals: set[date], chart: HistoryChart, weights=(), glucose_day=None, now_local=None
+    history_day, today: date, days_with_meals: set[date], chart: HistoryChart, weights=(), glucose_day=None, now_local=None,
+    fitness_day=None,
 ):
     """What changes with the day: swapped whole by the arrows and the calendar.
     `weights`: (local day, kg), the oldest first (components/history/weight_trend.py).
-    The day card has two tabs, `Glucose` first (§9.14, §9.24), and the list
-    holds everything of the day folded by time band."""
+    The day card has three tabs, `Glucose` first (§9.14, §9.24), and the list
+    holds everything of the day folded by time band; `Fitness` (§9.25) has its
+    own cards instead of the list."""
     return Div(
         DayHeader(history_day, today),
         WeightRow(weights, history_day.day),
         glucose_card(glucose_day, now_local, place="history"),
         MacroCard(history_day, chart, hidden=True),
+        fitness_panel(fitness_day, glucose_day, now_local, history_tabs("fitness")),
         day_list(history_day.meals, glucose_day, now_local, MealRow, lambda meal: event_local_time(meal.event)),
         CalendarModal(history_day, today, days_with_meals),
         WeightModal(weights, history_day.day, today),
@@ -547,10 +551,11 @@ def HistoryDayView(
 
 
 def history_page(
-    history_day, today: date, days_with_meals: set[date], chart: HistoryChart, weights=(), glucose_day=None, now_local=None
+    history_day, today: date, days_with_meals: set[date], chart: HistoryChart, weights=(), glucose_day=None, now_local=None,
+    fitness_day=None,
 ):
     return Div(
-        HistoryDayView(history_day, today, days_with_meals, chart, weights, glucose_day, now_local),
+        HistoryDayView(history_day, today, days_with_meals, chart, weights, glucose_day, now_local, fitness_day),
         # Asked for again on coming back, with the day of its URL (frontend §5).
         hx_history="false",
         cls="""

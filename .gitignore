@@ -12,6 +12,8 @@ venv/
 *.csv
 !scripts/ciqual/*.csv
 *.xlsx
+# Cleaned watch data (scripts/health/clean_health.py)
+daybetes_health_*.json.gz
 
 # Python temporary files
 __pycache__/

@@ -1645,6 +1645,12 @@ La clasificación de cada tabla se declara en este registro, que es el sitio ún
 | `study_period`, `context_event`, `daily_log`, `body_weight`, `medication_intake`, `sensor_change`, `glucometer_reading`, `study_note` | **Non-archivable** y privadas: los registros del estudio de un usuario. Contrato completo en §11.2.15. | Físico, solo su propietario, y `CASCADE` desde `users`. | Decisión del usuario (2026-12-02), `study_conventions.md` §6.3. |
 | `cgm_reading` | **Historical** y privada: las lecturas del sensor importadas de LibreView, datos originales. Non-archivable. Contrato completo en §11.2.17. | Solo `CASCADE` desde `users`; ninguna ruta la borra. | Decisión del usuario (2026-12-09), `measurement_conventions.md` §14.3. |
 | `pen_record` | **Historical** y privada: cada fila del boli del CSV, tal cual. Non-archivable. Contrato completo en §11.2.17. | Solo `CASCADE` desde `users`; ninguna ruta la borra. | Decisión del usuario (2026-12-09), `study_conventions.md` §4.2. |
+| `health_import` | **Historical** y privada: cada importación de los datos del reloj. Non-archivable. Contrato completo en §11.2.18. | Solo `CASCADE` desde `users`; ninguna ruta la borra. | Decisión del usuario (2026-12-10), `measurement_conventions.md` §14.5. |
+| `timezone_change` | **Derivada** y privada, salvo la hora que corrige el usuario. Contrato completo en §11.2.18. | Físico: se rehace en cada importación del reloj; `CASCADE` desde `users`. | Decisión del usuario (2026-12-10), `measurement_conventions.md` §14.6. |
+| `workout` | **Historical** y privada: los entrenos del reloj y los que apunta el usuario. Contrato completo en §11.2.18. | Los importados se ocultan (`is_hidden`); los del usuario se borran del todo. `CASCADE` desde `users`. | Decisión del usuario (2026-12-10). |
+| `imported_weight` | **Derivada** y privada: los pesos de Apple Salud ya leídos, para que cada uno entre una sola vez. Contrato completo en §11.2.18. | Solo `CASCADE` desde `users`; borrar el peso deja la fila con `weight_id` vacío. | Decisión del usuario (2026-12-10), `measurement_conventions.md` §14.5. |
+| `workout_stop` | **Derivada** y privada, salvo la respuesta del usuario: los tramos en los que un entreno quizá no seguía. Contrato completo en §11.2.18. | Las filas sin responder se rehacen en cada importación; `CASCADE` desde su entreno. | Decisión del usuario (2026-12-10), `measurement_conventions.md` §14.5. |
+| `workout_minute`, `sleep_session`, `body_interval`, `body_day` | **Derivadas** y privadas: salen de la exportación de Apple Salud. Contrato completo en §11.2.18. | Físico: se rehacen enteras para el periodo que cubre cada importación; `CASCADE` desde `users` (y `workout_minute`, desde su entreno). | Decisión del usuario (2026-12-10), `measurement_conventions.md` §14.5. |
 | `pen_injection` | **Derivada** y privada: los pinchazos que salen de `pen_record`. Contrato completo en §11.2.17. | Físico: se rehace entera en cada importación; `CASCADE` desde `users`. | Decisión del usuario (2026-12-09), `study_conventions.md` §4.2. |
 
 #### 11.2.2 Contrato de ciclo de vida de `catalog`
@@ -1932,15 +1938,38 @@ Decisión del usuario del 2026-12-03 (`frontend_conventions.md` §9.23). Las mar
 
 #### 11.2.17 Contrato de la glucosa del sensor y del boli
 
-Decisiones D1 y D2 del usuario del 2026-12-09 (`measurement_conventions.md` §14.2–§14.3, `study_conventions.md` §4.2). Tres tablas que llena la importación del CSV de LibreView (`services/glucose_import.py`); nada más las escribe.
+Decisiones D1 y D2 del usuario del 2026-12-09 (`measurement_conventions.md` §14.2–§14.3, `study_conventions.md` §4.2). Tres tablas que llena la importación del CSV de LibreView (`services/glucose.py`); aparte de ella solo las escribe la recolocación por zona horaria (§11.2.18).
 
 - **Propietario.** `users_id`, `NOT NULL`, propietario y actor; en Python, `user_id`. Privadas: solo su propietario las lee, con la condición en el SQL. `CASCADE` desde `users`.
-- **`cgm_reading`.** Una lectura por fila: `measured_at`, `kind` (`CgmReadingKind`), `glucose_mg_dl` y `timezone_at_event`. Única por `(users_id, kind, measured_at)`. Es un dato original: la importación solo añade (`ON CONFLICT DO NOTHING`), nunca cambia ni borra una lectura.
+- **`cgm_reading`.** Una lectura por fila: `measured_at`, `kind` (`CgmReadingKind`), `glucose_mg_dl` y `timezone_at_event`. Única por `(users_id, kind, measured_at)`. Es un dato original: la importación solo añade (`ON CONFLICT DO NOTHING`), nunca cambia el valor de una lectura. Desde el 2026-12-10 su instante sí puede cambiar, al saberse la zona de ese día (`measurement_conventions.md` §14.6); la hora escrita en el archivo no cambia.
 - **`pen_record`.** Una fila del boli por fila del CSV: `recorded_at` (al minuto), `seq` (su orden dentro de ese minuto en el archivo, desde 0), `units` y `timezone_at_event`. Única por `(users_id, recorded_at, seq)`, así que volver a importar no duplica. Dos filas iguales en el mismo minuto son dos registros (§14.2), y `seq` las distingue.
 - **`pen_injection`.** Un pinchazo por fila: `injected_at` (la hora del registro de la dosis), `units`, `purge_units` (la suma de lo purgado antes, en ese pinchazo), `status` (`PenDoseStatus`), `confirmed` (la respuesta del usuario a `Real dose?`; solo en `possible_check`, `NULL` mientras no conteste) e `insulin_injection_id`, la inyección de la app emparejada (`ON DELETE SET NULL`). **Se rehace entera** en cada importación, en la misma transacción, a partir de todo `pen_record` del usuario y de sus inyecciones de rápida; las respuestas a `Real dose?` se trasladan a la fila con el mismo instante y las mismas unidades.
 - **Qué cuenta como dosis.** `sure` y `doubtful` cuentan; `possible_check` solo si `confirmed` es `TRUE` o si a 30 min o menos hay una inyección de rápida en la app (eso se mira al leer, así que una inyección registrada después de importar también vale).
 - **Unidades.** `NUMERIC(4,1)`, mayores que 0.
 - **Auditoría de cambios** (§11.10): no se requiere: lo original no cambia y lo derivado se recalcula.
+
+#### 11.2.18 Contrato de los datos del reloj
+
+Decisión del usuario del 2026-12-10 (`measurement_conventions.md` §14.5 y §14.6). Siete tablas que llena la importación del archivo de Apple Salud ya limpiado (`services/health.py`).
+
+- **Propietario.** `users_id`, `NOT NULL`, propietario y actor; en Python, `user_id`. Privadas: solo su propietario las lee y las escribe, con la condición en el SQL. `CASCADE` desde `users`.
+- **`health_import`.** Una fila por importación: `exported_at`, `covered_from`, `covered_until` (la fecha de la exportación) y `rules_version`. Permite distinguir "ese día no hiciste deporte" de "ese día no está importado". Un archivo más antiguo que el último importado se rechaza (`422`), para que no pise correcciones más nuevas; el mismo archivo se puede repetir.
+- **`timezone_change`.** `changed_at`, `timezone`, los extremos entre los que está la hora (`earliest_at`, `latest_at`, vacíos en el primero) e `is_confirmed`, si la hora la puso el usuario. Se rehace en cada importación; una hora confirmada se conserva si el cambio sigue ahí (misma zona y dentro de los extremos).
+- **`workout`.** `origin` (`WorkoutOrigin`): `imported` (del archivo), `named` (un rato activo al que el usuario puso nombre) o `manual` (sin reloj). `kind` (`WorkoutKind`), `name`, `started_at`, `ended_at`, `active_minutes`, `distance_m`, `effort_user`, `effort_watch`, `source` (`WorkoutSource`, solo en los importados), `note` e `is_hidden`. Los importados son únicos por `(users_id, started_at)` (índice parcial): así se reconocen al volver a importar.
+  - **Volver a importar** actualiza las columnas que vienen del archivo (el esfuerzo se puede corregir después en el reloj) y **no toca** `note`, `is_hidden` ni los entrenos del usuario. Un entreno que ya no viene en el archivo **se queda**: al desinstalar una app desaparecen los suyos.
+  - **Un importado no se borra**, se oculta, porque volvería con la siguiente importación. Uno del usuario se borra del todo.
+- **`workout.corrected_end_at`** (vacío o posterior a `started_at`): el fin que dio el usuario, al aceptar un recorte o a mano. `ended_at` se queda como llegó y sirve para deshacer. Toda lectura de entrenos pasa por `_workout` (`queries/health.py`), que ya devuelve el fin y los minutos corregidos; `list_imported_spans`, que compara con el archivo, usa el original.
+- **`workout_stop`.** `started_at`, `ended_at` y `answer` (`StopAnswer`: `accepted`, `rejected`, o vacío si no se ha respondido), única por `(workout_id, started_at)`. Si llega al fin original del entreno, es uno que siguió en marcha: aceptarla escribe `corrected_end_at`. Si no, aceptarla es una pausa. Al reimportar se rehacen las que no tienen respuesta; las respondidas se quedan, y no entra ninguna que las pise.
+- **`workout_minute`.** `(workout_id, minute)` como clave, `bpm`. `minute` se cuenta desde el minuto de inicio. La FK va sobre `(workout_id, users_id)`, así que un minuto solo puede ser de un entreno de su usuario.
+- **`sleep_session`.** `kind` (`SleepKind`: `night` o `nap`), `started_at`, `ended_at`, `asleep_minutes` y `wake_date`, el día en que se levanta.
+- **`body_interval`.** `(users_id, started_at)` como clave: `bpm`, `mets`, `steps`, `minutes_with_data`.
+- **`body_day`.** `(users_id, day)` como clave: `resting_bpm` (de Apple, despierto), `sleep_bpm`, `night_sdnn_ms`, `night_rmssd_ms` (los tres, dormido) y `vo2_max`. La app enseña `sleep_bpm` y `night_rmssd_ms`; los otros dos se guardan para el estudio (`measurement_conventions.md` §14.5).
+- **`imported_weight`.** Qué pesos de Apple Salud ya se han leído: `(users_id, measured_at)` como clave, `weight_kg` (el de Salud) y `weight_id`, su registro en `body_weight` (`ON DELETE SET NULL`). Vacío si no entró, porque ese día había uno de la app, o si el usuario lo borró: en los dos casos no vuelve. El peso en sí vive en `body_weight` como cualquier otro (`services/health.py`, `import_weights`).
+- **`timezone_at_event`** en `workout`, `sleep_session` y `body_interval`: la zona de ese momento según `timezone_change`; en un entreno del usuario, la de la petición.
+- **Una sola transacción** por importación, en este orden: bloquear la fila del usuario (§6.8; dos importaciones a la vez esperan), zonas, entrenos, sueño, intervalos, días y recolocación de la glucosa y del boli, con `pen_injection` rehecha. Si algo falla, no cambia nada.
+- **El archivo no es de fiar.** La web vuelve a comprobarlo todo: formato y versión, tamaño (`HEALTH_IMPORT_MAX_BYTES`, y `HEALTH_IMPORT_MAX_UNPACKED_BYTES` al descomprimir), zonas conocidas, tipos y rangos. Una fila mala se salta y se cuenta; un archivo que no es el del script es un `422` con un mensaje claro.
+- **El script** (`scripts/health/clean_health.py`) solo usa la biblioteca estándar y no guarda el nombre del reloj, que lleva el de su dueño.
+- **Auditoría de cambios** (§11.10) y **deshacer** (§11.2.14): no se requieren; el borrado pide confirmación.
 
 #### Contrato HTMX de la glucosa
 
@@ -1948,9 +1977,16 @@ Tarjeta de glucosa del inicio y pestaña `Glucose` del histórico (`frontend_con
 
 | Acción | `hx-target` | `hx-swap` | Fragmento de éxito |
 |---|---|---|---|
-| `POST /glucose/import` (multipart, `file`) | ninguno | `none` | cuerpo vacío y `glucoseImported` con `{notice}` (`Imported 1,240 readings · 18 doses`): `static/js/glucose_chart.js` avisa y las tarjetas con `data-glucose-refresh` se piden de nuevo. Un archivo que no es una exportación de LibreView, en mmol/L o de más de `GLUCOSE_IMPORT_MAX_BYTES` es `422` por el canal de error visible |
+| `POST /glucose/import` (multipart, `file`: el CSV de LibreView o el archivo del reloj, que se reconoce por su contenido) | ninguno | `none` | cuerpo vacío y `glucoseImported` con `{notice}` (`Imported 1,240 readings · 18 doses`, `Imported 12 new workouts · 7 new nights · 3 new weights`): `static/js/glucose_chart.js` avisa y las tarjetas con `data-glucose-refresh` se piden de nuevo. Un archivo que no es una exportación de LibreView, en mmol/L o de más de `GLUCOSE_IMPORT_MAX_BYTES` es `422` por el canal de error visible |
 | `GET /glucose/card?day=&place=` | la tarjeta (`data-glucose-refresh`) | `outerHTML` | la tarjeta del día (`place` es `home` o `history`) |
 | `POST /glucose/pen/{id}/answer` (`real`: `yes` o `no`) | ninguno | `none` | cuerpo vacío y `glucoseImported` sin aviso; un pinchazo de otro usuario o que no es `possible_check` es `404` |
+| `POST /glucose/timezone/{id}` (`time`, `day`) | `#timezone_error_{id}` | `innerHTML` | cuerpo vacío y `glucoseImported` con aviso; una hora fuera de los extremos del cambio es `200` con `ModalFormError` |
+| `POST /fitness/workout` (`kind`, `name`, `day`, `time`, `minutes`, `effort`, `entry`: `manual` o `named` (no `origin`: FastHTML leería la cabecera `Origin`), `form`: qué pop-up es) | `#workout_form_error_{form}` | `innerHTML` | cuerpo vacío y `glucoseImported` con aviso; un error de validación, `200` con `ModalFormError` |
+| `POST /fitness/workout/{id}/note` (`note`) | ninguno | `none` | cuerpo vacío y `glucoseImported` con aviso |
+| `POST /fitness/workout/{id}/stop/{stop_id}` (`answer`: `accepted`, `rejected` o vacío, que deshace) | `#main_content` | `innerHTML` | el detalle del entreno entero |
+| `POST /fitness/workout/{id}/end` (`time`, `HH:MM` en la zona del entreno) | `#workout_end_error` | `innerHTML` | el detalle entero, con `HX-Retarget: #main_content`; un error de validación, `200` con `ModalFormError` |
+| `POST /fitness/workout/{id}/end/undo` | `#main_content` | `innerHTML` | el detalle entero, con el fin original |
+| `POST /fitness/workout/{id}/remove` | ninguno | `none` | `HX-Location` al día del entreno: oculta uno importado, borra uno del usuario; el de otro usuario es `404` |
 
 Repetir una importación deja el mismo resultado; repetir una respuesta, también.
 

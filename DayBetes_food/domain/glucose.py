@@ -8,12 +8,12 @@ import csv
 import io
 import statistics
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
-from zoneinfo import ZoneInfo
 
 from DayBetes_food.domain.constants import CgmReadingKind, PenDoseStatus
 from DayBetes_food.domain.study_log import GLUCOSE_MG_DL_RANGE
+from DayBetes_food.domain.zones import ZoneTimeline
 from DayBetes_food.errors import ValidationError
 
 # Upload limit of one export (code §11.2.17): a year of data is about 8 MB.
@@ -65,6 +65,7 @@ class CgmReading:
     measured_at: datetime  # aware
     kind: CgmReadingKind
     glucose_mg_dl: int
+    zone: str | None = None  # IANA, the one the user was in (measurement §14.6)
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,7 @@ class PenRecord:
     recorded_at: datetime  # aware, to the minute
     seq: int
     units: Decimal
+    zone: str | None = None
 
 
 @dataclass(frozen=True)
@@ -79,7 +81,7 @@ class LibreViewExport:
     readings: list[CgmReading]
     pen_records: list[PenRecord]
     skipped: int  # rows with a bad value or out of range
-    ambiguous: int  # rows in the repeated (or missing) hour of a clock change
+    ambiguous: int  # rows in an hour repeated or skipped by a clock change or a trip
 
 
 @dataclass(frozen=True)
@@ -93,6 +95,7 @@ class PenInjection:
     insulin_injection_id: int | None = None
     confirmed: bool | None = None
     id: int | None = None
+    zone: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,17 +110,6 @@ class AppRapid:
 # --- Reading an export ------------------------------------------------------
 
 
-def _local_instant(text: str, zone: ZoneInfo) -> datetime | None:
-    """The instant of a LibreView local time, or None in the repeated or missing
-    hour of a clock change (measurement §14.3)."""
-    naive = datetime.strptime(text.strip(), _TIMESTAMP_FORMAT)
-    first = naive.replace(tzinfo=zone, fold=0)
-    second = naive.replace(tzinfo=zone, fold=1)
-    if first.utcoffset() != second.utcoffset():
-        return None
-    return first.astimezone(timezone.utc)
-
-
 def _glucose(text: str) -> int | None:
     try:
         value = Decimal(text.strip())
@@ -128,10 +120,11 @@ def _glucose(text: str) -> int | None:
     return int(value)
 
 
-def parse_libreview_csv(raw: bytes, zone_name: str) -> LibreViewExport:
+def parse_libreview_csv(raw: bytes, timeline: ZoneTimeline) -> LibreViewExport:
     """Readings and pen records of a LibreView export. Raises ValidationError
-    when the file is not one, or is in mmol/L. Pen rows keep the file order
-    within a minute (stable sort, measurement §14.2)."""
+    when the file is not one, or is in mmol/L. The file gives local times: the
+    timeline says in which zone each one was (measurement §14.6). Pen rows keep
+    the file order within a minute (stable sort, measurement §14.2)."""
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -147,22 +140,22 @@ def parse_libreview_csv(raw: bytes, zone_name: str) -> LibreViewExport:
     if not {_COL_TIME, _COL_TYPE, _COL_HISTORIC, _COL_SCAN} <= columns:
         raise ValidationError(_NOT_LIBREVIEW, fields={"file": "invalid"})
 
-    zone = ZoneInfo(zone_name)
     readings: list[CgmReading] = []
-    pen_rows: list[tuple[datetime, Decimal]] = []
+    pen_rows: list[tuple[datetime, Decimal, str]] = []
     skipped = ambiguous = 0
     for row in reader:
         record_type = (row.get(_COL_TYPE) or "").strip()
         if record_type not in (_TYPE_HISTORIC, _TYPE_SCAN, _TYPE_PEN):
             continue
         try:
-            instant = _local_instant(row.get(_COL_TIME) or "", zone)
+            located = timeline.instant(datetime.strptime((row.get(_COL_TIME) or "").strip(), _TIMESTAMP_FORMAT))
         except ValueError:
             skipped += 1
             continue
-        if instant is None:
+        if located is None:
             ambiguous += 1
             continue
+        instant, zone = located
         if record_type == _TYPE_PEN:
             try:
                 units = Decimal((row.get(_COL_PEN) or "").strip())
@@ -172,7 +165,7 @@ def parse_libreview_csv(raw: bytes, zone_name: str) -> LibreViewExport:
             if units <= 0:
                 skipped += 1
                 continue
-            pen_rows.append((instant, units))
+            pen_rows.append((instant, units, zone))
             continue
         column, kind = (
             (_COL_HISTORIC, CgmReadingKind.HISTORIC) if record_type == _TYPE_HISTORIC else (_COL_SCAN, CgmReadingKind.SCAN)
@@ -181,13 +174,13 @@ def parse_libreview_csv(raw: bytes, zone_name: str) -> LibreViewExport:
         if value is None:
             skipped += 1
             continue
-        readings.append(CgmReading(instant, kind, value))
+        readings.append(CgmReading(instant, kind, value, zone))
 
     pen_rows.sort(key=lambda item: item[0])  # stable: file order within a minute
     pen_records: list[PenRecord] = []
-    for instant, units in pen_rows:
+    for instant, units, zone in pen_rows:
         seq = pen_records[-1].seq + 1 if pen_records and pen_records[-1].recorded_at == instant else 0
-        pen_records.append(PenRecord(instant, seq, units))
+        pen_records.append(PenRecord(instant, seq, units, zone))
     if not readings and not pen_records:
         raise ValidationError(_NOT_LIBREVIEW, fields={"file": "invalid"})
     return LibreViewExport(readings, pen_records, skipped, ambiguous)
@@ -309,7 +302,8 @@ def resolve_pen(records: list[PenRecord], app: list[AppRapid]) -> list[PenInject
         elif len(group) == 1 and group[0].units <= PEN_CHECK_MAX_UNITS and not _near_app(group[0].recorded_at, app):
             injections = [replace(injections[0], status=PenDoseStatus.POSSIBLE_CHECK)]
         result.extend(injections)
-    return result
+    zones = {record.recorded_at: record.zone for record in records}
+    return [replace(injection, zone=zones[injection.injected_at]) for injection in result]
 
 
 def carry_answers(new: list[PenInjection], old: list[PenInjection]) -> list[PenInjection]:

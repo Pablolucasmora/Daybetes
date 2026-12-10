@@ -1,7 +1,7 @@
 """The history page (frontend_conventions.md §9.14): a day of eaten meals, its
 calendar, and the detail of one meal."""
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from starlette.requests import Request
 
@@ -30,6 +30,7 @@ from DayBetes_food.database.queries import (
     list_portions_by_event,
     set_history_chart,
 )
+from DayBetes_food.database.queries.health import list_imported_weight_ids
 from DayBetes_food.components.history.weight_trend import WEIGHT_RANGES, daily_weights
 from DayBetes_food.domain.constants import HistoryChart, IntakeEventState, PathId, StudyLogKind
 from DayBetes_food.domain.intake_event import RoughMealCreate
@@ -41,6 +42,7 @@ from starlette.responses import HTMLResponse
 from DayBetes_food.domain.history import event_day, shift_month
 from DayBetes_food.errors import AuthenticationError, AuthorizationError, NotFoundError, ValidationError
 from DayBetes_food.http_errors import app_error_response
+from DayBetes_food.services.fitness import load_fitness_day
 from DayBetes_food.services.glucose import load_glucose_day
 from DayBetes_food.services.history import load_history_day, load_month_days
 from DayBetes_food.services.intake_event import cart_preparation_to_confirm
@@ -73,11 +75,14 @@ def _month_bounds(year: int, month: int) -> tuple[date, date]:
 
 
 def _weights_up_to(connection, user_id: int, day: date):
-    """The weights of the 90 days up to `day` and of the 90 after it (to read
-    the weight of an unweighed day off the line), one per local day (§9.14)."""
-    since = local_naive_to_utc_aware(datetime.combine(day - timedelta(days=max(WEIGHT_RANGES) - 1), datetime.min.time()))
+    """The weights up to `day` and of the 90 days after it (to read the weight
+    of an unweighed day off the line), one per local day (§9.14): the one written
+    in the app before the one of Apple Health (measurement §14.5)."""
+    since = datetime(1970, 1, 1, tzinfo=timezone.utc)
     until = local_naive_to_utc_aware(datetime.combine(day + timedelta(days=max(WEIGHT_RANGES) + 1), datetime.min.time()))
     rows = list_study_logs(connection, user_id, since, until, kinds=(StudyLogKind.WEIGHT,))
+    imported = list_imported_weight_ids(connection, user_id)
+    rows.sort(key=lambda row: row.id in imported)  # stable: each group stays the latest first
     return daily_weights((to_local(row.values.measured_at).date(), row.values.weight_kg) for row in rows)
 
 
@@ -98,8 +103,9 @@ def setup_history_routes(rt):
             chart = get_history_chart(connection, int(user_id))
             weights = _weights_up_to(connection, int(user_id), open_day)
             glucose_day = load_glucose_day(connection, int(user_id), open_day, current_timezone())
+            fitness_day = load_fitness_day(connection, int(user_id), glucose_day)
         return render_page(
-            request, history_page(history_day, today, days_with_meals, chart, weights, glucose_day, local_now())
+            request, history_page(history_day, today, days_with_meals, chart, weights, glucose_day, local_now(), fitness_day)
         )
 
     @rt("/history/calendar")

@@ -28,11 +28,13 @@ from .history_routes import setup_history_routes
 from .settings_routes import setup_settings_routes
 from .shortcut_routes import setup_shortcut_routes
 from .glucose_routes import setup_glucose_routes
+from .fitness_routes import setup_fitness_routes
 from .study_log_routes import setup_study_log_routes
 from .undo_routes import setup_undo_routes
 
 __all__ = [
     'setup_glucose_routes',
+    'setup_fitness_routes',
     'setup_study_log_routes',
     'setup_shortcut_routes',
     'setup_assistant_routes',

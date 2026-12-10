@@ -50,7 +50,26 @@ from DayBetes_food.domain.constants import (
     SensorArm,
     CgmReadingKind,
     PenDoseStatus,
+    SleepKind,
+    StopAnswer,
+    WorkoutKind,
+    WorkoutOrigin,
+    WorkoutSource,
     sql_in_list,
+)
+from DayBetes_food.domain.health import (
+    ASLEEP_MINUTES_RANGE,
+    BPM_RANGE,
+    EFFORT_RANGE,
+    HRV_MS_RANGE,
+    INTERVAL_MINUTES,
+    METS_RANGE,
+    RULES_VERSION_MAX_LENGTH,
+    STEPS_RANGE,
+    VO2_MAX_RANGE,
+    WORKOUT_DISTANCE_M_RANGE,
+    WORKOUT_MINUTES_RANGE,
+    WORKOUT_NAME_MAX_LENGTH,
 )
 from DayBetes_food.domain.search_text import search_text_sql
 from DayBetes_food.domain.study_log import (
@@ -1474,7 +1493,7 @@ def glucose_tables() -> list[str]:
         measured_at TIMESTAMPTZ NOT NULL, -- Device Timestamp read in timezone_at_event
         kind VARCHAR(10) NOT NULL, -- CgmReadingKind
         glucose_mg_dl SMALLINT NOT NULL, -- mg/dL (measurement 14.3)
-        timezone_at_event TEXT NOT NULL, -- zone of the request that imported it
+        timezone_at_event TEXT NOT NULL, -- zone the user was in (measurement 14.6)
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         CONSTRAINT uq_cgm_reading_users_id_kind_measured_at UNIQUE (users_id, kind, measured_at),
         CONSTRAINT ck_cgm_reading_kind CHECK (kind IN ({kinds})),
@@ -1517,6 +1536,181 @@ def glucose_tables() -> list[str]:
         CONSTRAINT ck_pen_injection_purge_units CHECK (purge_units >= 0),
         CONSTRAINT ck_pen_injection_status CHECK (status IN ({statuses})),
         CONSTRAINT ck_pen_injection_confirmed CHECK (confirmed IS NULL OR status = '{PenDoseStatus.POSSIBLE_CHECK.value}')
+    );
+    """,
+    ]
+
+
+def _between(column: str, limits) -> str:
+    """`column` inside a NumericRange; NULL passes, as in any CHECK."""
+    return f"{column} >= {limits.minimum:g} AND {column} <= {limits.maximum:g}"
+
+
+def health_tables() -> list[str]:
+    """Watch data imported from the cleaned Apple Health export (code §11.2.18).
+    After users; workout_minute after workout."""
+
+    def owner(table: str) -> str:
+        return f"""users_id INTEGER NOT NULL
+            CONSTRAINT fk_{table}_users_id_users
+            REFERENCES users(id) ON DELETE CASCADE"""
+
+    return [
+        f"""
+    CREATE TABLE IF NOT EXISTS health_import (
+        id BIGSERIAL CONSTRAINT pk_health_import PRIMARY KEY,
+        {owner("health_import")},
+        exported_at TIMESTAMPTZ NOT NULL,
+        covered_from TIMESTAMPTZ NOT NULL,
+        covered_until TIMESTAMPTZ NOT NULL,
+        rules_version VARCHAR({RULES_VERSION_MAX_LENGTH}) NOT NULL, -- of the cleaning script (measurement 14.5)
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT ck_health_import_covered_until CHECK (covered_until > covered_from)
+    );
+    """,
+        f"""
+    CREATE TABLE IF NOT EXISTS timezone_change (
+        id BIGSERIAL CONSTRAINT pk_timezone_change PRIMARY KEY,
+        {owner("timezone_change")},
+        changed_at TIMESTAMPTZ NOT NULL, -- from here the user was in timezone (measurement 14.6)
+        timezone TEXT NOT NULL, -- IANA name
+        earliest_at TIMESTAMPTZ, -- the true moment lies between these two; NULL in the first one
+        latest_at TIMESTAMPTZ,
+        is_confirmed BOOLEAN NOT NULL DEFAULT FALSE, -- the user gave the hour
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT uq_timezone_change_users_id_changed_at UNIQUE (users_id, changed_at),
+        CONSTRAINT ck_timezone_change_window CHECK (
+            (earliest_at IS NULL) = (latest_at IS NULL)
+            AND (earliest_at IS NULL OR (earliest_at <= changed_at AND changed_at <= latest_at))
+        )
+    );
+    """,
+        f"""
+    CREATE TABLE IF NOT EXISTS workout (
+        id BIGSERIAL CONSTRAINT pk_workout PRIMARY KEY,
+        {owner("workout")},
+        origin VARCHAR(10) NOT NULL, -- WorkoutOrigin
+        kind VARCHAR(20) NOT NULL, -- WorkoutKind
+        name VARCHAR({WORKOUT_NAME_MAX_LENGTH}),
+        started_at TIMESTAMPTZ NOT NULL,
+        ended_at TIMESTAMPTZ NOT NULL,
+        active_minutes NUMERIC(5,1) NOT NULL, -- without the pauses
+        distance_m INTEGER,
+        effort_user SMALLINT, -- 1-10, as the user felt it
+        effort_watch SMALLINT, -- 1-10, estimated by the watch
+        source VARCHAR(10), -- WorkoutSource, only when imported
+        corrected_end_at TIMESTAMPTZ, -- the real end, by the user; ended_at stays as it came
+        note TEXT,
+        is_hidden BOOLEAN NOT NULL DEFAULT FALSE,
+        timezone_at_event TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT uq_workout_id_users_id UNIQUE (id, users_id),
+        CONSTRAINT ck_workout_origin CHECK (origin IN ({sql_in_list(WorkoutOrigin)})),
+        CONSTRAINT ck_workout_kind CHECK (kind IN ({sql_in_list(WorkoutKind)})),
+        CONSTRAINT ck_workout_source CHECK (
+            source IN ({sql_in_list(WorkoutSource)}) AND (source IS NOT NULL) = (origin = '{WorkoutOrigin.IMPORTED.value}')
+        ),
+        CONSTRAINT ck_workout_ended_at CHECK (ended_at > started_at),
+        CONSTRAINT ck_workout_corrected_end_at CHECK (corrected_end_at > started_at),
+        CONSTRAINT ck_workout_active_minutes CHECK (
+            active_minutes > 0 AND active_minutes <= {WORKOUT_MINUTES_RANGE.maximum:g}
+        ),
+        CONSTRAINT ck_workout_distance_m CHECK ({_between("distance_m", WORKOUT_DISTANCE_M_RANGE)}),
+        CONSTRAINT ck_workout_effort_user CHECK ({_between("effort_user", EFFORT_RANGE)}),
+        CONSTRAINT ck_workout_effort_watch CHECK ({_between("effort_watch", EFFORT_RANGE)}),
+        CONSTRAINT ck_workout_note CHECK (char_length(note) <= {NOTE_MAX_LENGTH})
+    );
+    """,
+        f"""
+    CREATE TABLE IF NOT EXISTS workout_minute (
+        workout_id BIGINT NOT NULL,
+        users_id INTEGER NOT NULL,
+        minute SMALLINT NOT NULL, -- from the minute it started
+        bpm SMALLINT NOT NULL,
+        CONSTRAINT pk_workout_minute PRIMARY KEY (workout_id, minute),
+        CONSTRAINT fk_workout_minute_workout_id_users_id_workout
+            FOREIGN KEY (workout_id, users_id) REFERENCES workout(id, users_id) ON DELETE CASCADE,
+        CONSTRAINT ck_workout_minute_minute CHECK (minute >= 0),
+        CONSTRAINT ck_workout_minute_bpm CHECK ({_between("bpm", BPM_RANGE)})
+    );
+    """,
+        f"""
+    CREATE TABLE IF NOT EXISTS workout_stop (
+        id BIGSERIAL CONSTRAINT pk_workout_stop PRIMARY KEY,
+        workout_id BIGINT NOT NULL,
+        users_id INTEGER NOT NULL,
+        started_at TIMESTAMPTZ NOT NULL,
+        ended_at TIMESTAMPTZ NOT NULL, -- the end of the workout when it was left running
+        answer VARCHAR(10), -- StopAnswer; empty: not asked yet
+        CONSTRAINT fk_workout_stop_workout_id_users_id_workout
+            FOREIGN KEY (workout_id, users_id) REFERENCES workout(id, users_id) ON DELETE CASCADE,
+        CONSTRAINT uq_workout_stop_workout_id_started_at UNIQUE (workout_id, started_at),
+        CONSTRAINT ck_workout_stop_ended_at CHECK (ended_at > started_at),
+        CONSTRAINT ck_workout_stop_answer CHECK (answer IN ({sql_in_list(StopAnswer)}))
+    );
+    """,
+        f"""
+    CREATE TABLE IF NOT EXISTS sleep_session (
+        id BIGSERIAL CONSTRAINT pk_sleep_session PRIMARY KEY,
+        {owner("sleep_session")},
+        kind VARCHAR(10) NOT NULL, -- SleepKind
+        started_at TIMESTAMPTZ NOT NULL,
+        ended_at TIMESTAMPTZ NOT NULL,
+        asleep_minutes SMALLINT NOT NULL,
+        wake_date DATE NOT NULL, -- local day the user got up
+        timezone_at_event TEXT NOT NULL,
+        CONSTRAINT uq_sleep_session_users_id_started_at UNIQUE (users_id, started_at),
+        CONSTRAINT ck_sleep_session_kind CHECK (kind IN ({sql_in_list(SleepKind)})),
+        CONSTRAINT ck_sleep_session_ended_at CHECK (ended_at > started_at),
+        CONSTRAINT ck_sleep_session_asleep_minutes CHECK ({_between("asleep_minutes", ASLEEP_MINUTES_RANGE)})
+    );
+    """,
+        f"""
+    CREATE TABLE IF NOT EXISTS body_interval (
+        {owner("body_interval")},
+        started_at TIMESTAMPTZ NOT NULL, -- each quarter of an hour
+        bpm SMALLINT,
+        mets NUMERIC(4,2), -- kcal/(kg h)
+        steps SMALLINT,
+        minutes_with_data SMALLINT NOT NULL, -- 0: the watch was off
+        timezone_at_event TEXT NOT NULL,
+        CONSTRAINT pk_body_interval PRIMARY KEY (users_id, started_at),
+        CONSTRAINT ck_body_interval_bpm CHECK ({_between("bpm", BPM_RANGE)}),
+        CONSTRAINT ck_body_interval_mets CHECK ({_between("mets", METS_RANGE)}),
+        CONSTRAINT ck_body_interval_steps CHECK ({_between("steps", STEPS_RANGE)}),
+        CONSTRAINT ck_body_interval_minutes_with_data CHECK (
+            minutes_with_data >= 0 AND minutes_with_data <= {INTERVAL_MINUTES}
+        )
+    );
+    """,
+        f"""
+    CREATE TABLE IF NOT EXISTS body_day (
+        {owner("body_day")},
+        day DATE NOT NULL,
+        resting_bpm SMALLINT, -- of Apple: awake and still
+        sleep_bpm SMALLINT, -- median of the minutes asleep
+        night_sdnn_ms SMALLINT, -- variability, median of the readings asleep
+        night_rmssd_ms SMALLINT, -- the same with RMSSD, the one shown
+        vo2_max NUMERIC(4,1), -- mL/(kg min)
+        CONSTRAINT pk_body_day PRIMARY KEY (users_id, day),
+        CONSTRAINT ck_body_day_resting_bpm CHECK ({_between("resting_bpm", BPM_RANGE)}),
+        CONSTRAINT ck_body_day_sleep_bpm CHECK ({_between("sleep_bpm", BPM_RANGE)}),
+        CONSTRAINT ck_body_day_night_sdnn_ms CHECK ({_between("night_sdnn_ms", HRV_MS_RANGE)}),
+        CONSTRAINT ck_body_day_night_rmssd_ms CHECK ({_between("night_rmssd_ms", HRV_MS_RANGE)}),
+        CONSTRAINT ck_body_day_vo2_max CHECK ({_between("vo2_max", VO2_MAX_RANGE)})
+    );
+    """,
+        f"""
+    CREATE TABLE IF NOT EXISTS imported_weight (
+        {owner("imported_weight")},
+        measured_at TIMESTAMPTZ NOT NULL, -- in Apple Health
+        weight_kg NUMERIC(5,2) NOT NULL, -- as Apple Health has it
+        weight_id INTEGER -- its log; empty when not brought in, or deleted
+            CONSTRAINT fk_imported_weight_weight_id_body_weight
+            REFERENCES body_weight(id) ON DELETE SET NULL,
+        CONSTRAINT pk_imported_weight PRIMARY KEY (users_id, measured_at),
+        CONSTRAINT ck_imported_weight_weight_kg CHECK ({_between("weight_kg", WEIGHT_KG_RANGE)})
     );
     """,
     ]

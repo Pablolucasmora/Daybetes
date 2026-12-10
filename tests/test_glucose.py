@@ -23,6 +23,7 @@ from DayBetes_food.domain.glucose import (
     trend_arrow,
     CgmReading,
 )
+from DayBetes_food.domain.zones import ZoneTimeline
 from DayBetes_food.errors import ValidationError
 
 HEADER = (
@@ -60,7 +61,7 @@ def test_reads_historic_scans_and_pen_rows_in_the_zone():
             "Libre,X,01-12-2026 09:10,4,,,,3.5",
             "Libre,X,01-12-2026 09:11,6,,,,",
         ),
-        "Europe/Madrid",
+        ZoneTimeline("Europe/Madrid"),
     )
     assert [(r.kind, r.glucose_mg_dl) for r in export.readings] == [(CgmReadingKind.HISTORIC, 120), (CgmReadingKind.SCAN, 131)]
     assert export.readings[0].measured_at == datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
@@ -70,26 +71,26 @@ def test_reads_historic_scans_and_pen_rows_in_the_zone():
 
 def test_the_repeated_october_hour_is_dropped():
     export = parse_libreview_csv(
-        _csv("Libre,X,25-10-2026 02:30,0,100,,,", "Libre,X,25-10-2026 03:30,0,110,,,"), "Europe/Madrid"
+        _csv("Libre,X,25-10-2026 02:30,0,100,,,", "Libre,X,25-10-2026 03:30,0,110,,,"), ZoneTimeline("Europe/Madrid")
     )
     assert export.ambiguous == 1
     assert [r.glucose_mg_dl for r in export.readings] == [110]
 
 
 def test_out_of_range_values_are_skipped():
-    export = parse_libreview_csv(_csv("Libre,X,01-12-2026 09:00,0,5,,,", "Libre,X,01-12-2026 09:15,0,99,,,"), "UTC")
+    export = parse_libreview_csv(_csv("Libre,X,01-12-2026 09:00,0,5,,,", "Libre,X,01-12-2026 09:15,0,99,,,"), ZoneTimeline("UTC"))
     assert export.skipped == 1 and len(export.readings) == 1
 
 
 def test_a_file_that_is_not_an_export_is_refused():
     with pytest.raises(ValidationError):
-        parse_libreview_csv(b"a,b,c\n1,2,3\n", "UTC")
+        parse_libreview_csv(b"a,b,c\n1,2,3\n", ZoneTimeline("UTC"))
 
 
 def test_an_export_in_mmol_is_refused():
     raw = b"meta\nDevice,Device Timestamp,Record Type,Historic Glucose mmol/L,Scan Glucose mmol/L\n"
     with pytest.raises(ValidationError, match="mmol/L"):
-        parse_libreview_csv(raw, "UTC")
+        parse_libreview_csv(raw, ZoneTimeline("UTC"))
 
 
 # --- Pen rules (study §4.2) -----------------------------------------------------

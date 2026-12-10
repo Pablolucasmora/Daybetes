@@ -4,7 +4,9 @@
 //   Markers fade in as it passes.
 // - In the History, a finger on the chart shows "value · HH:MM" at that point,
 //   or "New sensor · warming up" inside a warm-up, plus a dose within 10 min.
-// - The Glucose / Macros tabs of the History card, page only.
+// - The Glucose / Macros / Fitness tabs of the History card, page only. The open
+//   one stays while the History is open (from day to day, or back from a meal
+//   or a workout); coming in again starts at Glucose (frontend §9.14).
 // - `glucoseImported` (HX-Trigger of the import and of "Real dose?"): gives the
 //   notice and repaints every card with `data-glucose-refresh`; in the History
 //   the whole day is asked for again so the list shows the doses too.
@@ -152,9 +154,16 @@
   document.addEventListener("click", function (event) {
     var button = event.target.closest ? event.target.closest("[data-history-tab]") : null;
     if (!button) return;
-    var tab = button.getAttribute("data-history-tab");
+    openTab = button.getAttribute("data-history-tab");
+    showTab(openTab);
+  });
+
+  var openTab = "glucose";
+
+  function showTab(tab) {
     document.querySelectorAll("[data-history-panel]").forEach(function (panel) {
-      panel.classList.toggle("hidden", panel.getAttribute("data-history-panel") !== tab);
+      var names = panel.getAttribute("data-history-panel").split(" ");
+      panel.classList.toggle("hidden", names.indexOf(tab) === -1);
     });
     document.querySelectorAll("[data-history-tab]").forEach(function (other) {
       var on = other.getAttribute("data-history-tab") === tab;
@@ -162,11 +171,25 @@
       other.setAttribute("aria-pressed", on ? "true" : "false");
     });
     if (tab === "glucose") init(document);
-  });
+  }
+
+  // After a swap: the new day comes with Glucose open.
+  function keepTab() {
+    if (document.getElementById("history_day")) {
+      if (openTab !== "glucose") showTab(openTab);
+    } else if (window.location.pathname.indexOf("/history") !== 0) {
+      openTab = "glucose";
+    }
+  }
+  document.body.addEventListener("htmx:afterSwap", keepTab);
+  // Again once settled: htmx gives the elements with an id their own classes back then.
+  document.body.addEventListener("htmx:afterSettle", keepTab);
+  document.body.addEventListener("htmx:historyRestore", keepTab);
 
   document.body.addEventListener("glucoseImported", function (event) {
     var detail = event && event.detail ? event.detail : {};
     if (detail.notice && window.dbShowAppNotice) window.dbShowAppNotice(detail.notice);
+    if (detail.modal && window.dbCloseModal) window.dbCloseModal(detail.modal);
     if (!window.htmx) return;
     var day = document.getElementById("history_day");
     if (day) {

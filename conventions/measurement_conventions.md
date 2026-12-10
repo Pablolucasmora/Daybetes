@@ -1260,8 +1260,8 @@ Las lecturas del sensor continuo llegan importando el CSV de LibreView desde la 
 - **Qué se guarda:** las lecturas históricas (`Record Type` 0, cada 15 min) y los escaneos (`Record Type` 1) en `cgm_reading`, con su tipo (`CgmReadingKind`: `historic` o `scan`). Las notas, los hidratos y el resto de columnas no se importan.
 - **Unidad canónica:** mg/dL, entero (`glucose_mg_dl SMALLINT`), como el glucómetro (§14.1). Una exportación en mmol/L no se convierte: se rechaza entera con un mensaje.
 - **Rango:** el mismo `GLUCOSE_MG_DL_RANGE` (10–600). Una fila fuera de rango o con un valor no numérico se salta y se cuenta en el resumen de la importación.
-- **Instante:** `Device Timestamp` es hora local sin zona. Se interpreta en la zona de la petición que importa, que se guarda en `timezone_at_event` (§9), y se guarda como `TIMESTAMPTZ`. **La hora repetida al atrasar el reloj en octubre se descarta** (es ambigua: no se sabe a qué pasada pertenece cada fila); una hora que no existe, al adelantarlo, también.
-- **Duplicados:** únicos por usuario, tipo e instante (`uq_cgm_reading_users_id_kind_measured_at`). Volver a importar un archivo que se solapa con otro no duplica: lo ya guardado se queda como estaba (`ON CONFLICT DO NOTHING`), porque es un dato original (§13).
+- **Instante:** `Device Timestamp` es hora local sin zona. Se interpreta en **la zona en la que estaba el usuario ese día** (§14.6; hasta el 2026-12-10, en la de la petición que importa), que se guarda en `timezone_at_event` (§9), y se guarda como `TIMESTAMPTZ`. **La hora repetida al atrasar el reloj en octubre se descarta** (es ambigua: no se sabe a qué pasada pertenece cada fila); una hora que no existe, al adelantarlo, también. Igual con la hora que se repite o se salta al cambiar de zona en un viaje.
+- **Duplicados:** únicos por usuario, tipo e instante (`uq_cgm_reading_users_id_kind_measured_at`). Volver a importar un archivo que se solapa con otro no duplica: lo ya guardado se queda como estaba (`ON CONFLICT DO NOTHING`), porque es un dato original (§13). Lo único que puede cambiar es su instante, al conocer la zona de ese día (§14.6): la hora escrita en el archivo es la misma.
 - **Faltantes:** no se rellenan. Un hueco (calentamiento de un sensor nuevo, pérdida de conexión) es un hueco: la gráfica corta la línea cuando entre dos lecturas históricas seguidas pasan más de `CGM_GAP_MINUTES` (20 min).
 - **Sensor y glucómetro no se mezclan:** el glucómetro sigue en `glucometer_reading` y la gráfica los dibuja aparte.
 
@@ -1274,17 +1274,63 @@ La gráfica de glucosa sombrea cada comida desde `meal_time` hasta su fin. Si la
 - **Versión de la fórmula:** `meal_window_v1`. Es una ayuda visual, no entra en el análisis.
 - La ventana estimada se dibuja con el final desvanecido, para que se distinga de una con fin real.
 
-Cuando se incorporen datos de actividad física, deberán definirse por separado:
+### 14.5 Datos del reloj (decisión del usuario del 2026-12-10)
 
-- duración en minutos;
-- distancia en metros o kilómetros;
-- pasos como número entero;
-- energía como kcal;
-- intensidad mediante una enumeración cerrada o una escala documentada;
-- timestamp de inicio y final;
-- fuente del dispositivo.
+Llegan de la exportación de Apple Salud. Un script en el ordenador del usuario (`scripts/health/clean_health.py`) la reduce a un archivo pequeño (`daybetes_health_AAAA-MM-DD.json.gz`), que se sube con el mismo `Import` que el CSV de LibreView. Se comprobó con la exportación del usuario (`audit/exploracion_apple_health.ipynb`). **El archivo de Apple es el original** y se guarda en su ordenador: lo que se deja fuera (fases del sueño, calorías, oxígeno, ruido, minutos de mindfulness) se puede sacar de ahí después.
 
-No introducir datos de glucosa o actividad en el modelo actual hasta definir sus unidades y procedencia. La integración no debe depender de asumir que todos los proveedores usan la misma unidad.
+**Unidades y rangos.** Lo que se sale de rango se salta y se cuenta en el resumen de la importación.
+
+| Dato | Unidad y tipo | Rango |
+|---|---|---|
+| Pulso, de un minuto, de 15 min, en reposo o dormido | lpm, entero | 20–250 |
+| Intensidad (METs) | kcal/(kg·h), dos decimales | 0–30 |
+| Pasos | entero | 0–10.000 en 15 min |
+| Minutos con datos de un intervalo | min, entero | 0–15 |
+| Duración de un entreno | min, un decimal: los activos, sin las pausas | más de 0, hasta 1.440 |
+| Distancia | m, entero | 1–1.000.000 |
+| Esfuerzo percibido, y el que estima el reloj | escala de 1 a 10, entero; en columnas separadas | 1–10 |
+| Tiempo dormido | min, entero | 1–1.440 |
+| Variabilidad nocturna, RMSSD y SDNN en columnas separadas | ms, entero | 1–500 |
+| Peso | kg, dos decimales (las libras se convierten) | 20–300 |
+| VO2 máx. | mL/(kg·min), un decimal. Solo como tendencia | 10–100 |
+
+**Reglas de limpieza** (versión `apple_health_v3`, que se guarda en cada importación; si cambia una, sube la versión y se vuelve a importar):
+
+- **Fuente:** solo el reloj del usuario, el que tiene más pulso desde el 2026-01-01 (o el que diga con `--watch`); la exportación trae registros antiguos de relojes de otras personas. Los entrenos, además, de Bevel.
+- **Desde** el 2026-01-01.
+- **Entreno repetido:** con el mismo inicio se queda el más corto (el otro se quedó abierto). Si dos se pisan más de la mitad del más corto, el que tiene pulso. Si al que queda le falta el nombre o la distancia, los toma del otro.
+- **Entreno corto:** menos de 10 min no entra; su esfuerzo queda en los intervalos de 15 min.
+- **Sueño:** solo lo dormido según el reloj. Tramos separados por menos de 90 min son el mismo. Menos de 15 min dormidos no cuenta. Es **noche** si empieza entre las 20:00 y las 10:00, y va al día en que se levanta; si un día tiene dos, la más larga es la noche. Lo demás es **siesta**.
+- **Intervalos de 15 min:** pulso medio; METs medios ponderados por tiempo; pasos del reloj, y los del móvil solo si en ese cuarto de hora no hay pulso (nunca se suman, cuentan los mismos); y los minutos con datos, para distinguir estar quieto de no llevar el reloj.
+- **Pulso y variabilidad, dormido** (decisión del usuario del 2026-12-10; v2). Son los que se enseñan. Solo cuentan los minutos dormidos de la noche, y van al día en que se levanta: el pulso es la mediana de sus minutos (con 30 o más) y la variabilidad, la mediana de las lecturas (con 3 o más). La variabilidad que se enseña es el **RMSSD**, calculado con los latidos que guarda Apple en cada lectura (lo que cambia el intervalo entre un latido y el siguiente; un latido perdido se salta). La v1 usaba el SDNN de 00:00 a 07:00, que mezclaba ratos despierto y otra fórmula.
+- **Guardados para el estudio, sin enseñarlos:** el **pulso en reposo** de Apple, uno al día, que se mide despierto y sale más alto, y el **SDNN** dormido. RMSSD y SDNN no se comparan entre sí.
+- **Entreno que siguió en marcha, o con una parada dentro** (decisión del usuario del 2026-12-10; v3). El script solo lo **propone** (`stops` en el archivo) y el usuario decide en la app: nunca se recorta solo. Los tiempos pueden fallar por unos minutos, y no se sabe dónde estaba el usuario.
+  - **Paseo:** 7 min seguidos o más con menos del 60 % de su propio ritmo de pasos y menos de 4 METs (con más es probable que fuera en bici). Si llega al final, se olvidó de pararlo; si luego sigue andando, es una parada. Un principio lento no cuenta. **Los 7 min son un valor inicial**, ajustado solo con los paseos de 2026 del usuario: con 5 saltan semáforos y charlas cortas (`STOP_SLOW_MINUTES`).
+  - **Fuerza:** en la segunda mitad, 8 min seguidos andando son la salida del gimnasio.
+  - **Todo menos los paseos:** el pulso baja al final y se queda a menos del 60 % de la distancia entre el pulso dormido y el del entreno.
+  - En estas dos últimas tienen que sobrar 10 min o más; si saltan las dos, vale la primera hora.
+- **VO2 máx.:** mediana del día.
+- **Peso** (decisión del usuario del 2026-12-10): de cualquier app y de cualquier fecha, también antes de 2026. Pasa a ser un registro de peso normal, que se corrige y se borra en la app. **Cada peso entra una sola vez:** si el usuario lo corrige o lo borra aquí, la siguiente importación no lo cambia ni lo devuelve; si lo corrige en Apple Salud y aquí seguía igual, se corrige. **Un día con un peso apuntado en DayBetes se queda con ese:** el de Salud no entra y, si el de la app se apunta después, es el que se enseña.
+- **Un dato que falta queda vacío, nunca a cero.**
+
+**Derivados, que se calculan al leer y no se guardan** (§13):
+
+- **Fin y minutos corregidos de un entreno** (decisión del usuario del 2026-12-10): el fin es el que dio el usuario, si dio uno; el original se conserva. Los minutos activos son los del reloj, con un tope: lo que dura hasta ese fin menos las pausas aceptadas. Así una pausa que el reloj ya había quitado no se quita dos veces. La distancia no se toca.
+- **Pulso medio de un entreno:** la media de sus minutos hasta el fin corregido, sin los de las pausas aceptadas.
+- **Rato activo:** 30 min seguidos o más a 2,5 METs o más, sin entreno en medio (`ACTIVE_METS`, `ACTIVE_MIN_MINUTES`). Es una ayuda visual, `active_stretch_v1`.
+- **Cambio de glucosa de un entreno:** el valor de la curva del sensor al acabar menos el de al empezar, interpolado entre las dos lecturas vecinas. Sin lecturas a los dos lados (un hueco de más de `CGM_GAP_MINUTES`), no hay cambio. Descriptivo: no dice qué lo causó.
+- **Lo que también actuaba:** la rápida de las 3 h anteriores al entreno y la de durante, los hidratos tomados durante (geles) y la última comida antes. Las veces con algo más actuando no se mezclan con las demás: en fuerza, con rápida o comida en las 3 h anteriores o durante; en el resto, con hidratos durante el entreno.
+- **Lo normal en ti** (`usual_v1`): del percentil 10 al 90 de los 30 días anteriores, sin contar el propio día, con al menos 10 valores; con menos, no se compara. **Valor inicial: pendiente de que el usuario lo confirme.**
+
+### 14.6 Zona horaria de cada día (decisión del usuario del 2026-12-10)
+
+LibreView escribe la hora del móvil sin decir la zona, así que en un viaje la curva salía corrida. El reloj apunta la zona en cada noche y en cada entreno.
+
+- **Cambios de zona** (`timezone_change`): desde cuándo y qué zona. El primero es el del principio del periodo importado.
+- **Hora del cambio:** se sabe que está entre lo último apuntado en una zona y lo primero en la siguiente. Se toma **la mitad de ese rato** y se guardan los dos extremos. Ese día se marca como aproximado en la gráfica y el usuario puede corregir la hora, dentro de esos extremos; la que corrige no la cambia otra importación.
+- **Qué zona se usa:** la de ese momento. Antes del primer cambio conocido, la primera; después de lo que cubre la última importación del reloj, la de la petición, hasta que llegue la siguiente.
+- **Lo ya guardado se recoloca** cada vez que cambian las zonas: las lecturas del sensor y los registros del boli. La hora del archivo se recupera siempre (`measured_at` en su `timezone_at_event`). La hora que se repite al cambiar de zona se descarta; como el CSV trae el historial entero, si se corrige la hora del viaje se recupera al volver a importarlo.
+- **El día que se mira** va de 00:00 a 24:00 en la zona que tenía el usuario ese mediodía.
 
 ## 15. Cambios de unidad y migraciones
 

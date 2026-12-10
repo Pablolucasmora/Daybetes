@@ -1,10 +1,12 @@
 """Queries for `cgm_reading`, `pen_record` and `pen_injection` (code_conventions.md §11.2.17).
 
 Private: every query carries its owner in the SQL. Readings and pen records are
-originals, only ever added (`ON CONFLICT DO NOTHING`); the pen injections are
+originals, only ever added (`ON CONFLICT DO NOTHING`) and re-placed in time when
+the zone of those days is known (measurement §14.6); the pen injections are
 derived and replaced whole on each import, in the caller's transaction.
 """
 
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
@@ -13,29 +15,29 @@ from DayBetes_food.domain.constants import CgmReadingKind, PenDoseStatus
 from DayBetes_food.domain.glucose import CgmReading, PenInjection, PenRecord
 
 
-def insert_cgm_readings(connection, user_id: int, readings: list[CgmReading], timezone_name: str) -> int:
+def insert_cgm_readings(connection, user_id: int, readings: list[CgmReading]) -> int:
     """Add the readings the user does not have yet; returns how many were new.
     Caller-owned transaction."""
     if not readings:
         return 0
     with connection.cursor() as cursor:
-        cursor.execute("CREATE TEMP TABLE IF NOT EXISTS tmp_cgm (measured_at TIMESTAMPTZ, kind TEXT, glucose_mg_dl SMALLINT) ON COMMIT DROP;")
+        cursor.execute("CREATE TEMP TABLE IF NOT EXISTS tmp_cgm (measured_at TIMESTAMPTZ, kind TEXT, glucose_mg_dl SMALLINT, zone TEXT) ON COMMIT DROP;")
         cursor.execute("TRUNCATE tmp_cgm;")
-        with cursor.copy("COPY tmp_cgm (measured_at, kind, glucose_mg_dl) FROM STDIN") as copy:
+        with cursor.copy("COPY tmp_cgm (measured_at, kind, glucose_mg_dl, zone) FROM STDIN") as copy:
             for reading in readings:
-                copy.write_row((reading.measured_at, reading.kind.value, reading.glucose_mg_dl))
+                copy.write_row((reading.measured_at, reading.kind.value, reading.glucose_mg_dl, reading.zone))
         cursor.execute(
             """
             INSERT INTO cgm_reading (users_id, measured_at, kind, glucose_mg_dl, timezone_at_event)
-            SELECT %(user_id)s, measured_at, kind, glucose_mg_dl, %(zone)s FROM tmp_cgm
+            SELECT %(user_id)s, measured_at, kind, glucose_mg_dl, zone FROM tmp_cgm
             ON CONFLICT ON CONSTRAINT uq_cgm_reading_users_id_kind_measured_at DO NOTHING;
             """,
-            {"user_id": user_id, "zone": timezone_name},
+            {"user_id": user_id},
         )
         return cursor.rowcount
 
 
-def insert_pen_records(connection, user_id: int, records: list[PenRecord], timezone_name: str) -> int:
+def insert_pen_records(connection, user_id: int, records: list[PenRecord]) -> int:
     """Add the pen rows the user does not have yet; returns how many were new.
     Caller-owned transaction."""
     if not records:
@@ -49,7 +51,7 @@ def insert_pen_records(connection, user_id: int, records: list[PenRecord], timez
             ON CONFLICT ON CONSTRAINT uq_pen_record_users_id_recorded_at_seq DO NOTHING;
             """,
             [
-                {"user_id": user_id, "recorded_at": r.recorded_at, "seq": r.seq, "units": r.units, "zone": timezone_name}
+                {"user_id": user_id, "recorded_at": r.recorded_at, "seq": r.seq, "units": r.units, "zone": r.zone}
                 for r in records
             ],
         )
@@ -59,11 +61,11 @@ def insert_pen_records(connection, user_id: int, records: list[PenRecord], timez
 def list_pen_records(connection, user_id: int) -> list[PenRecord]:
     rows = _execute_query_many(
         connection,
-        "SELECT recorded_at, seq, units FROM pen_record WHERE users_id = %(user_id)s ORDER BY recorded_at, seq;",
+        "SELECT recorded_at, seq, units, timezone_at_event FROM pen_record WHERE users_id = %(user_id)s ORDER BY recorded_at, seq;",
         {"user_id": user_id},
         commit=False,
     )
-    return [PenRecord(row["recorded_at"], int(row["seq"]), Decimal(row["units"])) for row in rows]
+    return [PenRecord(row["recorded_at"], int(row["seq"]), Decimal(row["units"]), row["timezone_at_event"]) for row in rows]
 
 
 def count_pen_records(connection, user_id: int) -> int:
@@ -82,10 +84,11 @@ def _pen_injection(row) -> PenInjection:
         insulin_injection_id=row["insulin_injection_id"],
         confirmed=row["confirmed"],
         id=int(row["id"]),
+        zone=row["timezone_at_event"],
     )
 
 
-_PEN_INJECTION_COLUMNS = "id, injected_at, units, purge_units, status, confirmed, insulin_injection_id"
+_PEN_INJECTION_COLUMNS = "id, injected_at, units, purge_units, status, confirmed, insulin_injection_id, timezone_at_event"
 
 
 def list_pen_injections(connection, user_id: int, start: datetime | None = None, end: datetime | None = None) -> list[PenInjection]:
@@ -102,7 +105,7 @@ def list_pen_injections(connection, user_id: int, start: datetime | None = None,
     return [_pen_injection(row) for row in rows]
 
 
-def replace_pen_injections(connection, user_id: int, injections: list[PenInjection], timezone_name: str) -> None:
+def replace_pen_injections(connection, user_id: int, injections: list[PenInjection]) -> None:
     """Replace the user's pen injections with `injections` (§11.2.17).
     Caller-owned transaction."""
     with connection.cursor() as cursor:
@@ -123,7 +126,7 @@ def replace_pen_injections(connection, user_id: int, injections: list[PenInjecti
                         "status": i.status.value,
                         "confirmed": i.confirmed,
                         "app_id": i.insulin_injection_id,
-                        "zone": timezone_name,
+                        "zone": i.zone,
                     }
                     for i in injections
                 ],
@@ -184,3 +187,100 @@ def has_cgm_readings(connection, user_id: int) -> bool:
         commit=False,
     )
     return bool(row["found"])
+
+
+# --- Re-placing what is stored when a zone is known (measurement §14.6) ---------
+
+
+@dataclass(frozen=True)
+class StoredMoment:
+    """A stored row by its time: enough to place it again."""
+
+    id: int
+    at: datetime
+    zone: str
+
+
+@dataclass(frozen=True)
+class Move:
+    """A stored row in its new place, or out when the new time is ambiguous."""
+
+    id: int
+    at: datetime | None
+    zone: str | None
+
+
+# Table -> its time column; constants, never from a request (code §11.9).
+_MOVABLE = {"cgm_reading": "measured_at", "pen_record": "recorded_at"}
+
+
+def list_stored_moments(connection, user_id: int, table: str) -> list[StoredMoment]:
+    column = _MOVABLE[table]
+    with connection.cursor() as cursor:
+        cursor.execute(
+            f"SELECT id, {column} AS at, timezone_at_event AS zone FROM {table} WHERE users_id = %(user_id)s;",
+            {"user_id": user_id},
+        )
+        return [StoredMoment(row["id"], row["at"], row["zone"]) for row in cursor.fetchall()]
+
+
+def move_stored_rows(connection, user_id: int, table: str, moves: list[Move]) -> None:
+    """Take the rows out and put them back in their new time: one at a time they
+    would collide with each other. Caller-owned transaction."""
+    if not moves:
+        return
+    column = _MOVABLE[table]
+    values = "kind, glucose_mg_dl" if table == "cgm_reading" else "seq, units"
+    with connection.cursor() as cursor:
+        cursor.execute("CREATE TEMP TABLE IF NOT EXISTS tmp_move (id BIGINT, at TIMESTAMPTZ, zone TEXT) ON COMMIT DROP;")
+        cursor.execute("TRUNCATE tmp_move;")
+        with cursor.copy("COPY tmp_move (id, at, zone) FROM STDIN") as copy:
+            for move in moves:
+                copy.write_row((move.id, move.at, move.zone))
+        cursor.execute(f"CREATE TEMP TABLE tmp_moved ON COMMIT DROP AS SELECT t.* FROM {table} t WITH NO DATA;")
+        cursor.execute(
+            f"""
+            WITH gone AS (
+                DELETE FROM {table} t USING tmp_move m
+                WHERE t.id = m.id AND t.users_id = %(user_id)s
+                RETURNING t.*
+            )
+            INSERT INTO tmp_moved SELECT * FROM gone;
+            """,
+            {"user_id": user_id},
+        )
+        cursor.execute(
+            f"""
+            INSERT INTO {table} (id, users_id, {column}, {values}, timezone_at_event, created_at)
+            SELECT t.id, t.users_id, m.at, {", ".join("t." + v.strip() for v in values.split(","))}, m.zone, t.created_at
+            FROM tmp_moved t JOIN tmp_move m ON m.id = t.id
+            WHERE m.at IS NOT NULL
+            ON CONFLICT DO NOTHING;
+            """
+        )
+        cursor.execute("DROP TABLE tmp_moved;")
+
+
+def list_reading_zones(connection, user_id: int, since: datetime | None) -> tuple[list[tuple[datetime, str]], datetime | None]:
+    """The zones of the stored readings after `since`, as (from when, zone), and
+    the time of the last one: what is already stored keeps its zone when a later
+    export brings it again from somewhere else."""
+    rows = _execute_query_many(
+        connection,
+        """
+        SELECT measured_at, zone FROM (
+            SELECT measured_at, timezone_at_event AS zone,
+                   lag(timezone_at_event) OVER (ORDER BY measured_at) AS previous
+            FROM cgm_reading
+            WHERE users_id = %(user_id)s AND (%(since)s::timestamptz IS NULL OR measured_at > %(since)s)
+        ) r WHERE zone IS DISTINCT FROM previous ORDER BY measured_at;
+        """,
+        {"user_id": user_id, "since": since},
+        commit=False,
+    )
+    if not rows:
+        return [], None
+    last = _execute_query(
+        connection, "SELECT max(measured_at) AS at FROM cgm_reading WHERE users_id = %(user_id)s;", {"user_id": user_id}, commit=False
+    )
+    return [(row["measured_at"], row["zone"]) for row in rows], last["at"]
