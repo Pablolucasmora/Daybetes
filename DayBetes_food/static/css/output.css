@@ -66,6 +66,7 @@
     --font-weight-bold: 700;
     --font-weight-extrabold: 800;
     --tracking-tighter: -0.05em;
+    --tracking-tight: -0.025em;
     --tracking-wide: 0.025em;
     --leading-tight: 1.25;
     --leading-snug: 1.375;
@@ -102,6 +103,11 @@
     --color-macro-carbs: #e8a77f;
     --color-macro-proteins: #7fb6c9;
     --color-macro-fats: #e3be6a;
+    --color-sport: #5f9e78;
+    --color-sport-deep: #3f7d59;
+    --color-sport-soft: #a3c9b1;
+    --color-sleep-deep: #4f8aa8;
+    --color-heart: #c98d86;
     --color-lcd: #c3ccbe;
     --color-lcd-ink: #1d231d;
     --color-strip-tip: #e8b23a;
@@ -311,6 +317,9 @@
   .-top-1\.5 {
     top: calc(var(--spacing) * -1.5);
   }
+  .-top-\[3px\] {
+    top: calc(3px * -1);
+  }
   .top-0 {
     top: 0px;
   }
@@ -478,6 +487,12 @@
   }
   .-my-\[calc\(var\(--bump-rest\)\/2-12px\)\] {
     margin-block: calc(calc(var(--bump-rest) / 2 - 12px) * -1);
+  }
+  .my-1 {
+    margin-block: var(--spacing);
+  }
+  .my-1\.5 {
+    margin-block: calc(var(--spacing) * 1.5);
   }
   .-mt-1 {
     margin-top: calc(var(--spacing) * -1);
@@ -1108,6 +1123,12 @@
   .gap-x-3 {
     column-gap: calc(var(--spacing) * 3);
   }
+  .gap-y-0 {
+    row-gap: 0px;
+  }
+  .gap-y-0\.5 {
+    row-gap: calc(var(--spacing) * 0.5);
+  }
   .gap-y-1 {
     row-gap: var(--spacing);
   }
@@ -1331,6 +1352,9 @@
   .border-slate-300 {
     border-color: var(--color-slate-300);
   }
+  .border-sport {
+    border-color: var(--color-sport);
+  }
   .border-transparent {
     border-color: transparent;
   }
@@ -1385,8 +1409,14 @@
   .bg-green-400 {
     background-color: var(--color-green-400);
   }
+  .bg-ice-deep {
+    background-color: var(--color-ice-deep);
+  }
   .bg-ink {
     background-color: var(--color-ink);
+  }
+  .bg-ink\! {
+    background-color: var(--color-ink) !important;
   }
   .bg-ink\/30 {
     background-color: color-mix(in srgb, #2b2622 30%, transparent);
@@ -1429,6 +1459,12 @@
   }
   .bg-red-400 {
     background-color: var(--color-red-400);
+  }
+  .bg-sport {
+    background-color: var(--color-sport);
+  }
+  .bg-sport-soft {
+    background-color: var(--color-sport-soft);
   }
   .bg-surface {
     background-color: var(--color-surface);
@@ -1748,6 +1784,9 @@
   .text-\[22px\] {
     font-size: 22px;
   }
+  .text-\[26px\] {
+    font-size: 26px;
+  }
   .text-\[34px\] {
     font-size: 34px;
   }
@@ -1789,6 +1828,10 @@
   .font-semibold {
     --tw-font-weight: var(--font-weight-semibold);
     font-weight: var(--font-weight-semibold);
+  }
+  .tracking-tight {
+    --tw-tracking: var(--tracking-tight);
+    letter-spacing: var(--tracking-tight);
   }
   .tracking-tighter {
     --tw-tracking: var(--tracking-tighter);
@@ -1896,6 +1939,9 @@
   }
   .text-white {
     color: var(--color-white);
+  }
+  .text-white\! {
+    color: var(--color-white) !important;
   }
   .lowercase {
     text-transform: lowercase;
@@ -4504,14 +4550,14 @@ html.keyboard-open #floating_island, html.composer-focused #floating_island, htm
   .weight_panel {
     display: none;
   }
-  .weight_chart:has(input[value="7"]:checked) [data-range="7"], .weight_chart:has(input[value="30"]:checked) [data-range="30"], .weight_chart:has(input[value="90"]:checked) [data-range="90"] {
+  .weight_chart:has(input[value="7"]:checked) [data-range="7"], .weight_chart:has(input[value="30"]:checked) [data-range="30"], .weight_chart:has(input[value="90"]:checked) [data-range="90"], .weight_chart:has(input[value="all"]:checked) [data-range="all"] {
     display: flex;
     flex-direction: column;
     gap: calc(var(--spacing) * 2);
   }
   .weight_pills {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--spacing);
     border-radius: calc(infinity * 1px);
     background-color: var(--color-control);

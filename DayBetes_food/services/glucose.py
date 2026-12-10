@@ -2,7 +2,7 @@
 frontend_conventions.md §9.24). The route owns the connection; the rules are in
 domain/glucose.py."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -20,27 +20,32 @@ from DayBetes_food.database.queries.glucose import (
     list_cgm_readings,
     list_ended_meals,
     list_pen_injections,
-    list_pen_records,
-    replace_pen_injections,
 )
-from DayBetes_food.domain.constants import CgmReadingKind, InsulinType, PenDoseStatus, StudyLogKind
+from DayBetes_food.database.queries.health import (
+    list_body_intervals,
+    list_sleep_between,
+    list_workouts_between,
+    list_zone_changes,
+    lock_user,
+)
+from DayBetes_food.domain.constants import CgmReadingKind, InsulinType, MealType, PenDoseStatus, SleepKind, StudyLogKind, WorkoutKind
 from DayBetes_food.domain.glucose import (
     MEAL_SPEED_SAMPLE,
     SENSOR_WARMUP_MAX,
-    AppRapid,
     GlucoseStats,
     awaiting_answer,
-    carry_answers,
     counts_as_dose,
     estimated_meal_minutes,
     glucose_level,
     glucose_stats,
     meal_speed,
     parse_libreview_csv,
-    resolve_pen,
     trend_arrow,
 )
+from DayBetes_food.domain.health import active_stretches, glucose_change
 from DayBetes_food.domain.history import nutrient_totals
+from DayBetes_food.domain.zones import ZoneChange
+from DayBetes_food.services.health import rebuild_pen_injections, user_timeline
 
 
 @dataclass(frozen=True)
@@ -52,28 +57,17 @@ class ImportSummary:
     ambiguous: int
 
 
-def _all_app_rapid(connection, user_id: int) -> list[AppRapid]:
-    injections = list_insulin_injections_between(
-        connection, user_id, datetime(1970, 1, 1, tzinfo=timezone.utc), datetime.now(timezone.utc) + timedelta(days=1)
-    )
-    return [
-        AppRapid(i.id, i.shot_time, Decimal(str(i.units)) if i.units is not None else None)
-        for i in injections
-        if i.insulin_type is InsulinType.RAPID
-    ]
-
-
 def import_libreview(connection, user_id: int, raw: bytes, zone_name: str) -> ImportSummary:
     """Add the export's readings and pen rows and rebuild the pen injections,
-    all in one transaction. Raises ValidationError on a file that is not an
-    export (domain.glucose.parse_libreview_csv)."""
-    export = parse_libreview_csv(raw, zone_name)
+    all in one transaction. Each row is read in the zone the user was in
+    (measurement §14.6); `zone_name`, the one of the request, for what nothing
+    else knows. Raises ValidationError on a file that is not an export."""
     try:
-        new_readings = insert_cgm_readings(connection, user_id, export.readings, zone_name)
-        new_records = insert_pen_records(connection, user_id, export.pen_records, zone_name)
-        old = list_pen_injections(connection, user_id)
-        injections = carry_answers(resolve_pen(list_pen_records(connection, user_id), _all_app_rapid(connection, user_id)), old)
-        replace_pen_injections(connection, user_id, injections, zone_name)
+        lock_user(connection, user_id)
+        export = parse_libreview_csv(raw, user_timeline(connection, user_id, zone_name))
+        new_readings = insert_cgm_readings(connection, user_id, export.readings)
+        new_records = insert_pen_records(connection, user_id, export.pen_records)
+        injections = rebuild_pen_injections(connection, user_id)
         connection.commit()
     except Exception:
         connection.rollback()
@@ -113,6 +107,7 @@ class DayMeal:
     title: str
     kcal: float | None
     carbs: float | None
+    meal_type: MealType | None = None
 
 
 @dataclass(frozen=True)
@@ -124,6 +119,40 @@ class DayMark:
     at: datetime  # local
     value: int | None = None  # glucometer mg/dL
     warmup_end: datetime | None = None  # sensor: first reading after it, at most 2 h
+
+
+@dataclass(frozen=True)
+class DaySleep:
+    kind: SleepKind
+    start: datetime  # local; may be of the day before
+    end: datetime
+
+
+@dataclass(frozen=True)
+class DayWorkout:
+    id: int
+    kind: WorkoutKind
+    name: str | None
+    start: datetime  # local
+    end: datetime
+    minutes: float
+    distance_m: int | None
+    change: int | None  # glucose at the end minus at the start
+    gels: int  # taken as exercise fuel during it
+    ended_about: datetime | None = None  # local: it may have been left running since
+    stopped_minutes: int | None = None  # a stop to ask about
+
+
+@dataclass(frozen=True)
+class DayStretch:
+    """Active without a workout (active_stretch_v1)."""
+
+    start: datetime  # local
+    end: datetime
+
+    @property
+    def minutes(self) -> int:
+        return round((self.end - self.start).total_seconds() / 60)
 
 
 @dataclass(frozen=True)
@@ -140,6 +169,10 @@ class GlucoseDay:
     meals: list[DayMeal]
     marks: list[DayMark]
     has_any_reading: bool  # the user ever imported readings
+    sleep: list[DaySleep] = field(default_factory=list)
+    workouts: list[DayWorkout] = field(default_factory=list)
+    stretches: list[DayStretch] = field(default_factory=list)
+    zone_change: ZoneChange | None = None  # on this day, with its hour not confirmed
 
 
 def day_bounds(day: date, zone: ZoneInfo) -> tuple[datetime, datetime]:
@@ -156,7 +189,7 @@ def _meal_title(event) -> str:
     return "Meal"
 
 
-def _meals(connection, user_id: int, start: datetime, end: datetime, zone: ZoneInfo) -> list[DayMeal]:
+def load_meals(connection, user_id: int, start: datetime, end: datetime, zone: ZoneInfo) -> list[DayMeal]:
     events = list_consumed_intake_events_between(connection, user_id, start, end)
     if not events:
         return []
@@ -180,11 +213,11 @@ def _meals(connection, user_id: int, start: datetime, end: datetime, zone: ZoneI
             finish, estimated = event.ended_at.astimezone(zone), False
         else:
             finish, estimated = begin + timedelta(minutes=estimated_meal_minutes(kcal, speed)), True
-        meals.append(DayMeal(event.id, begin, finish, estimated, _meal_title(event), kcal, carbs))
+        meals.append(DayMeal(event.id, begin, finish, estimated, _meal_title(event), kcal, carbs, event.meal_type))
     return meals
 
 
-def _injections(connection, user_id: int, start: datetime, end: datetime, zone: ZoneInfo) -> list[DayInjection]:
+def load_injections(connection, user_id: int, start: datetime, end: datetime, zone: ZoneInfo) -> list[DayInjection]:
     # A margin around the day: the "app wins" check looks 30 min to each side.
     margin = timedelta(hours=1)
     app = list_insulin_injections_between(connection, user_id, start - margin, end + margin)
@@ -230,9 +263,73 @@ def _injections(connection, user_id: int, start: datetime, end: datetime, zone: 
     return result
 
 
+def day_zone(connection, user_id: int, day: date, zone: ZoneInfo) -> ZoneInfo:
+    """The zone a day is shown in: the one the user was in (measurement §14.6),
+    or `zone`, the one of the request, for today and for what nothing knows."""
+    if day >= datetime.now(zone).date():
+        return zone
+    return ZoneInfo(user_timeline(connection, user_id, zone.key).zone_of_day(day))
+
+
+def historic_points(readings) -> list[tuple[datetime, int]]:
+    """The line of the sensor, from `list_cgm_readings`."""
+    return [(r.measured_at, r.glucose_mg_dl) for r, _ in readings if r.kind is CgmReadingKind.HISTORIC]
+
+
+def _workouts(connection, user_id: int, start: datetime, end: datetime, zone: ZoneInfo, meals: list[DayMeal]) -> list[DayWorkout]:
+    rows = list_workouts_between(connection, user_id, start, end)
+    if not rows:
+        return []
+    # One may start before midnight or end after it.
+    margin = timedelta(minutes=30)
+    points = historic_points(
+        list_cgm_readings(connection, user_id, min(w.started_at for w in rows) - margin, max(w.ended_at for w in rows) + margin)
+    )
+
+    def asks(workout) -> dict:
+        stop = next(iter(workout.open_stops), None)
+        if stop is None:
+            return {}
+        return {"ended_about": stop.started_at.astimezone(zone)} if stop.is_end else {"stopped_minutes": stop.minutes}
+
+    return [
+        DayWorkout(
+            id=w.id,
+            kind=w.kind,
+            name=w.name,
+            start=w.started_at.astimezone(zone),
+            end=w.ended_at.astimezone(zone),
+            minutes=w.active_minutes,
+            distance_m=w.distance_m,
+            change=glucose_change(points, w.started_at, w.ended_at),
+            gels=sum(1 for m in meals if m.meal_type is MealType.EXERCISE and w.started_at <= m.start <= w.ended_at),
+            **asks(w),
+        )
+        for w in rows
+    ]
+
+
+def _day_zone_change(connection, user_id: int, start: datetime, end: datetime) -> ZoneChange | None:
+    return next(
+        (
+            c
+            for c in list_zone_changes(connection, user_id)
+            if c.earliest_at is not None and not c.is_confirmed and start <= c.changed_at < end
+        ),
+        None,
+    )
+
+
 def load_glucose_day(connection, user_id: int, day: date, zone: ZoneInfo) -> GlucoseDay:
+    """The day in its zone; `zone` is the one of the request (`day_zone`)."""
+    zone = day_zone(connection, user_id, day, zone)
     start, end = day_bounds(day, zone)
     rows = list_cgm_readings(connection, user_id, start, end)
+    meals = load_meals(connection, user_id, start, end, zone)
+    workouts = _workouts(connection, user_id, start, end, zone, meals)
+    stretches = active_stretches(
+        list_body_intervals(connection, user_id, start, end), [(w.start, w.end) for w in workouts]
+    )
     readings = [DayReading(r.measured_at.astimezone(zone), r.glucose_mg_dl, r.kind) for r, _ in rows]
     historic = [r for r, _ in rows if r.kind is CgmReadingKind.HISTORIC]
     last_raw = max((r for r, _ in rows), key=lambda r: r.measured_at, default=None)
@@ -259,8 +356,15 @@ def load_glucose_day(connection, user_id: int, day: date, zone: ZoneInfo) -> Glu
         arrow=trend_arrow([r for r, _ in rows]),
         level=glucose_level(last.value) if last else None,
         stats=glucose_stats([r.glucose_mg_dl for r in historic]),
-        injections=_injections(connection, user_id, start, end, zone),
-        meals=_meals(connection, user_id, start, end, zone),
+        injections=load_injections(connection, user_id, start, end, zone),
+        meals=meals,
         marks=marks,
         has_any_reading=has_any,
+        sleep=[
+            DaySleep(s.kind, s.started_at.astimezone(zone), s.ended_at.astimezone(zone))
+            for s in list_sleep_between(connection, user_id, start, end)
+        ],
+        workouts=workouts,
+        stretches=[DayStretch(s.started_at.astimezone(zone), s.ended_at.astimezone(zone)) for s in stretches],
+        zone_change=_day_zone_change(connection, user_id, start, end),
     )

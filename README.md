@@ -70,7 +70,7 @@ El estudio une cuatro fuentes en una misma línea de tiempo:
 | DayBetes | Comidas, macros y su fiabilidad, insulina, contexto y fotos enviadas a DiaBot | Comidas, insulina y fotos, hecho; contexto, pendiente |
 | Sensor continuo (LibreView) | Glucosa cada pocos minutos | Se cruza en el análisis, fuera de la app |
 | Boli de insulina con memoria | Hora y unidades exactas de cada dosis | Pendiente de importar |
-| Reloj (Apple Health) | Ejercicio, frecuencia cardiaca, sueño, pasos | Se cruza en el análisis, fuera de la app |
+| Reloj (Apple Health) | Ejercicio, frecuencia cardiaca, sueño, pasos | Hecho: se limpia con `scripts/health/clean_health.py` y se importa en la app |
 
 Criterios ya pensados: un piloto de dos semanas cuyos datos no se analizan, unas doce semanas de recogida con las últimas reservadas para validar, una comida de referencia repetida para medir la variabilidad propia, y estimaciones previas al pesado en comidas elegidas al azar para medir el error real de estimar a ojo y con la IA.
 

@@ -8,10 +8,13 @@ plan/bocetos/grafica_glucosa.html (C2 and P3)."""
 import json
 from dataclasses import dataclass
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 from fasthtml.common import *
 
-from DayBetes_food.domain.constants import CgmReadingKind, InsulinType, StudyLogKind
+from DayBetes_food.components.fitness import icon_svg, kind_icon, workout_row
+from DayBetes_food.components.modal import ModalLayer, close_modal_js, modal_confirm_button, modal_secondary_button, open_modal_js
+from DayBetes_food.domain.constants import CgmReadingKind, InsulinType, MealType, StudyLogKind
 from DayBetes_food.domain.glucose import (
     CGM_GAP_MINUTES,
     GLUCOSE_HIGH,
@@ -155,6 +158,39 @@ _LEVEL_PILL = {
 }
 
 
+# What was taken for sport or for a low, in the lane of the meals (§9.24).
+_FUEL_FILL = {MealType.EXERCISE: "var(--color-sport)", MealType.RESCUE: "var(--color-warning)"}
+_SLEEP_SHADE = "rgb(140 196 224 / .2)"
+_WORKOUT_SHADE = "rgb(95 158 120 / .26)"
+_STRETCH_SHADE = "rgb(95 158 120 / .11)"
+
+
+def _shades(frame: _Frame, glucose_day) -> list[str]:
+    """Sleep and sport behind the line, with a small icon above (§9.24)."""
+    spans = [(x.start, x.end, _SLEEP_SHADE, "moon", "var(--color-sleep-deep)") for x in glucose_day.sleep]
+    spans += [(x.start, x.end, _STRETCH_SHADE, None, None) for x in glucose_day.stretches]
+    spans += [(x.start, x.end, _WORKOUT_SHADE, kind_icon(x.kind), "var(--color-sport-deep)") for x in glucose_day.workouts]
+    parts = []
+    # A new sensor has its own mark and words up there.
+    taken = [
+        (frame.x(_hours(glucose_day, m.at)) - 8, frame.x(_hours(glucose_day, m.at)) + (125 if frame.h > 200 else 8))
+        for m in glucose_day.marks
+        if m.kind == StudyLogKind.SENSOR.value
+    ]
+    for start, end, fill, icon, colour in spans:
+        a, b = frame.x(_hours(glucose_day, start)), frame.x(_hours(glucose_day, end))
+        if b <= a:
+            continue
+        parts.append(f'<rect x="{_f(a)}" y="{_f(frame.pad_t - 4)}" width="{_f(b - a)}" '
+                     f'height="{_f(frame.plot_b - frame.pad_t + 4)}" rx="{min(5, (b - a) / 2):.1f}" fill="{fill}"/>')
+        left = min(max((a + b) / 2 - 6, frame.pad_l), frame.w - frame.pad_r - 12)
+        if icon is None or any(left < end_x and left + 12 > start_x for start_x, end_x in taken):
+            continue
+        taken.append((left, left + 12))
+        parts.append(f'<g class="glucose_marker">{icon_svg(icon, size=12, colour=colour, at=(left, 4))}</g>')
+    return parts
+
+
 def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: float | None = None) -> tuple[str, dict]:
     """The SVG and the data the scrub needs (static/js/glucose_chart.js)."""
     points = _line_points(glucose_day)
@@ -189,6 +225,7 @@ def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: fl
         f'<rect x="{frame.pad_l:g}" y="{_f(frame.y(GLUCOSE_HIGH))}" width="{_f(width)}" '
         f'height="{_f(frame.y(GLUCOSE_LOW) - frame.y(GLUCOSE_HIGH))}" rx="6" fill="rgb(190 224 198 / .38)"/>',
     ]
+    s += _shades(frame, glucose_day)
     for g in (GLUCOSE_LOW, GLUCOSE_HIGH):
         s.append(
             f'<line x1="{frame.pad_l:g}" x2="{_f(frame.w - frame.pad_r)}" y1="{_f(frame.y(g))}" y2="{_f(frame.y(g))}" '
@@ -214,6 +251,8 @@ def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: fl
 
     # Meal windows: a real end is solid; an estimated end fades out (measurement §14.4).
     for meal in glucose_day.meals:
+        if meal.meal_type in _FUEL_FILL:
+            continue
         a, b = _hours(glucose_day, meal.start), _hours(glucose_day, meal.end)
         fill = "rgb(232 167 127 / .28)" if not meal.estimated_end else f"url(#{uid}e)"
         s.append(f'<rect class="glucose_marker" x="{_f(frame.x(a))}" y="{_f(pt - 6)}" '
@@ -272,6 +311,9 @@ def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: fl
         colour = "var(--color-macro-carbs)" if not meal.estimated_end else f"url(#{uid}el)"
         opacity = ' fill-opacity=".75"' if not meal.estimated_end else ""
         carbs = f"{meal.carbs:.0f}g" if meal.carbs is not None else ""
+        if meal.meal_type in _FUEL_FILL:
+            # A gel or a rescue: its colour says it, without a window or a label.
+            w, colour, opacity, carbs = 6, _FUEL_FILL[meal.meal_type], ' fill-opacity=".85"', ""
         s.append(f'<g class="glucose_marker"><rect x="{_f(frame.x(a))}" y="{_f(lane_meal - 4)}" width="{_f(w)}" '
                  f'height="8" rx="4" fill="{colour}"{opacity}/>'
                  f'<text x="{_f(frame.x(a) + w + 3)}" y="{_f(lane_meal + 3.5)}" font-size="9.5" font-weight="600" '
@@ -373,8 +415,8 @@ def _import_chip():
         Label(
             NotStr(_DOWNLOAD_ICON),
             Span("Import"),
-            Input(type="file", name="file", accept=".csv,text/csv", cls="sr-only"),
-            title="Import the LibreView CSV",
+            Input(type="file", name="file", accept=".csv,text/csv,.gz,.json,application/gzip,application/json", cls="sr-only"),
+            title="Import the LibreView CSV or the watch file",
             cls="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold "
             "bg-surface border border-line text-ink cursor-pointer",
         ),
@@ -388,17 +430,20 @@ def _import_chip():
     )
 
 
-def _legend():
+def _legend(glucose_day):
     def item(colour: str, text: str, border: bool = False):
         return Div(
             Span(cls=f"inline-block w-2.5 h-1.5 rounded-sm mr-1 {colour}{' border border-ink/40' if border else ''}"),
             text,
         )
 
-    return Div(
-        item("bg-macro-carbs", "meals"), item("bg-ink", "rapid"), item("bg-white", "basal", border=True),
-        cls="text-[11px] text-muted text-right flex flex-col gap-0.5",
-    )
+    items = [item("bg-macro-carbs", "meals"), item("bg-ink", "rapid"), item("bg-white", "basal", border=True)]
+    if glucose_day.workouts or glucose_day.stretches:
+        items.append(item("bg-sport", "sport"))
+    if glucose_day.sleep:
+        items.append(item("bg-ice-deep", "sleep"))
+    layout = "text-left grid grid-cols-2 gap-x-3" if len(items) > 3 else "text-right flex flex-col"
+    return Div(*items, cls=f"text-[11px] text-muted gap-y-0.5 {layout}")
 
 
 def _stat_tiles(glucose_day):
@@ -429,13 +474,65 @@ def _stat_tiles(glucose_day):
     )
 
 
+def _zone_note(glucose_day):
+    """A day of travel with an estimated hour, and the pop-up to correct it
+    (measurement §14.6)."""
+    change = glucose_day.zone_change
+    if change is None:
+        return ()
+    modal_id, error_id, name = f"timezone_fix_{change.id}", f"timezone_error_{change.id}", f"timezone_{change.id}"
+    zone = ZoneInfo(change.timezone)
+    at, first, last = (d.astimezone(zone) for d in (change.changed_at, change.earliest_at, change.latest_at))
+    city = change.timezone.split("/")[-1].replace("_", " ")
+    field_cls = "web_input border border-line rounded-lg px-2 py-1 text-base w-full min-w-0"
+
+    def field(label: str, kind: str, value: str):
+        return Div(
+            Label(label, fr=f"{name}_{kind}", cls="text-xs text-gray-600"),
+            Input(id=f"{name}_{kind}", type=kind, name="day" if kind == "date" else "time", value=value, required=True, cls=field_cls),
+            cls="flex flex-col gap-1 min-w-0",
+        )
+
+    return (
+        Div(
+            Span(f"Time zone changed around {at:%H:%M} ({city}). Times are approximate.", cls="flex-1"),
+            Button("Fix", type="button", cls="font-semibold underline cursor-pointer px-2 py-1", onclick=open_modal_js(modal_id)),
+            cls="flex items-center gap-2 text-[11px] text-muted",
+        ),
+        ModalLayer(
+            Form(
+                P("When did you change time zone?", id=f"{name}_title", cls="text-lg font-semibold"),
+                P(
+                    f"In {city} time. The watch says it was between {first:%-d %b %H:%M} and {last:%-d %b %H:%M}.",
+                    cls="text-sm text-gray-700",
+                ),
+                Div(field("Date", "date", f"{at:%Y-%m-%d}"), field("Time", "time", f"{at:%H:%M}"), cls="grid grid-cols-2 gap-3"),
+                Div(id=error_id, aria_live="polite"),
+                Div(
+                    modal_secondary_button("Cancel", onclick=close_modal_js(modal_id)),
+                    modal_confirm_button("Save", submit=True),
+                    cls="flex items-center gap-2 justify-end",
+                ),
+                hx_post=f"/glucose/timezone/{change.id}",
+                hx_target=f"#{error_id}",
+                hx_swap="innerHTML",
+                hx_disabled_elt="find button[type='submit']",
+                aria_labelledby=f"{name}_title",
+                data_skip_page_loading="true",
+                cls="flex flex-col gap-3",
+            ),
+            modal_id=modal_id,
+        ),
+    )
+
+
 def history_tabs(active: str):
-    """The Glucose / Macros switch of the History card (§9.14). Page only."""
+    """The Glucose / Macros / Fitness switch of the History card (§9.14). Page only."""
     return Div(
         *[
             Button(label, type="button", aria_pressed="true" if key == active else "false",
                    cls="glucose_tab" + (" glucose_tab_on" if key == active else ""), **{HISTORY_TABS_ATTR: key})
-            for key, label in (("glucose", "Glucose"), ("macros", "Macros"))
+            for key, label in (("glucose", "Glucose"), ("macros", "Macros"), ("fitness", "Fitness"))
         ],
         role="group",
         aria_label="Chart",
@@ -457,7 +554,7 @@ def glucose_card(glucose_day, now_local: datetime, *, place: str):
         return Div(
             Div(P("Glucose", cls="web_section_label"), _import_chip(), cls="flex items-center justify-between"),
             chart,
-            Div(_now_block(glucose_day, now_local, big=True), _legend(), cls="flex items-end justify-between"),
+            Div(_now_block(glucose_day, now_local, big=True), _legend(glucose_day), cls="flex items-end justify-between"),
             id=GLUCOSE_CARD_ID,
             role="link",
             aria_label="Open today's history",
@@ -471,6 +568,7 @@ def glucose_card(glucose_day, now_local: datetime, *, place: str):
         history_tabs("glucose"),
         Div(_now_block(glucose_day, now_local, big=False), _import_chip(), cls="flex items-start justify-between"),
         chart,
+        *_zone_note(glucose_day),
         _stat_tiles(glucose_day),
         id=GLUCOSE_CARD_ID,
         cls="web_container w-full p-4 flex flex-col gap-2.5 glucose_card",
@@ -485,7 +583,7 @@ def glucose_card(glucose_day, now_local: datetime, *, place: str):
 @dataclass(frozen=True)
 class _Item:
     at: datetime
-    kind: str  # meal, injection, glucometer, sensor
+    kind: str  # meal, injection, workout, glucometer, sensor
     node: object
 
 
@@ -547,10 +645,15 @@ def _summary(items: list[_Item]) -> str:
     parts = [
         count(kinds.count("meal"), "meal", "meals"),
         count(kinds.count("injection"), "dose", "doses"),
+        count(kinds.count("workout"), "workout", "workouts"),
         count(kinds.count("glucometer"), "reading", "readings"),
         "sensor" if "sensor" in kinds else None,
     ]
     return " · ".join(p for p in parts if p)
+
+
+# The list goes with the first two tabs; Fitness has its own cards (§9.14).
+_LIST_PANELS = {"data-history-panel": "glucose macros"}
 
 
 def day_list(meals, glucose_day, now_local: datetime, meal_row, meal_time):
@@ -559,9 +662,10 @@ def day_list(meals, glucose_day, now_local: datetime, meal_row, meal_time):
     `meal_time` gives its local time (components/history/history_page.py)."""
     items = [_Item(meal_time(meal), "meal", meal_row(meal)) for meal in meals]
     items += [_Item(i.at, "injection", _injection_row(i)) for i in glucose_day.injections]
+    items += [_Item(w.start, "workout", workout_row(w)) for w in glucose_day.workouts]
     items += [_Item(m.at, m.kind if m.kind == "sensor" else "glucometer", _mark_row(m)) for m in glucose_day.marks]
     if not items:
-        return Div(P("Nothing logged this day", cls="text-sm text-muted text-center py-6"), cls="w-full")
+        return Div(P("Nothing logged this day", cls="text-sm text-muted text-center py-6"), cls="w-full", **_LIST_PANELS)
     items.sort(key=lambda item: item.at.replace(tzinfo=None))
     runs: list[tuple[str, list[_Item]]] = []
     for item in items:
@@ -594,4 +698,4 @@ def day_list(meals, glucose_day, now_local: datetime, meal_row, meal_time):
                 cls="glucose_fold w-full",
             )
         )
-    return Div(*blocks, cls="w-full flex flex-col gap-1")
+    return Div(*blocks, cls="w-full flex flex-col gap-1", **_LIST_PANELS)

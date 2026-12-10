@@ -42,10 +42,11 @@ def modal_icon_button(symbol: str, *, aria_label: str, **attrs):
     return Button(symbol, type="button", aria_label=aria_label, cls=_MODAL_ICON_BUTTON_CLS, **attrs)
 
 
-def modal_confirm_button(label: str, *, danger: bool = False, cls: str = "", **attrs):
-    """Main action of a pop-up: red if it deletes something, ink otherwise."""
+def modal_confirm_button(label: str, *, danger: bool = False, submit: bool = False, cls: str = "", **attrs):
+    """Main action of a pop-up: red if it deletes something, ink otherwise.
+    `submit`: it sends the form it is in."""
     colour = "bg-danger hover:bg-danger/90" if danger else "bg-ink hover:bg-ink/90"
-    return Button(label, type="button", cls=f"{_MODAL_BUTTON_CLS} text-white {colour} {cls}", **attrs)
+    return Button(label, type="submit" if submit else "button", cls=f"{_MODAL_BUTTON_CLS} text-white {colour} {cls}", **attrs)
 
 
 def modal_secondary_button(label: str, *, cls: str = "", **attrs):
