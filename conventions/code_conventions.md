@@ -1441,8 +1441,9 @@ Páginas `Pens` y `Brands` de ajustes y pop-up de abrir boli (`frontend_conventi
 | `POST /insulin/brands/{id}/delete` | ninguno | `none` | cuerpo vacío e `insulinChanged` |
 | `GET /settings/insulin/pens/list` y `GET /settings/insulin/brands/list` | `#insulin_pens_body` / `#insulin_brands_body` | `innerHTML` | la lista de bolis o de marcas, con sus pop-ups. `static/js/insulin_pens.js` repinta la de la página abierta |
 
-| `POST /menu/injection_log` (`insulin_pen_id`, `units`, `zone`, `shot_hour`, `shot_date`) | `#menu_injection_error` | `innerHTML` | cuerpo vacío e `injectionLogged`, que cierra el pop-up, avisa y repinta el menú |
-| `POST /settings/injections/{id}/update` (los mismos campos) | `#settings_injection_error_{id}` | `innerHTML` | cuerpo vacío e `injectionUpdated` con el pop-up, que lo cierra y repinta el registro |
+| `GET /insulin/injection_meals` (`select_id`, `type_without_pen`, el boli, la hora, la comida elegida, `meal_chosen` y `can_create`, que añade `+ New meal`) | el propio campo `Meal` | `innerHTML` | el selector de comidas; vacío con un boli de basal; `204`, que no cambia nada, con la hora o el boli a medias |
+| `POST /menu/injection_log` (`insulin_pen_id`, `units`, `zone`, `shot_hour`, `shot_date`, `intake_event_id`: vacío es corrección, `new` crea la comida y, si falta con una rápida, error del formulario) | `#menu_injection_error` | `innerHTML` | cuerpo vacío e `injectionLogged`, que cierra el pop-up, avisa y repinta el menú; con `new`, lleva `leaves` (no repinta) y `HX-Location` a `/food?eaten_meal=<id>` |
+| `POST /settings/injections/{id}/update` (los mismos campos; si falta `intake_event_id`, conserva la comida que tenía) | `#settings_injection_error_{id}` | `innerHTML` | cuerpo vacío e `injectionUpdated` con el pop-up, que lo cierra y repinta el registro |
 | `POST /settings/injections/{id}/delete` | ninguno | `none` | cuerpo vacío e `injectionUpdated` |
 
 Eventos `HX-Trigger`: `penCreated`, `insulinChanged`, `injectionLogged` e `injectionUpdated`, en `static/js/insulin_pens.js`, y, en los errores, `appError`.
@@ -1991,6 +1992,10 @@ Decisión del usuario del 2026-12-10 (`study_conventions.md` §4.6, `frontend_co
 - **Deshacer** borra la respuesta y archiva su comida, pero **no la inyección**, porque la dosis fue real. Si el usuario ya le puso detalles, no se deshace desde aquí: `409`. No usa la barra de deshacer (§11.2.14).
 - **El ajuste** va después de guardar la importación, en su propia transacción. Si falla, se registra y la importación sigue siendo válida.
 - **Auditoría de cambios** (§11.10): no se requiere.
+
+#### 11.2.20 La comida de cada pinchazo
+
+Decisión del usuario del 2026-12-10 (`study_conventions.md` §4.7). **No se guarda**: se calcula en cada lectura (`services/meal_doses.py`, con la regla en `domain/meal_doses.py`), así que una importación, una comida nueva o una corrección la cambian solas. `insulin_injection.intake_event_id` dice con qué comida la apuntó el usuario, y manda sobre la regla; `NULL` en una rápida es que dijo que no era de ninguna, o sea, una corrección. No hace falta otra columna para distinguirlo de "no se sabe": una comida borrada se archiva y conserva el enlace. Se elige al apuntar la inyección y al editarla (`frontend_conventions.md` §9.9); el servidor comprueba que sea una comida consumida y sin archivar del usuario (`check_dose_meal`). Con `+ New meal` (`intake_event_id` = `new`), `log_injection_with_new_meal` crea en una transacción la comida sin detalle y el pinchazo unido a ella, sin la inyección automática. Cambiar a mano la comida de un pinchazo del boli necesitaría guardarlo: está sin acordar (`audit/deuda_pendiente.md`).
 
 #### Contrato HTMX de la glucosa
 

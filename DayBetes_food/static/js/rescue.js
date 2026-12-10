@@ -352,11 +352,12 @@
   });
 
   // Success of POST /food/rescue/log or /food/rescue/rough (HX-Trigger).
-  // The pop-up also logs other meal types, and meals without detail (§9.6).
+  // The pop-up also logs other meal types, and meals without detail (§9.6), and
+  // adds to an eaten meal from the history mode of Food (§9.14).
   document.body.addEventListener("rescueRegistered", function (event) {
     var detail = event && event.detail ? event.detail : null;
     var isRescue = !detail || !detail.meal_type || detail.meal_type === "rescue";
-    var notice = detail && detail.rough ? "Rough meal registered" : isRescue ? "Rescue registered" : "Meal registered";
+    var notice = detail && detail.eaten ? "Added to the meal" : detail && detail.rough ? "Rough meal registered" : isRescue ? "Rescue registered" : "Meal registered";
     if (window.dbCloseModal) window.dbCloseModal(MODAL_ID);
     if (window.dbShowAppNotice) window.dbShowAppNotice(notice);
   });

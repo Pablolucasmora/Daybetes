@@ -1,0 +1,136 @@
+"""The rapid doses joined to their meals, for the list of a day and the page of a
+meal (study_conventions.md §4.7, code_conventions.md §11.2.20). The route owns the
+connection; the rule is in domain/meal_doses.py."""
+
+from collections import Counter
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from DayBetes_food.database.queries import (
+    create_insulin_injection,
+    create_rough_intake_event,
+    get_intake_event,
+    list_consumed_intake_events_between,
+)
+from DayBetes_food.domain.constants import InsulinType, IntakeEventState
+from DayBetes_food.domain.insulin import InsulinInjectionCreate
+from DayBetes_food.domain.intake_event import RoughMealCreate
+from DayBetes_food.domain.meal_doses import BOLUS_WINDOW, LATE_DOSE_WINDOW, likely_meal, meal_of_dose
+from DayBetes_food.domain.meal_guess import NOT_A_DAY_MEAL, UNLOGGED_MAX_MEALS
+from DayBetes_food.errors import ValidationError
+from DayBetes_food.services.glucose import DayInjection, GlucoseDay, day_bounds, load_injections, meal_title
+from DayBetes_food.services.intake_event import meal_type_for_time
+from DayBetes_food.services.meal_guess import load_open_guesses
+
+_DAY = timedelta(days=1)
+_NOT_CONFIRMED = 0  # in place of the id of a probable meal without answer
+
+
+def _join(connection, user_id: int, injections: list[DayInjection], zone: ZoneInfo) -> list[DayInjection]:
+    """The same injections, each rapid one with its meal if it has one."""
+    rapid = [i for i in injections if i.insulin_type is InsulinType.RAPID and not i.awaiting]
+    if not rapid:
+        return injections
+    # Whole days: a day with one meal or none does not follow the same rule.
+    start = day_bounds(rapid[0].at.date() - _DAY, zone)[0]
+    end = day_bounds(rapid[-1].at.date() + _DAY, zone)[1]
+    events = [
+        e for e in list_consumed_intake_events_between(connection, user_id, start, end) if e.meal_type not in NOT_A_DAY_MEAL
+    ]
+    if not events:
+        return injections
+    meals = [(e.id, e.meal_time) for e in events]
+    guesses = load_open_guesses(connection, user_id, start, end, zone)
+    logged = Counter(e.meal_time.astimezone(zone).date() for e in events if e.id not in guesses.confirmed_ids)
+    # On a day without logged meals, a probable meal not confirmed yet keeps its
+    # doses: they are not late ones of the meal before (study §4.6).
+    meals += [
+        (_NOT_CONFIRMED, at)
+        for at in guesses.open_times
+        if logged[at.astimezone(zone).date()] <= UNLOGGED_MAX_MEALS
+        and not any(abs(at - e.meal_time) <= BOLUS_WINDOW for e in events)
+    ]
+
+    def joined(injection: DayInjection) -> DayInjection:
+        if injection.insulin_type is not InsulinType.RAPID or injection.awaiting or injection.is_logged_correction:
+            return injection
+        meal = meal_of_dose(injection.at, guesses.glucose.get(injection.at), meals, injection.event_id)
+        return injection if meal is None or meal.meal_id == _NOT_CONFIRMED else replace(injection, meal=meal)
+
+    return [joined(injection) for injection in injections]
+
+
+def join_day_doses(connection, user_id: int, glucose_day: GlucoseDay) -> GlucoseDay:
+    """The day with every rapid dose joined to its meal, also to one of the
+    evening before."""
+    injections = _join(connection, user_id, glucose_day.injections, ZoneInfo(glucose_day.zone))
+    return replace(glucose_day, injections=injections)
+
+
+def load_meal_doses(connection, user_id: int, event_id: int, meal_time: datetime, zone: ZoneInfo) -> list[DayInjection]:
+    """The rapid doses of one meal, in time order."""
+    found = load_injections(connection, user_id, meal_time - BOLUS_WINDOW, meal_time + LATE_DOSE_WINDOW + timedelta(minutes=1), zone)
+    return [i for i in _join(connection, user_id, found, zone) if i.meal is not None and i.meal.meal_id == event_id]
+
+
+@dataclass(frozen=True)
+class MealChoice:
+    """A meal that can be chosen for an injection."""
+
+    id: int
+    at: datetime  # local
+    title: str
+
+
+def _is_eaten(event) -> bool:
+    return event is not None and event.state is IntakeEventState.CONSUMED and event.deleted_at is None
+
+
+def meals_for_dose(
+    connection, user_id: int, at: datetime, zone: ZoneInfo, keep_id: int | None = None
+) -> tuple[list[MealChoice], int | None]:
+    """The eaten meals a dose at `at` can be for, the latest first, and the one to
+    propose. `keep_id`: the one already chosen, listed even when it does not fit."""
+    # The end is exclusive: a minute more keeps a meal exactly 60 min later.
+    events = [
+        e
+        for e in list_consumed_intake_events_between(
+            connection, user_id, at - LATE_DOSE_WINDOW, at + BOLUS_WINDOW + timedelta(minutes=1)
+        )
+        if e.meal_type not in NOT_A_DAY_MEAL or e.id == keep_id
+    ]
+    proposed = likely_meal(at, [(e.id, e.meal_time) for e in events])
+    if keep_id is not None and all(e.id != keep_id for e in events):
+        kept = get_intake_event(connection, user_id, keep_id)
+        if _is_eaten(kept):
+            events.append(kept)
+    events.sort(key=lambda e: e.meal_time, reverse=True)
+    return [MealChoice(e.id, e.meal_time.astimezone(zone), meal_title(e)) for e in events], proposed
+
+
+def check_dose_meal(connection, user_id: int, event_id: int) -> None:
+    """The meal chosen for an injection is an eaten one of the user."""
+    if not _is_eaten(get_intake_event(connection, user_id, event_id)):
+        raise ValidationError("That meal is no longer there. Choose another one.", fields={"intake_event_id": "invalid"})
+
+
+def log_injection_with_new_meal(connection, payload: InsulinInjectionCreate) -> int:
+    """Save the injection and the meal it is for, at its same time and still
+    without detail, and return the id of the meal. Caller-owned transaction; raises
+    as `create_insulin_injection`, and then there is no meal either."""
+    local = payload.shot_time.astimezone(ZoneInfo(payload.timezone_at_event))
+    meal = RoughMealCreate(
+        user_id=payload.user_id,
+        meal_time=payload.shot_time,
+        meal_type=meal_type_for_time(connection, payload.user_id, local.time()),
+        rough_carbs=None,
+        rough_high_fat=None,
+        rough_high_protein=None,
+        insulin=True,
+        timezone_at_event=payload.timezone_at_event,
+    )
+    # Not `log_rough_meal`: it would add its own automatic injection.
+    event_id = create_rough_intake_event(connection, meal, commit=False)
+    create_insulin_injection(connection, replace(payload, intake_event_id=event_id), commit=False)
+    return event_id

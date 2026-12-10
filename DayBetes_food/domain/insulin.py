@@ -69,7 +69,7 @@ class InsulinInjectionUpdate:
     """Payload to update an insulin injection.
 
     Full replacement of the fields editable in the settings form.
-    It is not a partial update: the form always sends the four fields, so the
+    It is not a partial update: the form always sends all of them, so the
     absent/None/CLEAR distinction of code_conventions.md §3.4 does not apply.
     """
     insulin_type: InsulinType
@@ -77,6 +77,7 @@ class InsulinInjectionUpdate:
     injection_zone: InjectionZone | None
     units: float | None
     insulin_pen_id: int | None  # None only to keep an old injection without a pen
+    intake_event_id: int | None  # None: no meal, so a rapid one is a correction
 
 
 def validate_insulin_dose(insulin_type: InsulinType, units: float | None) -> None:

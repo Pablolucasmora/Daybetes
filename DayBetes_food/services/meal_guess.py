@@ -29,7 +29,7 @@ from DayBetes_food.database.queries.meal_guess import (
     set_meal_guess_day,
 )
 from DayBetes_food.domain import meal_guess as rules
-from DayBetes_food.domain.constants import InsulinType, MealGuessAnswer
+from DayBetes_food.domain.constants import InsulinType, MealGuessAnswer, MealType
 from DayBetes_food.domain.glucose import PEN_MATCH_TOLERANCE
 from DayBetes_food.domain.intake_event import RoughMealCreate
 from DayBetes_food.domain.meal_guess import (
@@ -68,6 +68,16 @@ class GuessItem:
     answer_id: int | None = None
     event_id: int | None = None
     can_undo: bool = False
+    meal_type: MealType | None = None  # its meal's, else the one of the user's slots
+
+
+@dataclass(frozen=True)
+class OpenGuesses:
+    """What joining the doses to their meals needs to know (services/meal_doses.py)."""
+
+    open_times: frozenset[datetime]  # probable meals not answered
+    confirmed_ids: frozenset[int]  # the meals made from an answer
+    glucose: dict[datetime, int | None]  # of each dose
 
 
 @dataclass(frozen=True)
@@ -189,6 +199,7 @@ def _answered_item(stored: StoredAnswer, zone: ZoneInfo, glucose: dict) -> Guess
         event_id=stored.event_id,
         # What the user wrote in a meal is only deleted from its own page.
         can_undo=not stored.has_detail,
+        meal_type=stored.meal_type,
     )
 
 
@@ -196,7 +207,26 @@ def load_guess_card(connection, user_id: int, day: date, today: date, zone: Zone
     """The card of a day, or None when it is not asked about."""
     if day not in _asked_days(today):
         return None
-    return next(iter(_cards(connection, user_id, [day], zone)), None)
+    card = next(iter(_cards(connection, user_id, [day], zone)), None)
+    if card is None:
+        return None
+    items = [item if item.meal_type else replace(item, meal_type=meal_type_for_time(connection, user_id, item.at.time()))
+             for item in card.items]
+    return replace(card, items=items)
+
+
+def load_open_guesses(connection, user_id: int, start: datetime, end: datetime, zone: ZoneInfo) -> OpenGuesses:
+    """The probable meals still open in whole days, `[start, end)`. The first day
+    only serves to look back (domain/meal_guess.probable_meals)."""
+    doses, _ = _load_doses(connection, user_id, start, end, zone)
+    answers = list_meal_guess_answers(connection, user_id, start, end)
+    answered = {a.dose_at for a in answers}
+    rule = _rule_of(_current_version(list_meal_rule_versions(connection, user_id)))
+    return OpenGuesses(
+        open_times=frozenset(dose.at for dose in probable_meals(doses, rule) if dose.at not in answered),
+        confirmed_ids=frozenset(a.event_id for a in answers if a.event_id is not None),
+        glucose={dose.at: dose.glucose for dose in doses},
+    )
 
 
 def day_to_confirm(connection, user_id: int, today: date, zone: ZoneInfo) -> date | None:

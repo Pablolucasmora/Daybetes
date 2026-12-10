@@ -8,6 +8,7 @@ from DayBetes_food.components.injection_zone import (
     injection_zone_label,
     asset_busted,
 )
+from DayBetes_food.components.injection_meal import InjectionMealField
 from DayBetes_food.components.insulin_pen import pen_label
 from DayBetes_food.domain.constants import InjectionZone, InsulinType
 from DayBetes_food.domain.meal_type_schedule import (
@@ -450,6 +451,12 @@ def _injection_edit_modal(injection, open_pens, pens_by_id):
                     cls="web_input border border-white rounded-lg px-2 py-1 text-sm",
                 ),
                 cls="flex flex-col gap-1",
+            ),
+            InjectionMealField(
+                f"settings_injection_meal_{injection.id}",
+                event_id=injection.intake_event_id,
+                is_chosen=True,
+                type_without_pen=injection.insulin_type,
             ),
             Div(
                 Img(

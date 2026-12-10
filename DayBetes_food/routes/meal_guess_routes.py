@@ -9,7 +9,7 @@ from datetime import date, datetime
 from starlette.requests import Request
 
 from DayBetes_food.auth.context import get_current_user_id
-from DayBetes_food.components.history.meal_guess import MealGuessReminder
+from DayBetes_food.components.history.meal_guess import HOW_MODAL_ID, OTHER_TIME_MODAL_ID, MealGuessReminder
 from DayBetes_food.components.ui import render_fragment
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.domain.constants import PathId
@@ -55,9 +55,10 @@ def _parse_yes_no(raw: str) -> bool:
     return _YES_NO[raw]
 
 
-def _write(request: Request, action):
+def _write(request: Request, action, modal: str | None = None):
     """Run `action(connection, user_id)` in one transaction and answer with the
-    notice it returns, or with its error through the visible channel."""
+    notice it returns, or with its error through the visible channel. `modal`: the
+    pop-up it was sent from, closed when it goes well."""
     if request.headers.get("HX-Request") != "true":
         return app_error_response(request, AuthorizationError, "This action only works from the app.")
     user_id = get_current_user_id()
@@ -73,7 +74,7 @@ def _write(request: Request, action):
         return app_error_response(request, ValidationError, message)
     except (NotFoundError, ConflictError) as error:
         return app_error_response(request, type(error), str(error))
-    return _changed(notice)
+    return _changed(notice, modal)
 
 
 def setup_meal_guess_routes(rt):
@@ -108,7 +109,7 @@ def setup_meal_guess_routes(rt):
                 return f"Meal added at {placed:%H:%M}, the time of its dose"
             return f"Meal added at {placed:%H:%M}"
 
-        return _write(request, action)
+        return _write(request, action, OTHER_TIME_MODAL_ID)
 
     @rt("/history/guess/{answer_id}/undo")
     def post(request: Request, answer_id: PathId):
@@ -136,4 +137,4 @@ def setup_meal_guess_routes(rt):
             go_back_to_previous_rule(connection, user_id, version_id)
             return "Back to the previous limits"
 
-        return _write(request, action)
+        return _write(request, action, HOW_MODAL_ID)

@@ -10,7 +10,7 @@ from fasthtml.svg import Circle, Svg, Text
 
 from DayBetes_food.components.injection_zone import asset_busted
 from DayBetes_food.components.navigation import back_js
-from DayBetes_food.components.history.meal_guess import MealGuessCard
+from DayBetes_food.components.history.meal_guess import MealGuessCard, MealGuessModals
 from DayBetes_food.components.history.weight_trend import WeightModal, WeightRow
 from DayBetes_food.components.modal import ModalLayer, close_modal_js, modal_secondary_button, open_modal_js
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
@@ -28,7 +28,7 @@ from DayBetes_food.domain.history import (
 )
 from DayBetes_food.domain.intake_plate import derive_plate_name, plate_label
 from DayBetes_food.components.fitness import fitness_panel
-from DayBetes_food.components.glucose_chart import day_list, glucose_card, history_tabs
+from DayBetes_food.components.glucose_chart import DoseLine, day_list, glucose_card, history_tabs
 
 HISTORY_PATH = "/history"
 HISTORY_DAY_ID = "history_day"
@@ -67,17 +67,19 @@ def grams(value: float | None, unit: str = "g") -> str:
     return f"{shown} {unit}"
 
 
-def meal_name(meal) -> str:
-    """Its own name; else its meal type; else, for a rescue, exercise or a meal
-    without type, the name derived from its foods (§9.14)."""
-    event = meal.event
+def event_title(event) -> str | None:
+    """The name of a meal that does not depend on its foods, if it has one."""
     if event.name:
         return event.name
     if event.meal_type and not is_flagged_meal_type(event.meal_type):
         return MEAL_TYPE_LABELS.get(event.meal_type.value, event.meal_type.value)
-    if event.is_rough:
-        return "Rough meal"
-    return derive_plate_name([p.source.name or "" for p in meal.portions])
+    return "Rough meal" if event.is_rough else None
+
+
+def meal_name(meal) -> str:
+    """Its own name; else its meal type; else, for a rescue, exercise or a meal
+    without type, the name derived from its foods (§9.14)."""
+    return event_title(meal.event) or derive_plate_name([p.source.name or "" for p in meal.portions])
 
 
 def rough_carbs_text(event) -> str:
@@ -374,7 +376,14 @@ def _offset_text(minutes: int | None) -> str:
     return f"{minutes:+d}"
 
 
-def RoughMealRow(meal):
+def _dose_lines(doses):
+    """The doses of a meal under its row, after a thin line (§9.14)."""
+    if not doses:
+        return None
+    return Div(*[DoseLine(dose) for dose in doses], cls="ml-12 mt-0.5 pt-1.5 border-t border-line flex flex-col gap-1")
+
+
+def RoughMealRow(meal, doses=()):
     """A meal without detail (study §6.3): its time, name, the `Rough` pill and
     its rough carbs. It opens its own detail (frontend §9.14)."""
     event = meal.event
@@ -388,8 +397,10 @@ def RoughMealRow(meal):
                 cls="flex-1 min-w-0 flex items-center gap-1.5 text-sm text-gray-900",
             ),
             Span(rough_carbs_text(event), cls=_PILL_CLS),
+            Span("›", cls="text-muted", aria_hidden="true"),
             cls="w-full flex items-center gap-2",
         ),
+        _dose_lines(doses),
         role="button",
         aria_label=f"Open {meal_name(meal)}",
         cls="food_entry w-full! px-3 py-2.5 flex flex-col gap-1 cursor-pointer",
@@ -397,10 +408,10 @@ def RoughMealRow(meal):
     )
 
 
-def MealRow(meal):
+def MealRow(meal, doses=()):
     event = meal.event
     if event.is_rough:
-        return RoughMealRow(meal)
+        return RoughMealRow(meal, doses)
     local_time = event_local_time(event)
     flag = None
     if is_flagged_meal_type(event.meal_type):
@@ -437,6 +448,7 @@ def MealRow(meal):
             **_meal_open_attrs(event.id),
         ),
         *plate_lines,
+        _dose_lines(doses),
         cls="food_entry w-full! px-3 py-2.5 flex flex-col gap-1 transition active:scale-[0.99]",
     )
 
@@ -548,6 +560,7 @@ def HistoryDayView(
         day_list(history_day.meals, glucose_day, now_local, MealRow, lambda meal: event_local_time(meal.event)),
         CalendarModal(history_day, today, days_with_meals),
         WeightModal(weights, history_day.day, today),
+        MealGuessModals(guess_card),
         id=HISTORY_DAY_ID,
         cls="w-full flex flex-col items-center gap-4",
     )
@@ -586,13 +599,13 @@ def AddFoodToEatenMeal(event_id: int):
     )
 
 
-def _history_header(day: date, label: str):
+def _history_header(day: date, label: str, back: str | None = None):
     return Div(
         Button(
             "‹ Back",
             type="button",
             cls="text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
-            onclick=back_js(day_url(day)),
+            onclick=back_js(back or day_url(day)),
         ),
         P(label, cls="web_section_label"),
         cls="w-full px-1 flex items-center justify-between",
@@ -603,17 +616,23 @@ ROUGH_DELETE_MODAL_ID = "rough_delete_confirm"
 
 
 def history_rough_page(event, day: date, form):
-    """A meal without detail in the history (frontend §9.14): its form filled in,
-    `+ Add food`, which gives it detail, and `Delete`."""
+    """A meal without detail in the history (frontend §9.14): first its rough
+    detail, the form filled in; then the way to the cart's card of the same meal."""
     return Div(
         _history_header(day, "Rough meal"),
-        Div(form, cls="web_container w-full p-4"),
-        AddFoodToEatenMeal(event.id),
+        Div(form, cls="web_container w-full rounded-3xl px-[18px] pt-5 pb-[18px]"),
         Button(
-            "Delete meal",
+            Span(
+                Span("Edit the whole meal", cls="block text-sm font-semibold text-gray-900"),
+                Span("Foods, amounts and plates, like in the cart", cls="block text-xs text-muted"),
+                cls="flex-1 min-w-0 text-left",
+            ),
+            Span("›", cls="text-lg text-muted", aria_hidden="true"),
             type="button",
-            onclick=open_modal_js(ROUGH_DELETE_MODAL_ID),
-            cls="text-sm font-medium text-warning cursor-pointer py-2",
+            hx_get=f"/history/event/{event.id}?full=1",
+            hx_target="#main_content",
+            hx_push_url="true",
+            cls="web_container w-full rounded-3xl px-[18px] py-3.5 flex items-center gap-3 cursor-pointer",
         ),
         ModalLayer(
             Div(
@@ -646,22 +665,14 @@ def history_rough_page(event, day: date, form):
     )
 
 
-def history_meal_page(card, day: date, plate_id: int | None, event_id: int):
+def history_meal_page(card, day: date, plate_id: int | None, event_id: int, is_rough: bool = False):
     """An eaten meal, with the cart's card (frontend_conventions.md §9.14).
-    `Back` goes to its day; opened from a plate, it scrolls down to it."""
+    `Back` goes to its day; opened from a plate, it scrolls down to it. `is_rough`:
+    it has no food yet, so `Back` goes to its rough detail."""
     return Div(
-        Div(
-            Button(
-                "‹ Back",
-                type="button",
-                cls="text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
-                onclick=back_js(day_url(day)),
-            ),
-            P("Eaten meal", cls="web_section_label"),
-            cls="w-full px-1 flex items-center justify-between",
-        ),
+        _history_header(day, "Eaten meal", f"/history/event/{event_id}" if is_rough else None),
         card,
-        AddFoodToEatenMeal(event_id),
+        None if is_rough else AddFoodToEatenMeal(event_id),
         Script(
             f"(function(){{var b=document.getElementById('plate_block_{plate_id}');"
             "if(b) requestAnimationFrame(function(){ b.scrollIntoView({block:'start'}); });})();"

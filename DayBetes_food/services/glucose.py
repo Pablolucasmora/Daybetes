@@ -44,6 +44,7 @@ from DayBetes_food.domain.glucose import (
 )
 from DayBetes_food.domain.health import active_stretches, glucose_change
 from DayBetes_food.domain.history import nutrient_totals
+from DayBetes_food.domain.meal_doses import MealDose
 from DayBetes_food.domain.zones import ZoneChange
 from DayBetes_food.services.health import rebuild_pen_injections, user_timeline
 
@@ -96,6 +97,14 @@ class DayInjection:
     pen_id: int | None
     doubtful: bool
     awaiting: bool  # possible check not answered: listed with "Real dose?", not drawn
+    event_id: int | None = None  # the meal it was logged with
+    meal: MealDose | None = None  # the meal it belongs to (services/meal_doses.py)
+
+    @property
+    def is_logged_correction(self) -> bool:
+        """A rapid dose the user logged with no meal (study §4.7). A deleted meal
+        is archived and keeps its doses, so no meal means none was chosen."""
+        return self.insulin_type is InsulinType.RAPID and self.app_id is not None and self.event_id is None
 
 
 @dataclass(frozen=True)
@@ -181,7 +190,7 @@ def day_bounds(day: date, zone: ZoneInfo) -> tuple[datetime, datetime]:
     return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
 
 
-def _meal_title(event) -> str:
+def meal_title(event) -> str:
     if event.name:
         return event.name
     if event.meal_type is not None:
@@ -213,7 +222,7 @@ def load_meals(connection, user_id: int, start: datetime, end: datetime, zone: Z
             finish, estimated = event.ended_at.astimezone(zone), False
         else:
             finish, estimated = begin + timedelta(minutes=estimated_meal_minutes(kcal, speed)), True
-        meals.append(DayMeal(event.id, begin, finish, estimated, _meal_title(event), kcal, carbs, event.meal_type))
+        meals.append(DayMeal(event.id, begin, finish, estimated, meal_title(event), kcal, carbs, event.meal_type))
     return meals
 
 
@@ -239,6 +248,7 @@ def load_injections(connection, user_id: int, start: datetime, end: datetime, zo
                 pen_id=matched.id if matched else None,
                 doubtful=bool(matched and matched.status is PenDoseStatus.DOUBTFUL),
                 awaiting=False,
+                event_id=injection.intake_event_id,
             )
         )
     for injection in pen:

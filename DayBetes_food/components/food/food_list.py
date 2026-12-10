@@ -44,8 +44,16 @@ def eaten_meal_label(event) -> str:
 
 def EatenMealBar(event):
     """The bar of the history mode (frontend §9.14): where foods are going and
-    `Done`, which ends the mode and goes back to the meal."""
-    return Div(
+    `Done`, which ends the mode and goes back to the meal. A meal still without
+    detail opens there on its rough form, so that is what the link offers."""
+    done = dict(hx_post=f"/food/eaten_meal/{event.id}/done", hx_swap="none", data_skip_page_loading="true")
+    rough = Button(
+        "Only rough carbs ›",
+        type="button",
+        **done,
+        cls="self-start text-xs text-gray-700 underline underline-offset-2 py-1",
+    )
+    bar = Div(
         Span(
             "Adding to ",
             Span(eaten_meal_label(event), cls="font-semibold text-ink"),
@@ -55,13 +63,16 @@ def EatenMealBar(event):
         Button(
             "Done",
             type="button",
-            hx_post=f"/food/eaten_meal/{event.id}/done",
-            hx_swap="none",
-            data_skip_page_loading="true",
+            **done,
             cls="web_button_primary shrink-0 rounded-full px-3 py-1 text-xs",
         ),
+        cls="flex w-full items-center justify-between gap-3",
+    )
+    return Div(
+        bar,
+        rough if event.is_rough else None,
         id="eaten_meal_bar",
-        cls="flex w-full items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-3 py-2",
+        cls="flex w-full flex-col rounded-2xl border border-line bg-surface px-3 py-2",
     )
 
 

@@ -586,6 +586,33 @@ class _Item:
     at: datetime
     kind: str  # meal, injection, workout, glucometer, sensor
     node: object
+    doses: int = 0  # of a meal, drawn inside its row
+
+
+def _gap_text(minutes: int) -> str:
+    hours, rest = divmod(abs(minutes), 60)
+    return f"{hours} h {rest:02d}" if hours else f"{rest} min"
+
+
+def dose_moment(meal) -> str:
+    """When a dose was for its meal, in words: `with it`, `25 min after`,
+    `2 h 18 after · correction`. It describes, it never says what was right."""
+    if abs(meal.minutes) < 5:
+        return "with the meal"
+    text = f"{_gap_text(meal.minutes)} {'before' if meal.minutes < 0 else 'after'}"
+    return f"{text} · correction" if meal.is_correction else text
+
+
+def DoseLine(injection, extra: str = "", cls: str = ""):
+    """One dose of a meal, under it (frontend §9.14)."""
+    return Div(
+        Span(NotStr(_SYRINGE_ICON), cls="w-[15px] shrink-0 grid place-items-center text-ink"),
+        Span(injection.at.strftime("%H:%M"), cls="tabular-nums text-gray-900"),
+        Span(" · ".join(part for part in (dose_moment(injection.meal), extra) if part), cls="flex-1 min-w-0 truncate text-muted"),
+        Span("?", cls="text-warning", title="The pen records leave it unclear") if injection.doubtful else None,
+        Span("? U" if injection.units is None else f"{injection.units:g} U", cls="tabular-nums font-semibold text-gray-900"),
+        cls=f"w-full flex items-center gap-1.5 text-xs {cls}",
+    )
 
 
 def _injection_row(injection):
@@ -596,6 +623,10 @@ def _injection_row(injection):
         source = "pen only"
     else:
         source = "app"
+    if injection.meal is not None:  # of a meal of the evening before
+        source = f"for the meal {_gap_text(injection.meal.minutes)} earlier"
+    elif injection.is_logged_correction:
+        source = "correction"
     units = "?" if injection.units is None else f"{injection.units:g} U"
     extra = []
     if injection.doubtful:
@@ -645,7 +676,7 @@ def _summary(items: list[_Item]) -> str:
     kinds = [i.kind for i in items]
     parts = [
         count(kinds.count("meal"), "meal", "meals"),
-        count(kinds.count("injection"), "dose", "doses"),
+        count(kinds.count("injection") + sum(i.doses for i in items), "dose", "doses"),
         count(kinds.count("workout"), "workout", "workouts"),
         count(kinds.count("glucometer"), "reading", "readings"),
         "sensor" if "sensor" in kinds else None,
@@ -659,10 +690,17 @@ _LIST_PANELS = {"data-history-panel": "glucose macros"}
 
 def day_list(meals, glucose_day, now_local: datetime, meal_row, meal_time):
     """Everything of the day in time order, folded by time band; only the band
-    of the current hour starts open (§9.14). `meal_row` draws a meal and
-    `meal_time` gives its local time (components/history/history_page.py)."""
-    items = [_Item(meal_time(meal), "meal", meal_row(meal)) for meal in meals]
-    items += [_Item(i.at, "injection", _injection_row(i)) for i in glucose_day.injections]
+    of the current hour starts open (§9.14). `meal_row` draws a meal with its
+    doses and `meal_time` gives its local time (components/history/history_page.py)."""
+    doses = {meal.event.id: [] for meal in meals}
+    loose = []
+    for injection in glucose_day.injections:
+        own = doses.get(injection.meal.meal_id) if injection.meal else None
+        (loose if own is None else own).append(injection)
+    items = [
+        _Item(meal_time(meal), "meal", meal_row(meal, doses[meal.event.id]), len(doses[meal.event.id])) for meal in meals
+    ]
+    items += [_Item(i.at, "injection", _injection_row(i)) for i in loose]
     items += [_Item(w.start, "workout", workout_row(w)) for w in glucose_day.workouts]
     items += [_Item(m.at, m.kind if m.kind == "sensor" else "glucometer", _mark_row(m)) for m in glucose_day.marks]
     if not items:

@@ -8,6 +8,7 @@ shows, hides and removes them, and moves the amount with the − / + buttons
 """
 
 import json
+from dataclasses import dataclass
 
 from fasthtml.common import *
 
@@ -53,13 +54,26 @@ _SEARCH_ICON = NotStr(
 )
 
 
+@dataclass(frozen=True)
+class EatenTarget:
+    """The eaten meal the pop-up adds to, from the history mode of Food (§9.14).
+    `rough` is its form to correct the guess; None when it already has foods."""
+
+    event_id: int
+    label: str
+    plate_id: str = ""
+    rough: object = None
+
+
 def rescue_open_attrs(rough: bool = False) -> dict:
     """Attributes of any button that opens the rescue pop-up: it asks the
     server for a fresh form, and static/js/rescue.js opens the layer once the
     form is in, so the pop-up appears complete in a single animation (§9.6).
-    `rough` opens it on the Rough tab."""
+    `rough` opens it on the Rough tab. It sends the meal selector of the page: only
+    the one of the history mode of Food, `eaten_event_id`, makes it add to a meal."""
     return {
         "hx_get": "/food/rescue/form" + (f"?kind={ROUGH_TAB}" if rough else ""),
+        "hx_include": "#meal_selector, #plate_selector_box select",
         "hx_target": "#rescue_modal_body",
         "hx_swap": "innerHTML",
         "hx_push_url": "false",
@@ -86,7 +100,8 @@ def carbs_meta(carbs_100g: float | None, serving_g: float | None) -> str:
     return f"{carbs_100g:.0f} g carbs / 100 g"
 
 
-_TAB_CLS = "rounded-md px-3 py-1 text-sm font-semibold cursor-pointer transition-colors"
+# Narrow on a phone, so the four tabs and the × fit in one row (§9.6).
+_TAB_CLS = "rounded-md px-1.5 sm:px-3 py-1 text-[13px] sm:text-sm font-semibold cursor-pointer transition-colors"
 _TAB_ACTIVE_CLS = "bg-white text-gray-900 shadow-sm"
 _TAB_IDLE_CLS = "text-gray-600 hover:text-gray-900"
 
@@ -109,7 +124,7 @@ def _tab_button(label: str, value: str, active: bool, meal_type: MealType | None
     )
 
 
-def _kind_tabs(kind: SystemTag, rough: bool):
+def _kind_tabs(kind: SystemTag, rough: bool, has_rough: bool = True):
     """One tab per system tag, which offers the foods with its tag and selects its
     meal type below, and the Rough tab, which shows the form of a meal without
     detail instead (static/js/rescue.js). Rescue is the default (§9.6)."""
@@ -118,7 +133,7 @@ def _kind_tabs(kind: SystemTag, rough: bool):
             _tab_button(SYSTEM_TAG_LABELS[tab], tab.value, not rough and tab is kind, SYSTEM_TAG_MEAL_TYPE[tab])
             for tab in SystemTag
         ],
-        _tab_button("Rough", ROUGH_TAB, rough, None),
+        _tab_button("Rough", ROUGH_TAB, rough, None) if has_rough else None,
         role="tablist",
         aria_label="What it is for",
         cls="inline-flex rounded-lg bg-control border border-line p-0.5 gap-0.5",
@@ -135,35 +150,68 @@ def _date_time_row(date_value: str, time_value: str):
     )
 
 
+def _meal_type_select(meal_type: MealType):
+    """The meal type follows the tab and can still be changed: glucose tablets
+    that are not a rescue go in as a snack or another type (§9.6)."""
+    return Select(
+        *[
+            Option(MEAL_TYPE_LABELS[option.value], value=option.value, selected=option is meal_type)
+            for option in MealType
+        ],
+        name="meal_type",
+        id="rescue_meal_type",
+        aria_label="Meal type",
+        onchange=(
+            "var b=document.getElementById('rescue_submit');"
+            "if(b){b.textContent=this.value==='rescue'?'Log rescue':'Log meal';}"
+        ),
+        cls=_FIELD_CLS,
+    )
+
+
 def RescueBody(
     date_value: str,
     time_value: str,
     options: list[dict],
     kind: SystemTag = SystemTag.RESCUE,
     rough: bool = False,
+    target: EatenTarget | None = None,
 ):
     """Body of the pop-up: the tabs and, under them, the rescue form and the
     rough meal form, one of them hidden. Switching tabs only swaps which one
-    shows, so what was typed in either stays (§9.6)."""
+    shows, so what was typed in either stays (§9.6). With `target` both go to
+    that eaten meal, and a line says so (§9.14)."""
+    rough_form = target.rough if target else RoughForm(date_value, time_value, hidden=not rough)
     return Div(
         Div(
-            _kind_tabs(kind, rough),
+            _kind_tabs(kind, rough, has_rough=rough_form is not None),
             modal_icon_button("×", aria_label="Close", onclick=close_modal_js(RESCUE_MODAL_ID)),
             cls="flex items-center justify-between gap-3",
         ),
-        RescueForm(date_value, time_value, options, kind, hidden=rough),
-        RoughForm(date_value, time_value, hidden=not rough),
+        P("Adding to ", Span(target.label, cls="font-semibold text-ink"), cls="text-sm text-muted") if target else None,
+        RescueForm(date_value, time_value, options, kind, hidden=rough, target=target),
+        rough_form,
         cls="flex flex-col gap-3",
     )
 
 
 def RescueForm(
-    date_value: str, time_value: str, options: list[dict], kind: SystemTag = SystemTag.RESCUE, hidden: bool = False
+    date_value: str, time_value: str, options: list[dict], kind: SystemTag = SystemTag.RESCUE, hidden: bool = False,
+    target: EatenTarget | None = None,
 ):
     """Rescue and Exercise: food picker, lines, meal type, time and actions.
     Compact: it has to fit a phone screen with the keyboard closed. It arrives
-    with the initial food list inside, so it is painted in one go (§9.6)."""
+    with the initial food list inside, so it is painted in one go (§9.6). With
+    `target` there is no meal type or time to ask: that meal has its own."""
     meal_type = SYSTEM_TAG_MEAL_TYPE[kind]
+    where = (
+        (
+            Input(type="hidden", name="eaten_event_id", value=str(target.event_id)),
+            Input(type="hidden", name="plate_id", value=target.plate_id),
+        )
+        if target
+        else (_meal_type_select(meal_type), _date_time_row(date_value, time_value))
+    )
     return Form(
         # The tab the food list follows; not stored: the meal type below is what counts.
         Input(type="hidden", id="rescue_kind_input", name="kind", value=kind.value),
@@ -208,30 +256,14 @@ def RescueForm(
             id="rescue_add_another",
             cls="hidden self-start text-sm font-medium text-gray-600 hover:text-gray-900 cursor-pointer",
         ),
-        # The meal type follows the tab and can still be changed: glucose tablets
-        # that are not a rescue go in as a snack or another type (§9.6).
-        Select(
-            *[
-                Option(MEAL_TYPE_LABELS[option.value], value=option.value, selected=option is meal_type)
-                for option in MealType
-            ],
-            name="meal_type",
-            id="rescue_meal_type",
-            aria_label="Meal type",
-            onchange=(
-                "var b=document.getElementById('rescue_submit');"
-                "if(b){b.textContent=this.value==='rescue'?'Log rescue':'Log meal';}"
-            ),
-            cls=_FIELD_CLS,
-        ),
-        _date_time_row(date_value, time_value),
+        *where,
         Div(id="rescue_form_error", cls="empty:hidden"),
         Div(
             modal_secondary_button("Cancel", onclick=close_modal_js(RESCUE_MODAL_ID), cls="w-full"),
             # The pop-up buttons are type="button": this one submits the form
             # through htmx with requestSubmit().
             modal_confirm_button(
-                _submit_label(meal_type),
+                "Add to meal" if target else _submit_label(meal_type),
                 id="rescue_submit",
                 disabled=True,
                 onclick="this.form.requestSubmit();",
@@ -314,6 +346,83 @@ ROUGH_RULER_STEP_G = 5
 _HIDDEN_PICKER_CLS = "absolute inset-0 h-full w-full cursor-pointer appearance-none opacity-0"
 
 
+def _picker_text(text: str, text_id: str, text_cls: str = "", **field):
+    """A date or a time as text: its native control lies over it, invisible, so a
+    tap opens the phone's own picker (static/js/rescue.js rewrites the text)."""
+    return Label(
+        Span(text, id=text_id, cls=text_cls),
+        Input(required=True, cls=_HIDDEN_PICKER_CLS, **field),
+        cls="relative cursor-pointer",
+    )
+
+
+def _rough_when(date_label: str, date_value: str, time_value: str, separator, time_cls: str, date_cls: str = ""):
+    return (
+        _picker_text(date_label, "rough_date_text", date_cls, type="date", name="meal_date", value=date_value,
+                     aria_label="Date", id="rough_date_input"),
+        separator,
+        _picker_text(time_value, "rough_time_text", time_cls, type="time", name="meal_hour", value=time_value,
+                     aria_label="Time", id="rough_time_input"),
+    )
+
+
+def _rough_bar(date_label: str, date_value: str, time_value: str):
+    """Insulin and the time of the pop-up, in one bar: a white box with the line
+    border of the cart's fields, the cart's own checkbox and the time as text."""
+    return Div(
+        Label(
+            Span(
+                Input(type="checkbox", name="insulin", value="true", aria_label="Insulin", cls=CHECKBOX_CLS),
+                check_icon(),
+                cls="relative flex h-5 w-5 items-center",
+            ),
+            Span("Insulin", cls="text-sm font-medium text-gray-900"),
+            cls="flex items-center gap-2 cursor-pointer",
+        ),
+        Div(
+            *_rough_when(date_label, date_value, time_value, Span(",", aria_hidden="true"), "ml-1 tabular-nums"),
+            Span("›", aria_hidden="true", cls="ml-1.5 text-muted"),
+            cls="flex items-center text-sm font-semibold text-gray-900",
+        ),
+        cls="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3 py-2.5",
+    )
+
+
+def _rough_head(title: str, date_label: str, date_value: str, time_value: str, on_delete: str):
+    """The head of the cart's card (§9.5): the meal, large, and when it was."""
+    return Div(
+        Div(
+            P(title, cls="flex-1 min-w-0 truncate text-[22px] font-extrabold leading-tight text-ink"),
+            Button(
+                Img(src="/images/content/delete.svg", alt="", cls="w-4 h-4"),
+                type="button",
+                aria_label="Delete meal",
+                title="Delete meal",
+                onclick=on_delete,
+                cls="w-8 h-8 shrink-0 rounded-xl flex items-center justify-center hover:bg-red-50 cursor-pointer transition-colors",
+            ),
+            cls="flex items-center gap-2",
+        ),
+        Div(
+            *_rough_when(
+                date_label, date_value, time_value, Span("at", cls="text-muted"), "inline_pick font-semibold tabular-nums",
+                "inline_pick font-semibold",
+            ),
+            cls="flex items-baseline gap-1.5 text-sm text-ink",
+        ),
+        cls="flex flex-col gap-1.5",
+    )
+
+
+def _rough_doses(doses):
+    """The doses of the meal (study §4.7), already drawn as lines."""
+    return Div(
+        P("Insulin", cls="web_section_label"),
+        *(doses or [P("No injection for this meal", cls="text-sm text-muted")]),
+        cls="flex flex-col gap-2 pt-4 border-t-2 border-ink",
+    )
+
+
 def RoughForm(
     date_value: str,
     time_value: str,
@@ -324,6 +433,10 @@ def RoughForm(
     high_fat: bool | None = None,
     high_protein: bool | None = None,
     event_id: int | None = None,
+    title: str = "",
+    doses=(),
+    on_delete: str = "",
+    in_pop_up: bool = False,
 ):
     """Rough tab: a meal without detail (study_conventions.md §6.3). The carbs
     guess is the big number in the middle, with a ruler under it; then
@@ -331,11 +444,22 @@ def RoughForm(
     time. It has to be filled in seconds, so there is nothing else (§9.6).
 
     With `event_id` it corrects that meal from the history (frontend §9.14):
-    filled in, without the insulin (corrected in its injections) and saved
-    with `Save`."""
-    editing = event_id is not None
+    filled in, with the cart's head (`title`, the day and the time, and
+    `on_delete` behind the bin), the lines of its `doses` (corrected in its
+    injections) and `Save`. `in_pop_up` is that correction from the bolt of the
+    history mode: only the guess, and the time goes hidden, as it is."""
+    correcting = event_id is not None
+    editing = correcting and not in_pop_up
+    if in_pop_up:
+        bottom = (
+            Input(type="hidden", name="meal_date", value=date_value),
+            Input(type="hidden", name="meal_hour", value=time_value),
+        )
+    else:
+        bottom = (_rough_doses(doses) if editing else _rough_bar(date_label, date_value, time_value),)
     carbs_text = "" if carbs is None else f"{carbs:g}"
     return Form(
+        _rough_head(title, date_label, date_value, time_value, on_delete) if editing else None,
         Div(
             Label(
                 Input(
@@ -363,7 +487,7 @@ def RoughForm(
                 Span("g carbs", cls="text-lg font-semibold text-muted"),
                 cls="flex items-baseline justify-center gap-2 cursor-text",
             ),
-            cls="pt-2",
+            cls="pt-5 border-t-[5px] border-ink" if editing else "pt-2",
         ),
         Div(
             Div(cls="rough_ruler_ticks", aria_hidden="true"),
@@ -391,58 +515,23 @@ def RoughForm(
             TriStateSegment("rough_high_protein", "High protein", "proteins", high_protein),
             cls="flex flex-col gap-2.5",
         ),
-        # Insulin and the time share one bar: a white box with the line border
-        # of the cart's fields, the cart's own checkbox and the time as text.
-        Div(
-            Span("When", cls="text-sm font-medium text-gray-900")
-            if editing
-            else Label(
-                Span(
-                    Input(type="checkbox", name="insulin", value="true", aria_label="Insulin", cls=CHECKBOX_CLS),
-                    check_icon(),
-                    cls="relative flex h-5 w-5 items-center",
-                ),
-                Span("Insulin", cls="text-sm font-medium text-gray-900"),
-                cls="flex items-center gap-2 cursor-pointer",
-            ),
-            # The date and the time read as text; each lies over its native
-            # control, invisible, so a tap opens the phone's own picker
-            # (static/js/rescue.js rewrites the text when it changes).
-            Div(
-                Label(
-                    Span(date_label, id="rough_date_text"),
-                    Input(type="date", name="meal_date", value=date_value, required=True, aria_label="Date",
-                          id="rough_date_input", cls=_HIDDEN_PICKER_CLS),
-                    cls="relative cursor-pointer",
-                ),
-                Span(",", aria_hidden="true"),
-                Label(
-                    Span(time_value, id="rough_time_text", cls="ml-1 tabular-nums"),
-                    Input(type="time", name="meal_hour", value=time_value, required=True, aria_label="Time",
-                          id="rough_time_input", cls=_HIDDEN_PICKER_CLS),
-                    cls="relative cursor-pointer",
-                ),
-                Span("›", aria_hidden="true", cls="ml-1.5 text-muted"),
-                cls="flex items-center text-sm font-semibold text-gray-900",
-            ),
-            cls="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3 py-2.5",
-        ),
+        *bottom,
         Div(id="rough_form_error", cls="empty:hidden"),
         (
             modal_confirm_button("Save", onclick="this.form.requestSubmit();", cls="w-full")
             if editing
             else Div(
                 modal_secondary_button("Cancel", onclick=close_modal_js(RESCUE_MODAL_ID), cls="w-full"),
-                modal_confirm_button("Log rough meal", onclick="this.form.requestSubmit();", cls="w-full"),
+                modal_confirm_button("Save" if correcting else "Log rough meal", onclick="this.form.requestSubmit();", cls="w-full"),
                 cls="grid grid-cols-2 gap-2",
             )
         ),
-        hx_post=f"/history/rough/{event_id}" if editing else "/food/rescue/rough",
+        hx_post=f"/history/rough/{event_id}" if correcting else "/food/rescue/rough",
         hx_target="#rough_form_error",
         hx_swap="innerHTML",
         data_skip_page_loading="true",
         id="rough_form",
-        cls=f"flex flex-col gap-3.5{' hidden' if hidden else ''}",
+        cls=f"flex flex-col {'gap-5' if editing else 'gap-3.5'}{' hidden' if hidden else ''}",
     )
 
 

@@ -26,6 +26,7 @@ from DayBetes_food.components.food.food_shared import (
     NOT_GIVEN_LABEL,
     STORAGE_LABELS,
 )
+from DayBetes_food.components.glucose_chart import DoseLine
 from DayBetes_food.components.guide import GuideHelpButton
 from DayBetes_food.components.preparation import PreparationToConfirm
 from DayBetes_food.components.insulin_pen import PenSelect, pen_label, units_text
@@ -301,7 +302,7 @@ def EventHeader(event, save_recipe=()):
                     name="event_name",
                     value=event.name or "",
                     maxlength=str(INTAKE_EVENT_NAME_MAX_LENGTH),
-                    placeholder=f"Intake event #{event.id}",
+                    placeholder="Name this meal" if is_eaten(event) else f"Intake event #{event.id}",
                     aria_label="Event name",
                     cls="""
                         w-full font-extrabold text-[22px] leading-tight text-ink
@@ -2221,9 +2222,36 @@ def _eaten_text(fraction: float | None) -> str:
     return "All" if fraction >= 0.999 else f"{fraction * 100:.0f} %"
 
 
-def AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections=()):
+def RoughSummary(event):
+    """In place of the macros while an eaten meal has no food (§9.14): its rough
+    guess, never a 0, and the way to its foods."""
+    carbs = "?" if event.rough_carbs is None else f"{event.rough_carbs:g}"
+    return Div(
+        Span("Carbs, rough guess", cls="text-xs font-semibold text-muted"),
+        P(
+            f"≈ {carbs}",
+            Span("g", cls="ml-1 text-base font-bold"),
+            cls="text-4xl font-extrabold leading-none text-ink tabular-nums",
+        ),
+        P("Add its foods and the app works out the rest.", cls="text-sm text-muted"),
+        modal_confirm_button(
+            "+ Add food",
+            cls="w-full mt-1.5 min-h-11",
+            hx_get=f"/food?eaten_meal={event.id}",
+            hx_target="#main_content",
+            hx_push_url="/food",
+        ),
+        cls="flex flex-col gap-1.5 pt-3 border-t-[5px] border-ink",
+    )
+
+
+def AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections=(), doses=()):
     """The end of an eaten meal's card (frontend_conventions.md §9.14): what
-    was eaten of each plate, read only, its injections, `Eating out` and notes."""
+    was eaten of each plate, read only, its injections, `Eating out` and notes.
+    `doses`: the rapid ones joined to it (study §4.7); `injections`, the ones
+    logged with it, which give the zone and the ones that are not rapid."""
+    zones = {shot.id: shot.injection_zone for shot in injections}
+    joined = {dose.app_id for dose in doses}
     eaten_rows = [
         Div(
             Span(plate_labels[plate.id], cls="text-sm text-gray-800 truncate"),
@@ -2252,6 +2280,10 @@ def AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections=
             cls="flex items-center justify-between gap-2",
         )
         for shot in injections
+        if shot.id not in joined
+    ]
+    shot_rows += [
+        DoseLine(dose, injection_zone_label(zones[dose.app_id]) if zones.get(dose.app_id) else "") for dose in doses
     ]
     return Div(
         P("After the meal", cls="web_section_label"),
@@ -2267,7 +2299,7 @@ def AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections=
     )
 
 
-def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, injections=()):
+def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, injections=(), doses=()):
     """One planned meal, read from top to bottom in the order it is used:
     what it is, what it has, the details that matter before eating, and the
     confirmation (frontend_conventions.md §7.1). An eaten meal, opened from the
@@ -2285,6 +2317,7 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
     card_target = f"#cart_card_event_{event.id}"
     zone_label = injection_zone_label(event.injection_zone).lower() if event.injection_zone else "choose zone"
     eaten = is_eaten(event)
+    without_food = eaten and event.is_rough
     eating_out_toggle = _toggle_row(
         "Eating out",
         "Restaurant or someone else's kitchen",
@@ -2341,10 +2374,13 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
         EventHeader(event, save_meal),
         DeleteMealModal(event),
         Div(
-            MacrosSummary(event, portions),
+            RoughSummary(event) if without_food else MacrosSummary(event, portions),
             id=f"macros_summary_event_{event.id}",
         ),
-        Div(
+        # Without food there are no plates: the first one brings its own (§9.14).
+        Div(meal_end, cls="pt-4 border-t-2 border-ink")
+        if without_food
+        else Div(
             P("Plates", cls="web_section_label"),
             *[
                 PlateBlock(
@@ -2374,7 +2410,7 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
             # (frontend §9.5, decision of the user of 2026-11-29).
             cls="flex flex-col gap-2 pt-4 border-t-2 border-ink",
         ),
-        AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections)
+        AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections, doses)
         if eaten
         else Div(
             P("Before you confirm", cls="web_section_label"),

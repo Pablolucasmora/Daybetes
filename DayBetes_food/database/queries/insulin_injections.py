@@ -258,7 +258,8 @@ def update_insulin_injection(
 ) -> None:
     """Update an existing injection.
 
-    Updatable fields: insulin_type, shot_time, injection_zone, units.
+    Updatable fields: the ones of the payload. The caller checks the meal is
+    an eaten one of the user.
     updated_at is set automatically by DEFAULT CURRENT_TIMESTAMP in the DB.
 
     Args:
@@ -288,6 +289,7 @@ def update_insulin_injection(
             injection_zone = %(injection_zone)s,
             units = %(units)s,
             insulin_pen_id = %(insulin_pen_id)s::integer,
+            intake_event_id = %(intake_event_id)s::integer,
             updated_at = CURRENT_TIMESTAMP
         WHERE i.id = %(injection_id)s AND i.users_id = %(user_id)s
           AND (
@@ -309,6 +311,7 @@ def update_insulin_injection(
                     "injection_zone": payload.injection_zone.value if payload.injection_zone else None,
                     "units": payload.units,
                     "insulin_pen_id": payload.insulin_pen_id,
+                    "intake_event_id": payload.intake_event_id,
                 },
             )
             row = cursor.fetchone()

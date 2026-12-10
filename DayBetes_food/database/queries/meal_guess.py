@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from DayBetes_food.database.queries.crud import _execute_query, _execute_query_many
-from DayBetes_food.domain.constants import InsulinType, MealGuessAnswer
+from DayBetes_food.domain.constants import InsulinType, MealGuessAnswer, MealType
 from DayBetes_food.domain.meal_guess import Calibration, MealRule, RapidDose
 
 
@@ -22,6 +22,7 @@ class StoredAnswer:
     meal_time: datetime | None  # of its meal
     has_detail: bool  # the user added something to its meal
     units: float | None
+    meal_type: MealType | None = None  # of its meal
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,7 @@ def _rule_params(rule: MealRule) -> dict:
 
 # An answer whose meal was deleted says nothing any more: the dose is asked again.
 _ANSWER_SELECT = f"""
-    SELECT a.id, a.answer, a.dose_at, a.intake_event_id, a.units, e.meal_time,
+    SELECT a.id, a.answer, a.dose_at, a.intake_event_id, a.units, e.meal_time, e.meal_type,
            (NOT e.is_rough OR num_nonnulls(e.rough_carbs, e.rough_high_fat, e.rough_high_protein) > 0) AS has_detail
     FROM meal_guess_answer a
     LEFT JOIN intake_event e ON e.id = a.intake_event_id AND e.deleted_at IS NULL
@@ -70,6 +71,7 @@ def _stored_answer(row) -> StoredAnswer:
         meal_time=row["meal_time"],
         has_detail=bool(row["has_detail"]),
         units=float(row["units"]) if row["units"] is not None else None,
+        meal_type=MealType(row["meal_type"]) if row["meal_type"] else None,
     )
 
 

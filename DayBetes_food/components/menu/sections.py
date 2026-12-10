@@ -18,6 +18,7 @@ from DayBetes_food.components.modal import (
     open_modal_js,
 )
 from DayBetes_food.components.food.rescue import RescueModal, rescue_open_attrs
+from DayBetes_food.components.injection_meal import InjectionMealField
 from DayBetes_food.components.insulin_pen import InsulinPenModal, PenSelect, open_pen_modal_js
 from DayBetes_food.components.study_log import menu_study_block
 from DayBetes_food.domain.constants import InjectionZone, InsulinType
@@ -387,6 +388,7 @@ def quick_actions(
                 ),
                 cls="grid grid-cols-2 gap-3",
             ),
+            InjectionMealField("menu_injection_meal", can_create=True),
             Div(
                 Img(
                     src=asset_busted(BASE_INJECTION_ZONE_IMAGE),

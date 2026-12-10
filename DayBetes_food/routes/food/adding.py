@@ -8,7 +8,7 @@ from DayBetes_food.routes.navigation import hx_location
 from DayBetes_food.auth.context import get_current_user_id
 from DayBetes_food.components.ui import render_fragment
 from DayBetes_food.http_errors import app_error_response
-from DayBetes_food.services.eaten_meal import after_eaten_add, reject_leftovers_in_eaten_meal, resolve_add_target
+from DayBetes_food.services.eaten_meal import after_eaten_add, get_eaten_meal, reject_leftovers_in_eaten_meal, resolve_add_target
 from DayBetes_food.services.fridge import (
     create_fridge_container,
     list_fridge_items,
@@ -64,7 +64,15 @@ from DayBetes_food.domain.portion_detail import (
 )
 from DayBetes_food.components.food.fridge import FridgeListOob
 from DayBetes_food.components.modal import ModalFormError
-from DayBetes_food.components.food.rescue import ROUGH_TAB, RescueBody, RescueLine, RescueOptions
+from DayBetes_food.components.food.food_list import eaten_meal_label
+from DayBetes_food.components.food.rescue import (
+    ROUGH_TAB,
+    EatenTarget,
+    RescueBody,
+    RescueLine,
+    RescueOptions,
+    RoughForm,
+)
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.domain.constants import IntakeEventState, MealType, SystemTag
 from DayBetes_food.domain.intake_event import ROUGH_CARBS_MAX_G, IntakeEventCreate, IntakeEventUpdate, RoughMealCreate
@@ -72,7 +80,7 @@ from DayBetes_food.domain.intake_plate import IntakePlateCreate
 from DayBetes_food.domain.recipe import recipe_total_grams
 from DayBetes_food.services.recipe import add_base_recipe_portions, add_recipe_to_meal, base_recipe_food
 from DayBetes_food.domain.fridge import FridgeContent, FridgeStoreCommand, parse_optional_containers
-from DayBetes_food.time_utils import local_naive_to_utc_aware, local_now, utc_now
+from DayBetes_food.time_utils import local_naive_to_utc_aware, local_now, to_local, utc_now
 from DayBetes_food.errors import AuthenticationError, ConflictError, NotFoundError, ValidationError
 from DayBetes_food.routes.food.helpers import parse_rough_form
 from DayBetes_food.routes.food.helpers import (
@@ -104,10 +112,49 @@ def _recipe_grams(connection, user_id: int, recipe_id: int) -> float:
     return recipe_total_grams(portion.amount for portion in list_viewable_recipe_portions(connection, user_id, recipe_id))
 
 
+def _eaten_target(event, plate_id: str) -> EatenTarget:
+    """The eaten meal the rescue pop-up adds to; its rough form, while it has no foods."""
+    local = to_local(event.meal_time)
+    rough = (
+        RoughForm(
+            f"{local:%Y-%m-%d}",
+            f"{local:%H:%M}",
+            carbs=event.rough_carbs,
+            high_fat=event.rough_high_fat,
+            high_protein=event.rough_high_protein,
+            event_id=event.id,
+            in_pop_up=True,
+        )
+        if event.is_rough
+        else None
+    )
+    return EatenTarget(event.id, eaten_meal_label(event), plate_id, rough)
+
+
+def _create_rescue_meal(connection, user_id: int, meal_type: MealType, meal_time: datetime) -> tuple[int, int]:
+    """A planned meal with one plate, for what the pop-up logs on its own. Caller-owned
+    transaction, which confirms it afterwards. Returns the meal and its plate."""
+    event_id = create_intake_event(
+        connection,
+        IntakeEventCreate(user_id=user_id, state=IntakeEventState.PLANNED, meal_type=meal_type, meal_time=meal_time),
+        commit=False,
+    )
+    # This pop-up never logs insulin, whatever the meal type (§9.6): without this the
+    # column DEFAULT TRUE would create an automatic injection.
+    update_intake_event(
+        connection, user_id=user_id, event_id=event_id, data=IntakeEventUpdate(insulin_dose=False), commit=False
+    )
+    # A single plate with offset 0 (measurement_conventions.md §4.6.1).
+    return event_id, create_intake_plate(
+        connection, IntakePlateCreate(intake_event_id=event_id, offset_minutes=0), commit=False
+    )
+
+
 def setup_adding_routes(rt):
 
     @rt("/food/rescue/form")
-    def get(request: Request, kind: str = ""):
+    def get(request: Request, kind: str = "", eaten_event_id: str = "", plate_id: str = ""):
+        """`eaten_event_id` is the meal of the history mode: what is logged goes to it (§9.14)."""
         if request.headers.get("HX-Request") != "true":
             return HTMLResponse(status_code=403)
         user_id = get_current_user_id()
@@ -118,14 +165,23 @@ def setup_adding_routes(rt):
         rough = kind == ROUGH_TAB
         try:
             tab = (None if rough else parse_enum(SystemTag, kind, field="kind")) or SystemTag.RESCUE
+            eaten_id = parse_optional_id(eaten_event_id, "meal")
         except ValidationError as error:
             return app_error_response(request, error, str(error))
         # The initial food list travels with the form: a single response,
         # so the pop-up opens complete instead of growing twice (§9.6).
         with get_connection() as connection:
             rows = get_rescue_entries_suggestions(connection, int(user_id), tab, search="", limit=30)
+            event = get_eaten_meal(connection, int(user_id), eaten_id)
+        if eaten_id and event is None:
+            return app_error_response(request, NotFoundError, "That meal is not in your history.")
         now = local_now()
-        return render_fragment(RescueBody(now.strftime("%Y-%m-%d"), now.strftime("%H:%M"), rows, tab, rough=rough))
+        return render_fragment(
+            RescueBody(
+                now.strftime("%Y-%m-%d"), now.strftime("%H:%M"), rows, tab, rough=rough,
+                target=_eaten_target(event, plate_id) if event else None,
+            )
+        )
 
     @rt("/food/rescue/options")
     def get(request: Request, q: str = "", kind: str = ""):
@@ -188,22 +244,30 @@ def setup_adding_routes(rt):
         ):
             return _rescue_error("The rescue lines are incomplete.")
 
-        meal_t = _parse_hhmm(str(form.get("meal_hour") or ""))
+        # From the history mode it goes to an eaten meal, which has its type and time (§9.14).
         try:
-            meal_d = date.fromisoformat(str(form.get("meal_date") or "").strip())
-        except ValueError:
-            meal_d = None
-        if meal_t is None or meal_d is None:
-            return _rescue_error("Choose a valid date and time.")
-        # Any moment is accepted, also a future one (§9.6, decision 2026-09-06).
-        meal_time = local_naive_to_utc_aware(datetime.combine(meal_d, meal_t))
-        # Rescue by default; any other type for what is not a rescue (§9.6).
-        try:
-            meal_type = parse_enum(MealType, str(form.get("meal_type") or ""), field="meal_type")
-        except ValidationError:
-            return _rescue_error("That meal type does not exist.")
-        if meal_type is None:
-            return _rescue_error("Choose the meal type.")
+            eaten_id = parse_optional_id(str(form.get("eaten_event_id") or ""), "meal")
+            plate_choice = parse_optional_id(str(form.get("plate_id") or ""), "plate")
+        except ValidationError as error:
+            return _rescue_error(str(error))
+        meal_type = meal_time = None
+        if not eaten_id:
+            meal_t = _parse_hhmm(str(form.get("meal_hour") or ""))
+            try:
+                meal_d = date.fromisoformat(str(form.get("meal_date") or "").strip())
+            except ValueError:
+                meal_d = None
+            if meal_t is None or meal_d is None:
+                return _rescue_error("Choose a valid date and time.")
+            # Any moment is accepted, also a future one (§9.6, decision 2026-09-06).
+            meal_time = local_naive_to_utc_aware(datetime.combine(meal_d, meal_t))
+            # Rescue by default; any other type for what is not a rescue (§9.6).
+            try:
+                meal_type = parse_enum(MealType, str(form.get("meal_type") or ""), field="meal_type")
+            except ValidationError:
+                return _rescue_error("That meal type does not exist.")
+            if meal_type is None:
+                return _rescue_error("Choose the meal type.")
 
         # HTTP payload validation that does not depend on the database (§7.1).
         lines = []
@@ -263,31 +327,18 @@ def setup_adding_routes(rt):
 
             try:
                 with connection.transaction():
-                    event_id = create_intake_event(
-                        connection,
-                        IntakeEventCreate(
-                            user_id=int(user_id),
-                            state=IntakeEventState.PLANNED,
-                            meal_type=meal_type,
-                            meal_time=meal_time,
-                        ),
-                        commit=False,
-                    )
-                    # This pop-up never logs insulin, whatever the meal type (§9.6): without this the
-                    # column DEFAULT TRUE would create an automatic injection.
-                    update_intake_event(
-                        connection,
-                        user_id=int(user_id),
-                        event_id=int(event_id),
-                        data=IntakeEventUpdate(insulin_dose=False),
-                        commit=False,
-                    )
-                    # A single plate with offset 0 (measurement_conventions.md §4.6.1).
-                    plate_id = create_intake_plate(
-                        connection,
-                        IntakePlateCreate(intake_event_id=int(event_id), offset_minutes=0),
-                        commit=False,
-                    )
+                    if eaten_id:
+                        event = get_eaten_meal(connection, int(user_id), eaten_id)
+                        if event is None:
+                            return app_error_response(request, NotFoundError, "That meal is not in your history.")
+                        event_id = event.id
+                        plate_id = resolve_event_plate(
+                            connection, int(user_id), event_id, plate_choice, new_plate_offset_minutes(event)
+                        )
+                        offset_minutes = None  # the one of its plate
+                    else:
+                        event_id, plate_id = _create_rescue_meal(connection, int(user_id), meal_type, meal_time)
+                        offset_minutes = 0
                     for origin, origin_id, grams, defaults in portions:
                         # A repeated food with the same preparation is merged (§4.6.4).
                         create_portion_detail(
@@ -299,23 +350,27 @@ def setup_adding_routes(rt):
                                 destination=PortionDestination.INTAKE_EVENT,
                                 destination_id=int(event_id),
                                 amount=grams,
-                                offset_minutes=0,
+                                offset_minutes=offset_minutes,
                                 plate_id=plate_id,
                                 **defaults,
                             ),
                             commit=False,
                         )
                     for base, grams in recipes:
-                        add_base_recipe_portions(connection, int(user_id), base, grams, int(event_id), plate_id)
-                    # Same confirm as the cart, at 100 % (§6.9.1).
-                    confirm_planned_event(connection, int(user_id), int(event_id))
+                        add_base_recipe_portions(connection, int(user_id), base, grams, int(event_id), plate_id, offset_minutes)
+                    if eaten_id:
+                        after_eaten_add(connection, int(user_id), event_id)
+                    else:
+                        # Same confirm as the cart, at 100 % (§6.9.1).
+                        confirm_planned_event(connection, int(user_id), int(event_id))
             except NotFoundError:
                 return app_error_response(request, NotFoundError, "Rescue food not found.")
             except ConflictError:
                 return app_error_response(request, ConflictError, "The rescue could not be registered.")
             except ValidationError:
                 return _rescue_error("The total amount must be at most 100000 g.")
-        return HTMLResponse("", headers={"HX-Trigger": json.dumps({"rescueRegistered": {"meal_type": meal_type.value}})})
+        detail = {"eaten": True} if eaten_id else {"meal_type": meal_type.value}
+        return HTMLResponse("", headers={"HX-Trigger": json.dumps({"rescueRegistered": detail})})
 
     @rt("/food/rescue/rough")
     async def post(request: Request):
