@@ -4,6 +4,7 @@ from html import escape
 import hmac
 import logging
 import secrets
+import time
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.gzip import GZipMiddleware
@@ -356,8 +357,13 @@ async def auth_security_middleware(request: Request, call_next):
 
 async def add_response_headers(request, call_next):
     """Security headers for every response, the ones the auth middleware answers by
-    itself included (§5.5), and the cache of the assets."""
+    itself included (§5.5), the cache of the assets and, with a session, the time
+    the server took (§8.4)."""
+    started = time.perf_counter()
     response = add_security_headers(await call_next(request))
+    # Not without a session: how long a login takes is nobody's business.
+    if getattr(request.state, "user", None):
+        response.headers["Server-Timing"] = f"app;dur={(time.perf_counter() - started) * 1000:.1f}"
     path = request.url.path
     if path.startswith(ASSET_PREFIXES):
         response.headers.setdefault("Cache-Control", STATIC_CACHE_CONTROL)

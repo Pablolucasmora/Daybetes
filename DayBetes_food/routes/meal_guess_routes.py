@@ -80,7 +80,8 @@ def _write(request: Request, action, modal: str | None = None):
 def setup_meal_guess_routes(rt):
     @rt("/history/guess/reminder")
     def get(request: Request):
-        """The line of the home page, asked for again after an import."""
+        """The line of the home page: asked for by the page once it is there, and
+        again after an import."""
         user_id = get_current_user_id()
         if not user_id:
             return app_error_response(request, AuthenticationError, "Your session has expired.")

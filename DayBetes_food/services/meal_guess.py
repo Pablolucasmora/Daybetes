@@ -9,7 +9,6 @@ from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from DayBetes_food.database.queries import list_consumed_intake_events_between
-from DayBetes_food.database.queries.glucose import list_cgm_readings
 from DayBetes_food.database.queries.health import lock_user
 from DayBetes_food.database.queries.intake_event import archive_intake_event, create_rough_intake_event
 from DayBetes_food.database.queries.meal_guess import (
@@ -48,7 +47,15 @@ from DayBetes_food.domain.meal_guess import (
 )
 from DayBetes_food.domain.zones import ZoneTimeline
 from DayBetes_food.errors import ConflictError, NotFoundError
-from DayBetes_food.services.glucose import DayInjection, day_bounds, historic_points, load_injections, load_meals
+from DayBetes_food.services.glucose import (
+    DayInjection,
+    ReadingsWindow,
+    day_bounds,
+    historic_points,
+    load_injections,
+    load_meals,
+    readings_between,
+)
 from DayBetes_food.services.health import rebuild_pen_injections, user_timeline
 from DayBetes_food.services.intake_event import log_rough_meal, meal_type_for_time
 from DayBetes_food.time_utils import utc_now
@@ -113,14 +120,14 @@ def _rapid(injections: list[DayInjection]) -> list[DayInjection]:
 
 
 def _load_doses(
-    connection, user_id: int, start: datetime, end: datetime, zone: ZoneInfo
+    connection, user_id: int, start: datetime, end: datetime, zone: ZoneInfo, window: ReadingsWindow | None = None
 ) -> tuple[list[RapidDose], list[tuple[datetime, int]]]:
     """The rapid doses with their glucose, the earliest first, and the line of
     the sensor. Both empty without any dose."""
     injections = _rapid(load_injections(connection, user_id, start, end, zone))
     if not injections:
         return [], []
-    points = historic_points(list_cgm_readings(connection, user_id, start - rules.READING_MAX_AGE, end))
+    points = historic_points(readings_between(connection, user_id, start - rules.READING_MAX_AGE, end, window))
     return [RapidDose(i.at, i.units or 0.0, glucose_at(points, i.at)) for i in injections], points
 
 
@@ -129,7 +136,9 @@ def _asked_days(today: date) -> list[date]:
     return [today - _DAY * back for back in range(1, rules.GUESS_WINDOW_DAYS + 1)]
 
 
-def _cards(connection, user_id: int, days: list[date], fallback: ZoneInfo) -> list[GuessCard]:
+def _cards(
+    connection, user_id: int, days: list[date], fallback: ZoneInfo, window: ReadingsWindow | None = None
+) -> list[GuessCard]:
     """The card of each of those days that has one, in their order."""
     timeline = user_timeline(connection, user_id, fallback.key)
     zones = {day: ZoneInfo(timeline.zone_of_day(day)) for day in days}
@@ -137,7 +146,7 @@ def _cards(connection, user_id: int, days: list[date], fallback: ZoneInfo) -> li
     start, end = min(b[0] for b in bounds.values()), max(b[1] for b in bounds.values())
     # A day before: the rule looks back to the previous dose. A bit after: a rise
     # that starts at the end of the day is seen in the next one.
-    doses, points = _load_doses(connection, user_id, start - _DAY, end + rules.RISE_WINDOW, fallback)
+    doses, points = _load_doses(connection, user_id, start - _DAY, end + rules.RISE_WINDOW, fallback, window)
     if not doses:
         return []
     marks = list_meal_guess_days(connection, user_id, min(days), max(days))
@@ -203,11 +212,13 @@ def _answered_item(stored: StoredAnswer, zone: ZoneInfo, glucose: dict) -> Guess
     )
 
 
-def load_guess_card(connection, user_id: int, day: date, today: date, zone: ZoneInfo) -> GuessCard | None:
+def load_guess_card(
+    connection, user_id: int, day: date, today: date, zone: ZoneInfo, window: ReadingsWindow | None = None
+) -> GuessCard | None:
     """The card of a day, or None when it is not asked about."""
     if day not in _asked_days(today):
         return None
-    card = next(iter(_cards(connection, user_id, [day], zone)), None)
+    card = next(iter(_cards(connection, user_id, [day], zone, window)), None)
     if card is None:
         return None
     items = [item if item.meal_type else replace(item, meal_type=meal_type_for_time(connection, user_id, item.at.time()))
@@ -215,10 +226,12 @@ def load_guess_card(connection, user_id: int, day: date, today: date, zone: Zone
     return replace(card, items=items)
 
 
-def load_open_guesses(connection, user_id: int, start: datetime, end: datetime, zone: ZoneInfo) -> OpenGuesses:
+def load_open_guesses(
+    connection, user_id: int, start: datetime, end: datetime, zone: ZoneInfo, window: ReadingsWindow | None = None
+) -> OpenGuesses:
     """The probable meals still open in whole days, `[start, end)`. The first day
     only serves to look back (domain/meal_guess.probable_meals)."""
-    doses, _ = _load_doses(connection, user_id, start, end, zone)
+    doses, _ = _load_doses(connection, user_id, start, end, zone, window)
     answers = list_meal_guess_answers(connection, user_id, start, end)
     answered = {a.dose_at for a in answers}
     rule = _rule_of(_current_version(list_meal_rule_versions(connection, user_id)))

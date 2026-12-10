@@ -2,6 +2,7 @@
 frontend_conventions.md §9.24). The route owns the connection; the rules are in
 domain/glucose.py."""
 
+from bisect import bisect_left
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -281,19 +282,49 @@ def day_zone(connection, user_id: int, day: date, zone: ZoneInfo) -> ZoneInfo:
     return ZoneInfo(user_timeline(connection, user_id, zone.key).zone_of_day(day))
 
 
+@dataclass(frozen=True)
+class ReadingsWindow:
+    """The stored readings of a stretch of time, read once for a whole page."""
+
+    start: datetime
+    end: datetime
+    rows: list  # as `list_cgm_readings`
+
+
+def load_readings_window(connection, user_id: int, day: date, zone: ZoneInfo) -> ReadingsWindow:
+    """What the services of a day look at: that day and the ones next to it, with
+    half a day more because the day may be shown in another zone."""
+    margin = timedelta(days=1, hours=12)
+    start, end = day_bounds(day, zone)
+    start, end = start - margin, end + margin
+    return ReadingsWindow(start, end, list_cgm_readings(connection, user_id, start, end))
+
+
+def readings_between(connection, user_id: int, start: datetime, end: datetime, window: ReadingsWindow | None = None):
+    """As `list_cgm_readings`, from `window` when it holds that whole stretch."""
+    if window is None or start < window.start or end > window.end:
+        return list_cgm_readings(connection, user_id, start, end)
+    first, last = (bisect_left(window.rows, at, key=lambda row: row[0].measured_at) for at in (start, end))
+    return window.rows[first:last]
+
+
 def historic_points(readings) -> list[tuple[datetime, int]]:
     """The line of the sensor, from `list_cgm_readings`."""
     return [(r.measured_at, r.glucose_mg_dl) for r, _ in readings if r.kind is CgmReadingKind.HISTORIC]
 
 
-def _workouts(connection, user_id: int, start: datetime, end: datetime, zone: ZoneInfo, meals: list[DayMeal]) -> list[DayWorkout]:
+def _workouts(
+    connection, user_id: int, start: datetime, end: datetime, zone: ZoneInfo, meals: list[DayMeal], window: ReadingsWindow | None
+) -> list[DayWorkout]:
     rows = list_workouts_between(connection, user_id, start, end)
     if not rows:
         return []
     # One may start before midnight or end after it.
     margin = timedelta(minutes=30)
     points = historic_points(
-        list_cgm_readings(connection, user_id, min(w.started_at for w in rows) - margin, max(w.ended_at for w in rows) + margin)
+        readings_between(
+            connection, user_id, min(w.started_at for w in rows) - margin, max(w.ended_at for w in rows) + margin, window
+        )
     )
 
     def asks(workout) -> dict:
@@ -330,13 +361,15 @@ def _day_zone_change(connection, user_id: int, start: datetime, end: datetime) -
     )
 
 
-def load_glucose_day(connection, user_id: int, day: date, zone: ZoneInfo) -> GlucoseDay:
+def load_glucose_day(
+    connection, user_id: int, day: date, zone: ZoneInfo, window: ReadingsWindow | None = None
+) -> GlucoseDay:
     """The day in its zone; `zone` is the one of the request (`day_zone`)."""
     zone = day_zone(connection, user_id, day, zone)
     start, end = day_bounds(day, zone)
-    rows = list_cgm_readings(connection, user_id, start, end)
+    rows = readings_between(connection, user_id, start, end, window)
     meals = load_meals(connection, user_id, start, end, zone)
-    workouts = _workouts(connection, user_id, start, end, zone, meals)
+    workouts = _workouts(connection, user_id, start, end, zone, meals, window)
     stretches = active_stretches(
         list_body_intervals(connection, user_id, start, end), [(w.start, w.end) for w in workouts]
     )

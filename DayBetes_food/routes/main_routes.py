@@ -9,11 +9,10 @@ from DayBetes_food.auth.context import get_current_user_id
 from DayBetes_food.components.menu.layout import ReviewDot
 from DayBetes_food.components.glucose_chart import glucose_card
 from DayBetes_food.components.injection_meal import NEW_MEAL_VALUE
-from DayBetes_food.components.history.meal_guess import MealGuessReminder
+from DayBetes_food.components.history.meal_guess import MealGuessReminderSlot
 from DayBetes_food.components.menu.main_menu import main_menu
 from DayBetes_food.services.glucose import load_glucose_day
 from DayBetes_food.services.meal_doses import check_dose_meal, log_injection_with_new_meal
-from DayBetes_food.services.meal_guess import day_to_confirm
 from DayBetes_food.components.scanner.scanner_main import scanner_main
 from DayBetes_food.components.modal import ModalFormError
 from DayBetes_food.components.ui import render_fragment, render_page
@@ -59,7 +58,7 @@ def setup_main_routes(rt):
         user_id = get_current_user_id()
         user, latest_event, portions, pens, brands, review_count = None, None, [], [], [], 0
         default_pen_id = None
-        today_daily = current_sensor = card = reminder = None
+        today_daily = current_sensor = card = None
         if user_id:
             with get_connection() as connection:
                 user = get_user_by_id(connection, int(user_id))
@@ -79,7 +78,6 @@ def setup_main_routes(rt):
                 card = glucose_card(
                     load_glucose_day(connection, int(user_id), now_local.date(), current_timezone()), now_local, place="home"
                 )
-                reminder = MealGuessReminder(day_to_confirm(connection, int(user_id), now_local.date(), current_timezone()))
         return render_page(
             req,
             main_menu(
@@ -87,7 +85,7 @@ def setup_main_routes(rt):
                 today_daily=today_daily,
                 current_sensor=current_sensor,
                 glucose_card=card,
-                guess_reminder=reminder,
+                guess_reminder=MealGuessReminderSlot() if user_id else None,
             ),
         )
 

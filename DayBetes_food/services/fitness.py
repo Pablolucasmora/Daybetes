@@ -38,9 +38,11 @@ from DayBetes_food.services.glucose import (
     DayInjection,
     DayMeal,
     GlucoseDay,
+    ReadingsWindow,
     historic_points,
     load_injections,
     load_meals,
+    readings_between,
 )
 
 # The chart of a workout (frontend §9.25).
@@ -116,7 +118,9 @@ def _half_hours(intervals, glucose_day: GlucoseDay) -> list[HalfHour]:
     return result
 
 
-def load_fitness_day(connection, user_id: int, glucose_day: GlucoseDay) -> FitnessDay:
+def load_fitness_day(
+    connection, user_id: int, glucose_day: GlucoseDay, window: ReadingsWindow | None = None
+) -> FitnessDay:
     day = glucose_day.day
     zone = ZoneInfo(glucose_day.zone)
     end = glucose_day.start + timedelta(days=1)
@@ -128,7 +132,8 @@ def load_fitness_day(connection, user_id: int, glucose_day: GlucoseDay) -> Fitne
     tonight = next((s for s in nights if s.wake_date == day), None)
     night = None
     if tonight is not None:
-        values = [v for _, v in historic_points(list_cgm_readings(connection, user_id, tonight.started_at, tonight.ended_at))]
+        readings = readings_between(connection, user_id, tonight.started_at, tonight.ended_at, window)
+        values = [v for _, v in historic_points(readings)]
         night = Night(
             start=tonight.started_at.astimezone(zone),
             end=tonight.ended_at.astimezone(zone),
