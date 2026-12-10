@@ -424,6 +424,7 @@ def _import_chip():
         hx_encoding="multipart/form-data",
         hx_trigger="change",
         hx_swap="none",
+        hx_push_url="false",  # the home card around it would push /glucose/import
         cls="glucose_import",
         onclick="event.stopPropagation()",
         data_glucose_import="true",
