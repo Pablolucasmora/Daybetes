@@ -362,8 +362,10 @@ class DBSchema:
     # legacy install (`mail` column, no `username` yet) this statement would
     # run before _ensure_users_schema migrates those columns, and the
     # CREATE INDEX would fail on a missing column. _ensure_users_schema creates
-    # them (idempotent, IF NOT EXISTS) once the schema is migrated — see db_init.py.
+    # them (idempotent, checked first) once the schema is migrated — see db_init.py.
 
+    # Its indexes are in _ensure_auth_sessions_schema, which checks first: CREATE
+    # INDEX IF NOT EXISTS locks the table on every start (§12.2).
     auth_sessions = """
     CREATE TABLE IF NOT EXISTS auth_sessions (
         id BIGSERIAL PRIMARY KEY,
@@ -384,9 +386,6 @@ class DBSchema:
         CONSTRAINT ck_auth_sessions_last_seen_after_creation CHECK (last_seen_at >= created_at),
         CONSTRAINT ck_auth_sessions_revoked_after_creation CHECK (revoked_at IS NULL OR revoked_at >= created_at)
     );
-    CREATE INDEX IF NOT EXISTS idx_auth_sessions_user_id ON auth_sessions(user_id);
-    CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires_at ON auth_sessions(expires_at);
-    CREATE INDEX IF NOT EXISTS idx_auth_sessions_revoked_at ON auth_sessions(revoked_at);
     """
 
     auth_rate_limits = """

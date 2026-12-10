@@ -6,6 +6,7 @@ from DayBetes_food.database.bootstrap.helpers import (
     _constraint_exists,
     _create_index_once,
     _create_unique_index_once,
+    _drop_constraint_once,
     _has_column,
 )
 from DayBetes_food.database.schema import sensor_brand_check_constraints, study_log_check_constraints
@@ -28,11 +29,7 @@ def _ensure_study_log_schema(cursor):
     # The kind of a period or a context event is free text since 2026-12-03:
     # the closed list gives way to a not-blank check (§12.2, idempotent).
     for table in ("study_period", "context_event"):
-        cursor.execute(
-            sql.SQL("ALTER TABLE {} DROP CONSTRAINT IF EXISTS {};").format(
-                sql.Identifier(table), sql.Identifier(f"ck_{table}_kind")
-            )
-        )
+        _drop_constraint_once(cursor, table, f"ck_{table}_kind")
         name = f"ck_{table}_kind_text"
         if not _constraint_exists(cursor, table, name):
             cursor.execute(
