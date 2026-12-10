@@ -8,8 +8,11 @@ from starlette.requests import Request
 from DayBetes_food.auth.context import get_current_user_id
 from DayBetes_food.components.cart.cart_components import CartCard
 from DayBetes_food.components.food.rescue import RoughForm
+from DayBetes_food.components.glucose_chart import DoseLine
 from DayBetes_food.components.history.history_page import (
+    ROUGH_DELETE_MODAL_ID,
     day_url,
+    event_title,
     history_rough_page,
     CalendarMonth,
     MacroCard,
@@ -17,6 +20,7 @@ from DayBetes_food.components.history.history_page import (
     history_page,
     history_without_user,
 )
+from DayBetes_food.components.modal import open_modal_js
 from DayBetes_food.components.ui import render_fragment, render_page
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import (
@@ -36,6 +40,7 @@ from DayBetes_food.domain.constants import HistoryChart, IntakeEventState, PathI
 from DayBetes_food.domain.intake_event import RoughMealCreate
 from DayBetes_food.routes.food.helpers import _rough_error, parse_rough_form
 from DayBetes_food.routes.navigation import hx_location
+from DayBetes_food.services.eaten_meal import EATEN_MEAL_COOKIE
 from DayBetes_food.services.intake_event import meal_type_for_time
 from DayBetes_food.time_utils import current_timezone, local_now, to_local
 from starlette.responses import HTMLResponse
@@ -45,6 +50,8 @@ from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.services.fitness import load_fitness_day
 from DayBetes_food.services.glucose import load_glucose_day
 from DayBetes_food.services.history import load_history_day, load_month_days
+from DayBetes_food.services.meal_doses import join_day_doses, load_meal_doses
+from DayBetes_food.services.meal_guess import load_guess_card
 from DayBetes_food.services.intake_event import cart_preparation_to_confirm
 from DayBetes_food.time_utils import local_naive_to_utc_aware, local_today
 
@@ -104,8 +111,13 @@ def setup_history_routes(rt):
             weights = _weights_up_to(connection, int(user_id), open_day)
             glucose_day = load_glucose_day(connection, int(user_id), open_day, current_timezone())
             fitness_day = load_fitness_day(connection, int(user_id), glucose_day)
+            glucose_day = join_day_doses(connection, int(user_id), glucose_day)
+            guess_card = load_guess_card(connection, int(user_id), open_day, today, current_timezone())
         return render_page(
-            request, history_page(history_day, today, days_with_meals, chart, weights, glucose_day, local_now(), fitness_day)
+            request,
+            history_page(
+                history_day, today, days_with_meals, chart, weights, glucose_day, local_now(), fitness_day, guess_card
+            ),
         )
 
     @rt("/history/calendar")
@@ -125,8 +137,9 @@ def setup_history_routes(rt):
         return render_page(request, CalendarMonth(year, month_number, open_day, today, days_with_meals))
 
     @rt("/history/event/{event_id}")
-    def get(request: Request, event_id: PathId, plate: str = ""):
-        """An eaten meal, to correct it (§9.14). A planned one lives in the cart."""
+    def get(request: Request, event_id: PathId, plate: str = "", full: str = ""):
+        """An eaten meal, to correct it (§9.14). A planned one lives in the cart.
+        One without detail opens on its rough form; with `full`, on the cart's card."""
         user_id = get_current_user_id()
         if not user_id:
             return render_page(request, history_without_user())
@@ -135,7 +148,8 @@ def setup_history_routes(rt):
             event = get_intake_event(connection, int(user_id), event_id)
             if event is None or event.state is not IntakeEventState.CONSUMED:
                 return app_error_response(request, NotFoundError, "That meal is not in your history.")
-            if event.is_rough:
+            doses = load_meal_doses(connection, int(user_id), event_id, event.meal_time, current_timezone())
+            if event.is_rough and not full:
                 # Its own detail: the Rough form filled in (§9.14).
                 local = to_local(event.meal_time)
                 form = RoughForm(
@@ -147,6 +161,9 @@ def setup_history_routes(rt):
                     high_fat=event.rough_high_fat,
                     high_protein=event.rough_high_protein,
                     event_id=event.id,
+                    title=event_title(event),
+                    doses=[DoseLine(dose) for dose in doses],
+                    on_delete=open_modal_js(ROUGH_DELETE_MODAL_ID),
                 )
                 return render_page(request, history_rough_page(event, event_day(event), form))
             portions = list_portions_by_event(connection, int(user_id), event_id)
@@ -156,8 +173,9 @@ def setup_history_routes(rt):
                 list_intake_plates(connection, int(user_id), event_id),
                 preparation=cart_preparation_to_confirm(connection, int(user_id), portions),
                 injections=list_insulin_injections_for_event(connection, int(user_id), event_id),
+                doses=doses,
             )
-        return render_page(request, history_meal_page(card, event_day(event), plate_id, event_id))
+        return render_page(request, history_meal_page(card, event_day(event), plate_id, event_id, event.is_rough))
 
     @rt("/history/rough/{event_id}")
     async def post(request: Request, event_id: PathId):
@@ -174,6 +192,9 @@ def setup_history_routes(rt):
         with get_connection() as connection:
             try:
                 with connection.transaction():
+                    event = get_intake_event(connection, int(user_id), event_id)
+                    # At the same time it keeps its type, maybe picked by hand.
+                    same_time = event is not None and to_local(event.meal_time).time().replace(second=0, microsecond=0) == rough.local_time
                     update_rough_intake_event(
                         connection,
                         int(user_id),
@@ -181,7 +202,9 @@ def setup_history_routes(rt):
                         RoughMealCreate(
                             user_id=int(user_id),
                             meal_time=rough.meal_time,
-                            meal_type=meal_type_for_time(connection, int(user_id), rough.local_time),
+                            meal_type=event.meal_type
+                            if same_time
+                            else meal_type_for_time(connection, int(user_id), rough.local_time),
                             rough_carbs=rough.carbs,
                             rough_high_fat=rough.high_fat,
                             rough_high_protein=rough.high_protein,
@@ -191,7 +214,10 @@ def setup_history_routes(rt):
                     )
             except NotFoundError:
                 return app_error_response(request, NotFoundError, "That meal is not in your history.")
-        return HTMLResponse("", headers=hx_location(f"/history/event/{event_id}"))
+        # Saving the guess ends the history mode of Food, as `Done` does (§9.14).
+        response = HTMLResponse("", headers=hx_location(f"/history/event/{event_id}"))
+        response.delete_cookie(EATEN_MEAL_COOKIE)
+        return response
 
     @rt("/history/rough/{event_id}/delete")
     def post(request: Request, event_id: PathId):

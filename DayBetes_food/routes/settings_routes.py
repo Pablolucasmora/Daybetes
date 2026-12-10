@@ -37,7 +37,7 @@ from DayBetes_food.database.queries import (
     upsert_meal_type_window,
     delete_meal_type_window,
 )
-from DayBetes_food.domain.constants import InjectionZone, MealType, PathId, parse_enum, parse_optional_id
+from DayBetes_food.domain.constants import InjectionZone, InsulinType, MealType, PathId, parse_enum, parse_optional_id
 from DayBetes_food.domain.insulin import (
     InsulinInjectionUpdate,
     parse_auto_insulin_min_carbs,
@@ -59,6 +59,7 @@ from DayBetes_food.domain.tag import (
 from DayBetes_food.errors import AuthenticationError, AuthorizationError, ConflictError, NotFoundError, ValidationError
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.auth.context import get_current_user_id
+from DayBetes_food.services.meal_doses import check_dose_meal
 from DayBetes_food.time_utils import local_naive_to_utc_aware
 
 
@@ -432,6 +433,7 @@ def setup_settings_routes(rt):
         zone: str = "",
         shot_hour: str = "",
         shot_date: str = "",
+        intake_event_id: str | None = None,
     ):
         """Edit an injection (frontend_conventions.md §9.9). A form error is 200 +
         message inside the pop-up (code §9.5); success is `injectionUpdated`."""
@@ -449,6 +451,7 @@ def setup_settings_routes(rt):
             if injection_zone is None:
                 raise ValidationError("Choose the injection zone.", fields={"zone": "required"})
             units_value = parse_insulin_units(units)
+            event_id = parse_optional_id(intake_event_id, "intake_event_id")
         except ValidationError as error:
             return render_fragment(ModalFormError(str(error)))
 
@@ -465,12 +468,23 @@ def setup_settings_routes(rt):
                 if pen is None:
                     return app_error_response(req, NotFoundError, "That pen no longer exists.")
                 parsed_insulin_type = pen.insulin_type
+            # Only a rapid one has a meal; if the list did not load, it keeps its own.
+            if parsed_insulin_type is not InsulinType.RAPID:
+                event_id = None
+            elif intake_event_id is None:
+                event_id = current.intake_event_id
+            elif event_id is not None and event_id != current.intake_event_id:
+                try:
+                    check_dose_meal(connection, int(user_id), event_id)
+                except ValidationError as error:
+                    return render_fragment(ModalFormError(str(error)))
             payload = InsulinInjectionUpdate(
                 insulin_type=parsed_insulin_type,
                 shot_time=shot_time,
                 injection_zone=injection_zone,
                 units=units_value,
                 insulin_pen_id=pen_id,
+                intake_event_id=event_id,
             )
             try:
                 update_insulin_injection(

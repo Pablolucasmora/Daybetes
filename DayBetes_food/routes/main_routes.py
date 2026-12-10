@@ -8,8 +8,12 @@ from DayBetes_food.components.app_head import MANIFEST_PATH, app_manifest
 from DayBetes_food.auth.context import get_current_user_id
 from DayBetes_food.components.menu.layout import ReviewDot
 from DayBetes_food.components.glucose_chart import glucose_card
+from DayBetes_food.components.injection_meal import NEW_MEAL_VALUE
+from DayBetes_food.components.history.meal_guess import MealGuessReminder
 from DayBetes_food.components.menu.main_menu import main_menu
 from DayBetes_food.services.glucose import load_glucose_day
+from DayBetes_food.services.meal_doses import check_dose_meal, log_injection_with_new_meal
+from DayBetes_food.services.meal_guess import day_to_confirm
 from DayBetes_food.components.scanner.scanner_main import scanner_main
 from DayBetes_food.components.modal import ModalFormError
 from DayBetes_food.components.ui import render_fragment, render_page
@@ -28,7 +32,7 @@ from DayBetes_food.database.queries import (
     list_planned_intake_events,
     list_portions_by_event,
 )
-from DayBetes_food.domain.constants import InjectionZone, parse_enum, parse_optional_id
+from DayBetes_food.domain.constants import InjectionZone, InsulinType, parse_enum, parse_optional_id
 from DayBetes_food.domain.catalog import parse_barcode
 from DayBetes_food.domain.insulin import InsulinInjectionCreate, parse_insulin_units, parse_shot_local
 from DayBetes_food.errors import AuthenticationError, AuthorizationError, NotFoundError, ValidationError
@@ -55,7 +59,7 @@ def setup_main_routes(rt):
         user_id = get_current_user_id()
         user, latest_event, portions, pens, brands, review_count = None, None, [], [], [], 0
         default_pen_id = None
-        today_daily = current_sensor = card = None
+        today_daily = current_sensor = card = reminder = None
         if user_id:
             with get_connection() as connection:
                 user = get_user_by_id(connection, int(user_id))
@@ -75,6 +79,7 @@ def setup_main_routes(rt):
                 card = glucose_card(
                     load_glucose_day(connection, int(user_id), now_local.date(), current_timezone()), now_local, place="home"
                 )
+                reminder = MealGuessReminder(day_to_confirm(connection, int(user_id), now_local.date(), current_timezone()))
         return render_page(
             req,
             main_menu(
@@ -82,6 +87,7 @@ def setup_main_routes(rt):
                 today_daily=today_daily,
                 current_sensor=current_sensor,
                 glucose_card=card,
+                guess_reminder=reminder,
             ),
         )
 
@@ -105,6 +111,7 @@ def setup_main_routes(rt):
         zone: str = "",
         shot_hour: str = "",
         shot_date: str = "",
+        intake_event_id: str | None = None,
     ):
         """Log an injection from the menu pop-up (frontend_conventions.md §9.9). A form
         error is 200 + message inside the pop-up (code §9.5); on success an empty body
@@ -125,6 +132,8 @@ def setup_main_routes(rt):
             if injection_zone is None:
                 raise ValidationError("Choose the injection zone.", fields={"zone": "required"})
             units_value = parse_insulin_units(units)
+            is_new_meal = intake_event_id == NEW_MEAL_VALUE
+            event_id = None if is_new_meal else parse_optional_id(intake_event_id, "intake_event_id")
         except ValidationError as error:
             return render_fragment(ModalFormError(str(error)))
 
@@ -134,6 +143,16 @@ def setup_main_routes(rt):
             pen = get_open_insulin_pen(connection, int(user_id), pen_id)
             if pen is None:
                 return app_error_response(request, NotFoundError, "That pen is no longer in use.")
+            # The meal it is for, or none: a correction (study §4.7). Only rapid has one.
+            try:
+                if pen.insulin_type is not InsulinType.RAPID:
+                    event_id, is_new_meal = None, False
+                elif intake_event_id is None:
+                    raise ValidationError("The meals did not load yet. Try again.", fields={"intake_event_id": "required"})
+                elif event_id is not None:
+                    check_dose_meal(connection, int(user_id), event_id)
+            except ValidationError as error:
+                return render_fragment(ModalFormError(str(error)))
             payload = InsulinInjectionCreate(
                 user_id=int(user_id),
                 insulin_type=pen.insulin_type,
@@ -142,13 +161,27 @@ def setup_main_routes(rt):
                 units=units_value,
                 injection_zone=injection_zone,
                 insulin_pen_id=pen_id,
+                intake_event_id=event_id,
             )
             try:
-                create_insulin_injection(connection, payload)
+                if is_new_meal:
+                    with connection.transaction():
+                        event_id = log_injection_with_new_meal(connection, payload)
+                else:
+                    create_insulin_injection(connection, payload)
             except ValidationError as error:
                 return render_fragment(ModalFormError(str(error)))
             except NotFoundError:
                 return app_error_response(request, NotFoundError, "That pen is no longer in use.")
+        if is_new_meal:
+            # Food opens on that meal, in its history mode (frontend §9.14).
+            return HTMLResponse(
+                "",
+                headers={
+                    "HX-Trigger": json.dumps({"injectionLogged": {"leaves": True}}),
+                    **hx_location(f"/food?eaten_meal={event_id}"),
+                },
+            )
         return HTMLResponse("", headers={"HX-Trigger": "injectionLogged"})
 
     @rt("/scanner")

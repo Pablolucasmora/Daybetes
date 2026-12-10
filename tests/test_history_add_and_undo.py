@@ -84,6 +84,27 @@ def test_the_rough_form_of_the_history_is_filled_in_without_insulin(app_config):
     assert 'name="insulin"' in to_xml(RoughForm("2026-11-28", "13:00"))
 
 
+def test_the_bolt_of_the_history_mode_adds_to_that_meal(app_config):
+    from fasthtml.common import to_xml
+
+    from DayBetes_food.components.food.rescue import RescueBody
+    from DayBetes_food.routes.food.adding import _eaten_target
+
+    rough = _event(is_rough=True, rough_carbs=40, rough_high_fat=None, rough_high_protein=None)
+    html = to_xml(RescueBody("2026-12-10", "20:00", [], target=_eaten_target(rough, "12")))
+    assert "Lunch · 28 Nov" in html and "Add to meal" in html
+    assert 'name="eaten_event_id" value="765"' in html and 'name="plate_id" value="12"' in html
+    # The meal has its own type and time; its guess is corrected, not logged again.
+    assert 'name="meal_type"' not in html and 'name="insulin"' not in html
+    assert 'hx-post="/history/rough/765"' in html and "/food/rescue/rough" not in html
+    # A meal with foods has no guess to correct.
+    detailed = to_xml(RescueBody("2026-12-10", "20:00", [], target=_eaten_target(_event(), "")))
+    assert 'data-rescue-tab="rough"' not in detailed and "rough_form" not in detailed
+    # Anywhere else it still logs a meal of its own.
+    alone = to_xml(RescueBody("2026-12-10", "20:00", []))
+    assert 'name="meal_type"' in alone and "eaten_event_id" not in alone and "/food/rescue/rough" in alone
+
+
 def test_the_rough_form_is_parsed_once_for_both_places():
     from DayBetes_food.routes.food.helpers import parse_rough_form
 

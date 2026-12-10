@@ -101,9 +101,11 @@
 
   // An injection logged from the menu: the menu is repainted, so the pens show
   // what is left after it.
-  document.body.addEventListener("injectionLogged", function () {
+  // With `leaves`, the answer itself goes to another page (a new meal, in Food).
+  document.body.addEventListener("injectionLogged", function (event) {
     if (window.dbCloseModal) window.dbCloseModal("menu_injection_modal");
     notice("Injection logged");
+    if (event.detail && event.detail.leaves) return;
     if (window.htmx) window.htmx.ajax("GET", "/menu", { target: "#main_content", swap: "innerHTML" });
   });
 

@@ -590,6 +590,15 @@ class StopAnswer(str, Enum):
 
 
 @unique
+class MealGuessAnswer(str, Enum):
+    """What the user said of a probable meal (study §4.6)."""
+
+    MEAL = "meal"  # the dose was a meal
+    NOT_MEAL = "not_meal"  # it was not
+    MISSED = "missed"  # a meal the app had not seen, added by the user
+
+
+@unique
 class SleepKind(str, Enum):
     """A night or a nap (measurement §14.5)."""
 

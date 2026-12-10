@@ -18,6 +18,7 @@ from DayBetes_food.components.modal import (
     open_modal_js,
 )
 from DayBetes_food.components.food.rescue import RescueModal, rescue_open_attrs
+from DayBetes_food.components.injection_meal import InjectionMealField
 from DayBetes_food.components.insulin_pen import InsulinPenModal, PenSelect, open_pen_modal_js
 from DayBetes_food.components.study_log import menu_study_block
 from DayBetes_food.domain.constants import InjectionZone, InsulinType
@@ -152,6 +153,7 @@ def quick_actions(
     today_daily=None,
     current_sensor=None,
     glucose_card=None,
+    guess_reminder=None,
 ):
     default_pen_type = next((pen.insulin_type for pen in pens if pen.id == default_pen_id), None)
     now = local_now()
@@ -202,6 +204,8 @@ def quick_actions(
         glucose_card,
         _current_meal_card(latest_event, portions),
         _review_reminder(review_count),
+        # A day without logged meals to confirm (frontend §9.26).
+        guess_reminder,
         # The study logs of every day, at hand at the top (frontend §9.18).
         study_block,
         Div(
@@ -384,6 +388,7 @@ def quick_actions(
                 ),
                 cls="grid grid-cols-2 gap-3",
             ),
+            InjectionMealField("menu_injection_meal", can_create=True),
             Div(
                 Img(
                     src=asset_busted(BASE_INJECTION_ZONE_IMAGE),

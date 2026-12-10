@@ -6,6 +6,7 @@ import json
 from fasthtml.common import *
 
 from DayBetes_food.auth.context import get_current_user_id
+from DayBetes_food.components.injection_meal import NEW_MEAL_VALUE, InjectionMealSelect
 from DayBetes_food.components.insulin_pen import NEW_OPTION_VALUE, pen_label
 from DayBetes_food.components.modal import ModalFormError
 from DayBetes_food.components.settings.insulin_settings import (
@@ -26,6 +27,7 @@ from DayBetes_food.database.queries import (
     update_insulin_pen,
 )
 from DayBetes_food.domain.constants import InsulinType, PathId, PenFormat, parse_enum, parse_optional_id
+from DayBetes_food.domain.insulin import parse_shot_local
 from DayBetes_food.domain.insulin_pen import (
     InsulinBrandCreate,
     InsulinBrandUpdate,
@@ -40,7 +42,8 @@ from DayBetes_food.domain.insulin_pen import (
 from DayBetes_food.errors import AuthenticationError, AuthorizationError, ConflictError, NotFoundError, ValidationError
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.services.insulin_pen import discard_insulin_pen, open_insulin_pen, remove_insulin_brand
-from DayBetes_food.time_utils import local_naive_to_utc_aware, local_now, utc_now
+from DayBetes_food.services.meal_doses import meals_for_dose
+from DayBetes_food.time_utils import current_timezone, local_naive_to_utc_aware, local_now, utc_now
 
 _NOT_HTMX = "This action only works from the app."
 _NO_SESSION = "Your session has expired."
@@ -122,6 +125,57 @@ def setup_insulin_routes(rt):
             return app_error_response(request, AuthenticationError, _NO_SESSION)
         with get_connection() as connection:
             return render_fragment(insulin_brands_body(list_insulin_brands(connection, int(user_id))))
+
+    @rt("/insulin/injection_meals")
+    def get(
+        req: Request,
+        select_id: str = "",
+        type_without_pen: str = "",
+        insulin_pen_id: str = "",
+        shot_hour: str = "",
+        shot_date: str = "",
+        meal_before: str = "",
+        meal_chosen: str = "",
+        can_create: str = "",
+        intake_event_id: str | None = None,
+    ):
+        """The meals an injection can be for (frontend §9.9). Empty for basal; 204,
+        which changes nothing, while the time or the pen are half written."""
+        if req.headers.get("HX-Request") != "true":
+            return app_error_response(req, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(req, AuthenticationError, _NO_SESSION)
+        try:
+            shot_time = local_naive_to_utc_aware(parse_shot_local(shot_hour, shot_date))
+            pen_id = parse_optional_id(insulin_pen_id, "insulin_pen_id")
+            insulin_type = parse_enum(InsulinType, type_without_pen, field="type_without_pen") or InsulinType.RAPID
+            # `meal_before`: the meal it has, until the list itself arrives.
+            is_new = can_create == "1" and intake_event_id == NEW_MEAL_VALUE
+            chosen = meal_before if intake_event_id is None else intake_event_id
+            chosen_id = None if is_new else parse_optional_id(chosen, "intake_event_id")
+        except ValidationError:
+            return HTMLResponse(status_code=204)
+        is_chosen = meal_chosen == "1"
+        zone = current_timezone()
+        with get_connection() as connection:
+            if pen_id is not None:
+                pen = get_insulin_pen(connection, int(user_id), pen_id)
+                insulin_type = pen.insulin_type if pen else insulin_type
+            if insulin_type is not InsulinType.RAPID:
+                return HTMLResponse("")
+            meals, proposed_id = meals_for_dose(
+                connection, int(user_id), shot_time, zone, keep_id=chosen_id if is_chosen else None
+            )
+        selected_id = chosen_id if is_chosen else proposed_id
+        if all(meal.id != selected_id for meal in meals):
+            selected_id = None
+        return render_fragment(
+            InjectionMealSelect(
+                select_id, meals, selected_id, shot_time.astimezone(zone).date(),
+                is_chosen=is_chosen, can_create=can_create == "1", is_new=is_new,
+            )
+        )
 
     @rt("/insulin/pens")
     def post(

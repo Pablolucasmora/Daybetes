@@ -7,7 +7,7 @@ import logging
 from psycopg import sql
 from DayBetes_food.config import DB_RUNTIME_ROLE
 from DayBetes_food.database.connection import get_migrations_connection
-from DayBetes_food.database.schema import DBSchema, glucose_tables, health_tables, sensor_brand_table, study_log_tables
+from DayBetes_food.database.schema import DBSchema, glucose_tables, health_tables, meal_guess_tables, sensor_brand_table, study_log_tables
 from DayBetes_food.database.bootstrap.users import (
     _ensure_auth_rate_limits_schema,
     _ensure_auth_sessions_schema,
@@ -45,6 +45,7 @@ from DayBetes_food.database.bootstrap.insulin import (
 )
 from DayBetes_food.database.bootstrap.menu import _ensure_menu_schema
 from DayBetes_food.database.bootstrap.glucose import _ensure_glucose_schema
+from DayBetes_food.database.bootstrap.meal_guess import _ensure_meal_guess_schema
 from DayBetes_food.database.bootstrap.health import _ensure_health_schema
 from DayBetes_food.database.bootstrap.study_log import _ensure_sensor_brand_schema, _ensure_study_log_schema
 from DayBetes_food.database.bootstrap.assistant import (
@@ -102,6 +103,7 @@ def init_db():
             # insulin_injections, which pen_injection references.
             *glucose_tables(),
             *health_tables(),
+            *meal_guess_tables(),
         ]
 
         for table_sql in tables:
@@ -145,6 +147,7 @@ def init_db():
         _ensure_sensor_brand_schema(cur)
         _ensure_glucose_schema(cur)
         _ensure_health_schema(cur)
+        _ensure_meal_guess_schema(cur)
         _remove_legacy_user_sessions(cur)
         _remove_legacy_user_hidden_catalog(cur)
         _remove_legacy_user_columns(cur)

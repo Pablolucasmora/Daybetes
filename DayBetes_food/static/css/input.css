@@ -39,8 +39,8 @@
        lows in red, highs in amber, never the red of a warning. */
     --color-glucose-very-low: #b5473f;    /* under 54 */
     --color-glucose-low: #d9776b;         /* 54 to 69 */
-    --color-glucose-high: #eeaa2e;        /* 181 to 240 */
-    --color-glucose-very-high: #f07f3c;   /* over 240 */
+    --color-glucose-high: #eeaa2e;        /* 181 to 250 */
+    --color-glucose-very-high: #f07f3c;   /* over 250 */
 }
 
 @layer base {

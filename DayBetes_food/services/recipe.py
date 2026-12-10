@@ -398,11 +398,18 @@ def base_recipe_food(connection, user_id: int, recipe_id: int) -> BaseRecipeFood
 
 
 def add_base_recipe_portions(
-    connection, user_id: int, base: BaseRecipeFood, grams: float, event_id: int, plate_id: int, offset_minutes: int = 0
+    connection,
+    user_id: int,
+    base: BaseRecipeFood,
+    grams: float,
+    event_id: int,
+    plate_id: int,
+    offset_minutes: int | None = 0,
 ) -> None:
     """Its ingredients into a plate, `grams` shared out in proportion, with the
-    recipe's preparation and its name in `recipe_group` (measurement §4.7). Inside
-    the caller's transaction; the same key in the plate adds up (§4.6.4)."""
+    recipe's preparation and its name in `recipe_group` (measurement §4.7), and the
+    timing of the plate with `offset_minutes=None`. Inside the caller's transaction;
+    the same key in the plate adds up (§4.6.4)."""
     factor = grams / base.total_g
     for portion in base.portions:
         create_portion_detail(

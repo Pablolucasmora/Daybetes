@@ -102,6 +102,8 @@ from DayBetes_food.domain.portion_detail import (
     ripeness_applies,
 )
 from DayBetes_food.http_errors import app_error_response
+from DayBetes_food.services.meal_doses import load_meal_doses
+from DayBetes_food.time_utils import current_timezone
 from DayBetes_food.services.intake_event import (
     cart_preparation_to_confirm,
     confirm_planned_event,
@@ -230,12 +232,11 @@ def _card_response(request: Request, connection, user_id: int, event_id: int):
     rapid_pens = list_open_insulin_pens(connection, user_id, InsulinType.RAPID)
     preparation = cart_preparation_to_confirm(connection, user_id, portions)
     # An eaten meal, edited from the history, shows its injections (frontend §9.14).
-    injections = (
-        list_insulin_injections_for_event(connection, user_id, event_id)
-        if event.state is IntakeEventState.CONSUMED
-        else ()
-    )
-    return render_fragment(CartCard(event, portions, plates, rapid_pens, preparation, injections))
+    injections = doses = ()
+    if event.state is IntakeEventState.CONSUMED:
+        injections = list_insulin_injections_for_event(connection, user_id, event_id)
+        doses = load_meal_doses(connection, user_id, event_id, event.meal_time, current_timezone())
+    return render_fragment(CartCard(event, portions, plates, rapid_pens, preparation, injections, doses))
 
 
 def _removal_response(connection, user_id: int):
