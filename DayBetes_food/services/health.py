@@ -34,6 +34,7 @@ from DayBetes_food.database.queries.health import (
     save_known_weight,
     upsert_imported_workout,
 )
+from DayBetes_food.database.queries.meal_guess import move_meal_guess_answers
 from DayBetes_food.database.queries.study_log import create_study_log
 from DayBetes_food.domain.constants import InsulinType, SleepKind, StudyLogKind
 from DayBetes_food.domain.glucose import AppRapid, PenInjection, carry_answers, resolve_pen
@@ -120,10 +121,14 @@ def place_stored_glucose(connection, user_id: int) -> int:
     if total:
         # The answers to "Real dose?" travel with their dose.
         old = []
+        answered_moves = []
         for injection in list_pen_injections(connection, user_id):
             target = placed(injection.injected_at, injection.zone)
             if target is not None:
                 old.append(replace(injection, injected_at=target[0], zone=target[1]))
+                answered_moves.append((injection.injected_at, *target))
+        # So do the ones about probable meals (code §11.2.19).
+        move_meal_guess_answers(connection, user_id, answered_moves)
         rebuild_pen_injections(connection, user_id, old)
     return total
 

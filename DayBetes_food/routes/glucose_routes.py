@@ -7,6 +7,7 @@ A write answers an empty body with `glucoseImported`: static/js/glucose_chart.js
 gives the notice and repaints every card with `data-glucose-refresh`."""
 
 import json
+import logging
 from datetime import date, datetime
 
 from fasthtml.common import *
@@ -25,7 +26,10 @@ from DayBetes_food.errors import AuthenticationError, AuthorizationError, NotFou
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.services.glucose import import_libreview, load_glucose_day
 from DayBetes_food.services.health import correct_zone_change, import_health
+from DayBetes_food.services.meal_guess import learn_meal_rule
 from DayBetes_food.time_utils import current_timezone, local_now
+
+logger = logging.getLogger(__name__)
 
 _NOT_HTMX = "This action only works from the app."
 _NO_SESSION = "Your session has expired."
@@ -69,6 +73,16 @@ def _notice(summary) -> str:
     return "Imported " + " · ".join(parts)
 
 
+def _learn(connection, user_id: int) -> bool:
+    """Calibrate the rule of the probable meals with the new data (study §4.6).
+    The import is already stored: a failure here must not say that it failed."""
+    try:
+        return learn_meal_rule(connection, user_id, local_now().date(), current_timezone()) is not None
+    except Exception:
+        logger.exception("Could not calibrate the meal rule")
+        return False
+
+
 def setup_glucose_routes(rt):
     @rt("/glucose/import")
     def post(request: Request, file: UploadFile | None = None):
@@ -88,9 +102,10 @@ def setup_glucose_routes(rt):
                     return _changed(_health_notice(import_health(connection, user_id, raw)))
             with get_connection() as connection:
                 summary = import_libreview(connection, user_id, raw, current_timezone().key)
+                learned = _learn(connection, user_id)
         except ValidationError as error:
             return app_error_response(request, ValidationError, str(error))
-        return _changed(_notice(summary))
+        return _changed(_notice(summary) + (". Meal guesses adjusted to you" if learned else ""))
 
     @rt("/glucose/card")
     def get(request: Request, day: str = "", place: str = "home"):

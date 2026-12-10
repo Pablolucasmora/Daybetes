@@ -10,6 +10,7 @@ from fasthtml.svg import Circle, Svg, Text
 
 from DayBetes_food.components.injection_zone import asset_busted
 from DayBetes_food.components.navigation import back_js
+from DayBetes_food.components.history.meal_guess import MealGuessCard
 from DayBetes_food.components.history.weight_trend import WeightModal, WeightRow
 from DayBetes_food.components.modal import ModalLayer, close_modal_js, modal_secondary_button, open_modal_js
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
@@ -529,19 +530,21 @@ def CalendarModal(history_day, today: date, days_with_meals: set[date]):
 
 def HistoryDayView(
     history_day, today: date, days_with_meals: set[date], chart: HistoryChart, weights=(), glucose_day=None, now_local=None,
-    fitness_day=None,
+    fitness_day=None, guess_card=None,
 ):
     """What changes with the day: swapped whole by the arrows and the calendar.
     `weights`: (local day, kg), the oldest first (components/history/weight_trend.py).
     The day card has three tabs, `Glucose` first (§9.14, §9.24), and the list
     holds everything of the day folded by time band; `Fitness` (§9.25) has its
-    own cards instead of the list."""
+    own cards instead of the list. Above the list, the probable meals of a day
+    without logged ones (§9.26)."""
     return Div(
         DayHeader(history_day, today),
         WeightRow(weights, history_day.day),
         glucose_card(glucose_day, now_local, place="history"),
         MacroCard(history_day, chart, hidden=True),
         fitness_panel(fitness_day, glucose_day, now_local, history_tabs("fitness")),
+        MealGuessCard(guess_card),
         day_list(history_day.meals, glucose_day, now_local, MealRow, lambda meal: event_local_time(meal.event)),
         CalendarModal(history_day, today, days_with_meals),
         WeightModal(weights, history_day.day, today),
@@ -552,10 +555,10 @@ def HistoryDayView(
 
 def history_page(
     history_day, today: date, days_with_meals: set[date], chart: HistoryChart, weights=(), glucose_day=None, now_local=None,
-    fitness_day=None,
+    fitness_day=None, guess_card=None,
 ):
     return Div(
-        HistoryDayView(history_day, today, days_with_meals, chart, weights, glucose_day, now_local, fitness_day),
+        HistoryDayView(history_day, today, days_with_meals, chart, weights, glucose_day, now_local, fitness_day, guess_card),
         # Asked for again on coming back, with the day of its URL (frontend §5).
         hx_history="false",
         cls="""

@@ -495,7 +495,7 @@ def create_rough_intake_event(connection, payload: RoughMealCreate, *, commit: b
         "state": IntakeEventState.CONSUMED.value,
         "meal_type": payload.meal_type.value if payload.meal_type else None,
         "meal_time": payload.meal_time,
-        "timezone_at_event": current_timezone().key,
+        "timezone_at_event": payload.timezone_at_event or current_timezone().key,
         "insulin": payload.insulin,
         "rough_carbs": payload.rough_carbs,
         "rough_high_fat": payload.rough_high_fat,

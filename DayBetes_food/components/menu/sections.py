@@ -152,6 +152,7 @@ def quick_actions(
     today_daily=None,
     current_sensor=None,
     glucose_card=None,
+    guess_reminder=None,
 ):
     default_pen_type = next((pen.insulin_type for pen in pens if pen.id == default_pen_id), None)
     now = local_now()
@@ -202,6 +203,8 @@ def quick_actions(
         glucose_card,
         _current_meal_card(latest_event, portions),
         _review_reminder(review_count),
+        # A day without logged meals to confirm (frontend §9.26).
+        guess_reminder,
         # The study logs of every day, at hand at the top (frontend §9.18).
         study_block,
         Div(

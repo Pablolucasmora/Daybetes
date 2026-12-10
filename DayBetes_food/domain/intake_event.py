@@ -130,6 +130,7 @@ class RoughMealCreate:
     rough_high_fat: bool | None
     rough_high_protein: bool | None
     insulin: bool
+    timezone_at_event: str | None = None  # IANA; None = the one of the request
 
     def __post_init__(self):
         carbs = self.rough_carbs

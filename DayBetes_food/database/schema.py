@@ -28,6 +28,7 @@ from DayBetes_food.domain.constants import (
     MealType,
     MenuSection,
     HistoryChart,
+    MealGuessAnswer,
     LabelMode,
     Nutriscore,
     PenCloseReason,
@@ -1536,6 +1537,74 @@ def glucose_tables() -> list[str]:
         CONSTRAINT ck_pen_injection_purge_units CHECK (purge_units >= 0),
         CONSTRAINT ck_pen_injection_status CHECK (status IN ({statuses})),
         CONSTRAINT ck_pen_injection_confirmed CHECK (confirmed IS NULL OR status = '{PenDoseStatus.POSSIBLE_CHECK.value}')
+    );
+    """,
+    ]
+
+
+def meal_guess_tables() -> list[str]:
+    """Answers about the probable meals of a day, what the user said of the day
+    and the rules learned from them (code §11.2.19). After users and intake_event."""
+
+    def owner(table: str) -> str:
+        return f"""users_id INTEGER NOT NULL
+            CONSTRAINT fk_{table}_users_id_users
+            REFERENCES users(id) ON DELETE CASCADE"""
+
+    missed = MealGuessAnswer.MISSED.value
+    not_meal = MealGuessAnswer.NOT_MEAL.value
+    rule = """gap_minutes SMALLINT NOT NULL,
+        min_units NUMERIC(4,1) NOT NULL, -- U
+        max_glucose_mg_dl SMALLINT NOT NULL,
+        separation_minutes SMALLINT NOT NULL"""
+    return [
+        f"""
+    CREATE TABLE IF NOT EXISTS meal_guess_answer (
+        id BIGSERIAL CONSTRAINT pk_meal_guess_answer PRIMARY KEY,
+        {owner("meal_guess_answer")},
+        dose_at TIMESTAMPTZ, -- the dose asked about; not its id, pen_injection is rebuilt. Empty: a missed meal without one
+        answer VARCHAR(10) NOT NULL, -- MealGuessAnswer
+        intake_event_id INTEGER -- the meal it created
+            CONSTRAINT fk_meal_guess_answer_intake_event_id_intake_event
+            REFERENCES intake_event(id) ON DELETE SET NULL,
+        units NUMERIC(4,1), -- U of the dose, as seen when asked
+        glucose_mg_dl SMALLINT, -- the sensor at that moment
+        -- The rule that asked (study 4.6).
+        {rule},
+        timezone_at_event TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        -- Checked at the end of each statement: a trip moves several at once (measurement 14.6).
+        CONSTRAINT uq_meal_guess_answer_users_id_dose_at UNIQUE (users_id, dose_at) DEFERRABLE INITIALLY IMMEDIATE,
+        CONSTRAINT ck_meal_guess_answer_answer CHECK (answer IN ({sql_in_list(MealGuessAnswer)})),
+        CONSTRAINT ck_meal_guess_answer_dose_at CHECK (dose_at IS NOT NULL OR answer = '{missed}'),
+        CONSTRAINT ck_meal_guess_answer_intake_event_id CHECK (intake_event_id IS NULL OR answer <> '{not_meal}')
+    );
+    """,
+        f"""
+    CREATE TABLE IF NOT EXISTS meal_guess_day (
+        {owner("meal_guess_day")},
+        day DATE NOT NULL, -- local
+        is_odd BOOLEAN NOT NULL DEFAULT FALSE, -- away, ill, a party: it teaches less
+        is_skipped BOOLEAN NOT NULL DEFAULT FALSE, -- not asked about again, and it teaches nothing
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT pk_meal_guess_day PRIMARY KEY (users_id, day)
+    );
+    """,
+        f"""
+    CREATE TABLE IF NOT EXISTS meal_rule_version (
+        id BIGSERIAL CONSTRAINT pk_meal_rule_version PRIMARY KEY,
+        {owner("meal_rule_version")},
+        {rule},
+        score_before NUMERIC(4,3) NOT NULL, -- F1 of the previous rule on the same days
+        score_after NUMERIC(4,3) NOT NULL, -- F1 on days it did not learn from
+        days_used SMALLINT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        reverted_at TIMESTAMPTZ, -- the user went back; it is not learned again
+        CONSTRAINT ck_meal_rule_version_gap_minutes CHECK (gap_minutes > 0),
+        CONSTRAINT ck_meal_rule_version_min_units CHECK (min_units > 0),
+        CONSTRAINT ck_meal_rule_version_separation_minutes CHECK (separation_minutes > 0),
+        CONSTRAINT ck_meal_rule_version_score_before CHECK (score_before >= 0 AND score_before <= 1),
+        CONSTRAINT ck_meal_rule_version_score_after CHECK (score_after >= 0 AND score_after <= 1)
     );
     """,
     ]

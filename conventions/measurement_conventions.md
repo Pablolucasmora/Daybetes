@@ -933,6 +933,7 @@ Relación entre `insulin_dose` e `insulin_injections` (decisiones del 2026-09-06
 - Si el usuario no ha seleccionado zona, la fila se guarda con `injection_zone = NULL`, que significa "zona no registrada" y no "no hubo inyección". Por eso `injection_zone` es nullable. Una zona presente pero fuera del enum es un error de validación explícito, nunca un `NULL` silencioso.
 - Un `intake_event` puede tener **varias** inyecciones asociadas (comida larga partida en dos, corrección post-comida). No existe unicidad por evento: la confirmación crea una única inyección automática, y su no duplicación se apoya en que la transición `planned -> consumed` es condicional.
 - Una comida sin detalle (`study_conventions.md` §6.3) con `insulin_dose = TRUE` crea su inyección automática al crearse, no al confirmar, con el mismo contrato: rápida, con el boli de rápida de siempre (§8.4), sin dosis ni zona. Sin boli de rápida abierto no se puede guardar (`422`).
+- Una comida confirmada desde su dosis (`code_conventions.md` §11.2.19) no crea otra inyección si esa dosis ya estaba en la app sin comida: enlaza la que hay.
 - `intake_event_id` es opcional en la inyección: una inyección sin evento es un registro manual válido, y borrar el evento no elimina la inyección (`ON DELETE SET NULL`).
 - `intake_event.injection_zone` solo tiene significado mientras el evento está en `planned`: guarda la zona elegida en el carrito hasta que exista la inyección. Al confirmar, su valor se copia a la inyección automática y a partir de ahí la única fuente de verdad de la zona es `insulin_injections.injection_zone`. En eventos `consumed` la columna no se limpia, pero ningún código debe leerla ni mostrarla: puede no coincidir con la inyección (si se editó después) y no puede representar varias inyecciones con zonas distintas.
 
@@ -1330,6 +1331,7 @@ LibreView escribe la hora del móvil sin decir la zona, así que en un viaje la 
 - **Hora del cambio:** se sabe que está entre lo último apuntado en una zona y lo primero en la siguiente. Se toma **la mitad de ese rato** y se guardan los dos extremos. Ese día se marca como aproximado en la gráfica y el usuario puede corregir la hora, dentro de esos extremos; la que corrige no la cambia otra importación.
 - **Qué zona se usa:** la de ese momento. Antes del primer cambio conocido, la primera; después de lo que cubre la última importación del reloj, la de la petición, hasta que llegue la siguiente.
 - **Lo ya guardado se recoloca** cada vez que cambian las zonas: las lecturas del sensor y los registros del boli. La hora del archivo se recupera siempre (`measured_at` en su `timezone_at_event`). La hora que se repite al cambiar de zona se descarta; como el CSV trae el historial entero, si se corrige la hora del viaje se recupera al volver a importarlo.
+- **Lo contestado viaja con su dosis** (`code_conventions.md` §11.2.19): la respuesta sobre una comida probable, la comida que creó y su inyección se mueven con ella, salvo que el usuario ya les hubiera cambiado la hora.
 - **El día que se mira** va de 00:00 a 24:00 en la zona que tenía el usuario ese mediodía.
 
 ## 15. Cambios de unidad y migraciones

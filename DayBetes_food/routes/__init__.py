@@ -11,6 +11,7 @@ This package contains all route setup functions for different modules:
 - cart_routes: Shopping cart operations
 - main_routes: Main navigation routes
 - history_routes: History of eaten meals, day by day
+- meal_guess_routes: Probable meals of a day without logged meals, to confirm
 - settings_routes: User settings
 - study_log_routes: Study logs (glucometer, check-in, context, periods…)
 - shortcut_routes: The iPhone shortcut that logs a gel or a drink (token, no session)
@@ -29,12 +30,14 @@ from .settings_routes import setup_settings_routes
 from .shortcut_routes import setup_shortcut_routes
 from .glucose_routes import setup_glucose_routes
 from .fitness_routes import setup_fitness_routes
+from .meal_guess_routes import setup_meal_guess_routes
 from .study_log_routes import setup_study_log_routes
 from .undo_routes import setup_undo_routes
 
 __all__ = [
     'setup_glucose_routes',
     'setup_fitness_routes',
+    'setup_meal_guess_routes',
     'setup_study_log_routes',
     'setup_shortcut_routes',
     'setup_assistant_routes',

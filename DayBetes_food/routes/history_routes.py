@@ -45,6 +45,7 @@ from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.services.fitness import load_fitness_day
 from DayBetes_food.services.glucose import load_glucose_day
 from DayBetes_food.services.history import load_history_day, load_month_days
+from DayBetes_food.services.meal_guess import load_guess_card
 from DayBetes_food.services.intake_event import cart_preparation_to_confirm
 from DayBetes_food.time_utils import local_naive_to_utc_aware, local_today
 
@@ -104,8 +105,12 @@ def setup_history_routes(rt):
             weights = _weights_up_to(connection, int(user_id), open_day)
             glucose_day = load_glucose_day(connection, int(user_id), open_day, current_timezone())
             fitness_day = load_fitness_day(connection, int(user_id), glucose_day)
+            guess_card = load_guess_card(connection, int(user_id), open_day, today, current_timezone())
         return render_page(
-            request, history_page(history_day, today, days_with_meals, chart, weights, glucose_day, local_now(), fitness_day)
+            request,
+            history_page(
+                history_day, today, days_with_meals, chart, weights, glucose_day, local_now(), fitness_day, guess_card
+            ),
         )
 
     @rt("/history/calendar")

@@ -62,6 +62,7 @@ from DayBetes_food.routes import (
     setup_shortcut_routes,
     setup_glucose_routes,
     setup_fitness_routes,
+    setup_meal_guess_routes,
     setup_study_log_routes,
     setup_undo_routes,
 )
@@ -401,6 +402,7 @@ setup_settings_routes(rt)
 setup_shortcut_routes(rt)
 setup_glucose_routes(rt)
 setup_fitness_routes(rt)
+setup_meal_guess_routes(rt)
 setup_study_log_routes(rt)
 setup_undo_routes(rt)
 

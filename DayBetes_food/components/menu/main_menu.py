@@ -14,6 +14,7 @@ def main_menu(
     user, latest_event, portions, pens, brands, review_count: int = 0, default_pen_id: int | None = None, today_daily=None,
     current_sensor=None,
     glucose_card=None,
+    guess_reminder=None,
 ):
     """The home page from the data the route read (code_conventions.md §1.4)."""
 
@@ -28,6 +29,7 @@ def main_menu(
                           today_daily=today_daily,
                           current_sensor=current_sensor,
                           glucose_card=glucose_card,
+                          guess_reminder=guess_reminder,
                       ),
                       cls="""
                       md:mt-36 lg:mt-36 mt-28

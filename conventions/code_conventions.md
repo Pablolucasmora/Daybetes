@@ -1652,6 +1652,9 @@ La clasificación de cada tabla se declara en este registro, que es el sitio ún
 | `workout_stop` | **Derivada** y privada, salvo la respuesta del usuario: los tramos en los que un entreno quizá no seguía. Contrato completo en §11.2.18. | Las filas sin responder se rehacen en cada importación; `CASCADE` desde su entreno. | Decisión del usuario (2026-12-10), `measurement_conventions.md` §14.5. |
 | `workout_minute`, `sleep_session`, `body_interval`, `body_day` | **Derivadas** y privadas: salen de la exportación de Apple Salud. Contrato completo en §11.2.18. | Físico: se rehacen enteras para el periodo que cubre cada importación; `CASCADE` desde `users` (y `workout_minute`, desde su entreno). | Decisión del usuario (2026-12-10), `measurement_conventions.md` §14.5. |
 | `pen_injection` | **Derivada** y privada: los pinchazos que salen de `pen_record`. Contrato completo en §11.2.17. | Físico: se rehace entera en cada importación; `CASCADE` desde `users`. | Decisión del usuario (2026-12-09), `study_conventions.md` §4.2. |
+| `meal_guess_answer` | **Historical** y privada: lo que contesta el usuario a cada comida probable. Contrato completo en §11.2.19. | Físico, al deshacer la respuesta; `CASCADE` desde `users`. Si se borra su comida, la respuesta deja de contar. |
+| `meal_guess_day` | **Estado** y privada: día raro o saltado. Contrato completo en §11.2.19. | Solo `CASCADE` desde `users`. |
+| `meal_rule_version` | **Historical** y privada: cada ajuste de la regla de comidas probables. Contrato completo en §11.2.19. | Solo `CASCADE` desde `users`; deshacer uno escribe `reverted_at`. |
 
 #### 11.2.2 Contrato de ciclo de vida de `catalog`
 
@@ -1971,6 +1974,24 @@ Decisión del usuario del 2026-12-10 (`measurement_conventions.md` §14.5 y §14
 - **El script** (`scripts/health/clean_health.py`) solo usa la biblioteca estándar y no guarda el nombre del reloj, que lleva el de su dueño.
 - **Auditoría de cambios** (§11.10) y **deshacer** (§11.2.14): no se requieren; el borrado pide confirmación.
 
+#### 11.2.19 Contrato de las comidas probables
+
+Decisión del usuario del 2026-12-10 (`study_conventions.md` §4.6, `frontend_conventions.md` §9.26). Tres tablas que escribe `services/meal_guess.py`.
+
+- **Propietario.** `users_id`, `NOT NULL`, propietario y actor; en Python, `user_id`. Privadas, con la condición en el SQL. `CASCADE` desde `users`.
+- **`meal_guess_answer`.** Una respuesta por dosis: `dose_at`, `answer` (`MealGuessAnswer`: `meal`, `not_meal`, `missed`), `intake_event_id` (la comida que creó, `ON DELETE SET NULL`), `units` y `glucose_mg_dl` como se veían al preguntar, los cuatro límites de la regla que preguntó y `timezone_at_event`.
+  - **Se identifica por la hora de la dosis**, no por su id: `pen_injection` se rehace en cada importación. Única por `(users_id, dose_at)`. `dose_at` solo está vacía en una comida añadida sin dosis (`missed`).
+  - La restricción única es `DEFERRABLE`, para comprobarse al final de la sentencia: un viaje mueve varias respuestas a la vez y una puede caer donde estaba otra.
+  - **No se guarda lo que no se ha contestado**: las propuestas y las horas sugeridas se calculan al leer. Tocar una hora sugerida es `POST /history/guess/missed` con esa hora.
+  - Si la comida se borró, la respuesta no cuenta y la dosis se vuelve a preguntar.
+- **`meal_guess_day`.** `(users_id, day)` como clave; `is_odd` e `is_skipped`.
+- **`meal_rule_version`.** Los cuatro límites, `score_before`, `score_after` (F1), `days_used` y `reverted_at`. Vale la última sin deshacer; sin ninguna, `DEFAULT_RULE`.
+- **Contestar *Yes*** crea una comida sin detalle a la hora de la dosis y en la zona de ese día, con su inyección, en la misma transacción y con la fila del usuario bloqueada (§6.8). Si la dosis ya estaba en la app sin comida, o con una borrada, se enlaza esa inyección en vez de crear otra; si es de otra comida, `409`. Sin boli de rápida abierto, `422`: nunca se guarda una comida "sin insulina" que sí la tuvo.
+- **Repetir** una respuesta no hace nada; contestar lo contrario sin deshacer es `409`.
+- **Deshacer** borra la respuesta y archiva su comida, pero **no la inyección**, porque la dosis fue real. Si el usuario ya le puso detalles, no se deshace desde aquí: `409`. No usa la barra de deshacer (§11.2.14).
+- **El ajuste** va después de guardar la importación, en su propia transacción. Si falla, se registra y la importación sigue siendo válida.
+- **Auditoría de cambios** (§11.10): no se requiere.
+
 #### Contrato HTMX de la glucosa
 
 Tarjeta de glucosa del inicio y pestaña `Glucose` del histórico (`frontend_conventions.md` §9.2, §9.14 y §9.24; `routes/glucose_routes.py`). Cada acción exige `HX-Request` (`403` si falta).
@@ -1981,6 +2002,12 @@ Tarjeta de glucosa del inicio y pestaña `Glucose` del histórico (`frontend_con
 | `GET /glucose/card?day=&place=` | la tarjeta (`data-glucose-refresh`) | `outerHTML` | la tarjeta del día (`place` es `home` o `history`) |
 | `POST /glucose/pen/{id}/answer` (`real`: `yes` o `no`) | ninguno | `none` | cuerpo vacío y `glucoseImported` sin aviso; un pinchazo de otro usuario o que no es `possible_check` es `404` |
 | `POST /glucose/timezone/{id}` (`time`, `day`) | `#timezone_error_{id}` | `innerHTML` | cuerpo vacío y `glucoseImported` con aviso; una hora fuera de los extremos del cambio es `200` con `ModalFormError` |
+| `GET /history/guess/reminder` | la línea del inicio (`data-glucose-refresh`) | `outerHTML` | la línea, u oculta si no hay nada que contestar |
+| `POST /history/guess/answer` (`day`, `dose`: ISO con zona, `meal`: `yes` o `no`) | ninguno | `none` | cuerpo vacío y `glucoseImported` sin aviso (§11.2.19) |
+| `POST /history/guess/missed` (`day`, `time`) | ninguno | `none` | cuerpo vacío y `glucoseImported` con la hora guardada |
+| `POST /history/guess/{id}/undo` | ninguno | `none` | cuerpo vacío y `glucoseImported` sin aviso |
+| `POST /history/guess/day` (`day`, y `odd` o `skip`: `yes` o `no`) | ninguno | `none` | cuerpo vacío y `glucoseImported`, con aviso al saltarlo |
+| `POST /history/guess/rule/{id}/undo` | ninguno | `none` | cuerpo vacío y `glucoseImported` con aviso |
 | `POST /fitness/workout` (`kind`, `name`, `day`, `time`, `minutes`, `effort`, `entry`: `manual` o `named` (no `origin`: FastHTML leería la cabecera `Origin`), `form`: qué pop-up es) | `#workout_form_error_{form}` | `innerHTML` | cuerpo vacío y `glucoseImported` con aviso; un error de validación, `200` con `ModalFormError` |
 | `POST /fitness/workout/{id}/note` (`note`) | ninguno | `none` | cuerpo vacío y `glucoseImported` con aviso |
 | `POST /fitness/workout/{id}/stop/{stop_id}` (`answer`: `accepted`, `rejected` o vacío, que deshace) | `#main_content` | `innerHTML` | el detalle del entreno entero |
