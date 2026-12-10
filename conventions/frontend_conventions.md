@@ -405,7 +405,7 @@ Arriba, el saludo con el nombre de usuario (`Hi <usuario>`). Debajo, en este ord
 
 **Alimentos por revisar** (decisión del usuario del 2026-11-21). Si el usuario tiene alimentos o platos provisionales (`code_conventions.md` §8.12, **Alimentos provisionales**), debajo de la comida en curso aparece una fila de aviso: `N foods to review` (`1 food to review` si es uno). Abre Food en la lista `To review`. Sin pendientes, la fila no existe.
 
-**Comidas por confirmar** (decisión del usuario del 2026-12-10). Debajo de ese aviso, y con su mismo estilo, `Meals to confirm` si hay algo que contestar de los últimos 7 días. Abre en History el día más reciente. Sin número y sin notificaciones: desaparece al contestar, al saltar el día o al pasar los 7 días (§9.26).
+**Comidas por confirmar** (decisión del usuario del 2026-12-10). Debajo de ese aviso, y con su mismo estilo, `Meals to confirm` si hay algo que contestar de los últimos 7 días. Abre en History el día más reciente. Sin número y sin notificaciones: desaparece al contestar, al saltar el día o al pasar los 7 días (§9.26). Se pide aparte cuando la página ya está (`MealGuessReminderSlot`, `GET /history/guess/reminder`; decisión del usuario del 2026-12-10): buscar el día repasa una semana entera y no debe retrasar el inicio. Mientras llega, su hueco no ocupa nada; si falla, la página sigue igual.
 
 ### 9.3 Food
 

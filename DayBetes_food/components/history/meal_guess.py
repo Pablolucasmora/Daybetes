@@ -290,6 +290,20 @@ def MealGuessCard(card):
     )
 
 
+def MealGuessReminderSlot():
+    """The place of the line of the home page, which asks for it once the page is
+    there: finding the day looks at a whole week (frontend_conventions.md §9.2).
+    The answer replaces it, so it is asked for once."""
+    return Div(
+        id=REMINDER_ID,
+        hx_get=f"{GUESS_PATH}/reminder",
+        hx_trigger="load",
+        hx_swap="outerHTML",
+        data_skip_page_loading="true",
+        cls="hidden",
+    )
+
+
 def MealGuessReminder(day: date | None):
     """The line of the home page. Always there, hidden with nothing to answer,
     so an import can repaint it (static/js/glucose_chart.js)."""
