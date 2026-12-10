@@ -48,7 +48,7 @@ from DayBetes_food.domain.history import event_day, shift_month
 from DayBetes_food.errors import AuthenticationError, AuthorizationError, NotFoundError, ValidationError
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.services.fitness import load_fitness_day
-from DayBetes_food.services.glucose import load_glucose_day
+from DayBetes_food.services.glucose import load_glucose_day, load_readings_window
 from DayBetes_food.services.history import load_history_day, load_month_days
 from DayBetes_food.services.meal_doses import join_day_doses, load_meal_doses
 from DayBetes_food.services.meal_guess import load_guess_card
@@ -109,10 +109,12 @@ def setup_history_routes(rt):
             days_with_meals = load_month_days(connection, int(user_id), *_month_bounds(open_day.year, open_day.month))
             chart = get_history_chart(connection, int(user_id))
             weights = _weights_up_to(connection, int(user_id), open_day)
-            glucose_day = load_glucose_day(connection, int(user_id), open_day, current_timezone())
-            fitness_day = load_fitness_day(connection, int(user_id), glucose_day)
-            glucose_day = join_day_doses(connection, int(user_id), glucose_day)
-            guess_card = load_guess_card(connection, int(user_id), open_day, today, current_timezone())
+            # The sensor is read once for the whole page (code §11.2.17).
+            window = load_readings_window(connection, int(user_id), open_day, current_timezone())
+            glucose_day = load_glucose_day(connection, int(user_id), open_day, current_timezone(), window)
+            fitness_day = load_fitness_day(connection, int(user_id), glucose_day, window)
+            glucose_day = join_day_doses(connection, int(user_id), glucose_day, window)
+            guess_card = load_guess_card(connection, int(user_id), open_day, today, current_timezone(), window)
         return render_page(
             request,
             history_page(

@@ -202,3 +202,24 @@ def test_glucose_level_has_four_bands_out_of_range():
     assert [glucose_level(v) for v in (53, 54, 69, 70, 180, 181, 250, 251)] == [
         "very_low", "low", "low", "in", "in", "high", "high", "very_high",
     ]
+
+
+def test_a_readings_window_is_used_only_when_it_holds_the_whole_stretch(monkeypatch):
+    from DayBetes_food.services import glucose as service
+
+    def reading(hour):
+        return CgmReading(datetime(2026, 6, 1, hour, tzinfo=timezone.utc), CgmReadingKind.HISTORIC, 100), "UTC"
+
+    def hour(value):
+        return datetime(2026, 6, 1, value, tzinfo=timezone.utc)
+
+    rows = [reading(h) for h in (8, 9, 10, 11)]
+    monkeypatch.setattr(service, "list_cgm_readings", lambda *a: "asked again")
+    window = service.ReadingsWindow(hour(6), hour(12), rows)
+
+    # As the query: the start is included and the end is not.
+    assert service.readings_between(None, 1, hour(9), hour(11), window) == rows[1:3]
+    assert service.readings_between(None, 1, hour(6), hour(12), window) == rows
+    assert service.readings_between(None, 1, hour(5), hour(11), window) == "asked again"
+    assert service.readings_between(None, 1, hour(9), hour(13), window) == "asked again"
+    assert service.readings_between(None, 1, hour(9), hour(11)) == "asked again"

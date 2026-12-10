@@ -19,7 +19,7 @@ from DayBetes_food.domain.intake_event import RoughMealCreate
 from DayBetes_food.domain.meal_doses import BOLUS_WINDOW, LATE_DOSE_WINDOW, likely_meal, meal_of_dose
 from DayBetes_food.domain.meal_guess import NOT_A_DAY_MEAL, UNLOGGED_MAX_MEALS
 from DayBetes_food.errors import ValidationError
-from DayBetes_food.services.glucose import DayInjection, GlucoseDay, day_bounds, load_injections, meal_title
+from DayBetes_food.services.glucose import DayInjection, GlucoseDay, ReadingsWindow, day_bounds, load_injections, meal_title
 from DayBetes_food.services.intake_event import meal_type_for_time
 from DayBetes_food.services.meal_guess import load_open_guesses
 
@@ -27,7 +27,9 @@ _DAY = timedelta(days=1)
 _NOT_CONFIRMED = 0  # in place of the id of a probable meal without answer
 
 
-def _join(connection, user_id: int, injections: list[DayInjection], zone: ZoneInfo) -> list[DayInjection]:
+def _join(
+    connection, user_id: int, injections: list[DayInjection], zone: ZoneInfo, window: ReadingsWindow | None = None
+) -> list[DayInjection]:
     """The same injections, each rapid one with its meal if it has one."""
     rapid = [i for i in injections if i.insulin_type is InsulinType.RAPID and not i.awaiting]
     if not rapid:
@@ -41,7 +43,7 @@ def _join(connection, user_id: int, injections: list[DayInjection], zone: ZoneIn
     if not events:
         return injections
     meals = [(e.id, e.meal_time) for e in events]
-    guesses = load_open_guesses(connection, user_id, start, end, zone)
+    guesses = load_open_guesses(connection, user_id, start, end, zone, window)
     logged = Counter(e.meal_time.astimezone(zone).date() for e in events if e.id not in guesses.confirmed_ids)
     # On a day without logged meals, a probable meal not confirmed yet keeps its
     # doses: they are not late ones of the meal before (study §4.6).
@@ -61,10 +63,12 @@ def _join(connection, user_id: int, injections: list[DayInjection], zone: ZoneIn
     return [joined(injection) for injection in injections]
 
 
-def join_day_doses(connection, user_id: int, glucose_day: GlucoseDay) -> GlucoseDay:
+def join_day_doses(
+    connection, user_id: int, glucose_day: GlucoseDay, window: ReadingsWindow | None = None
+) -> GlucoseDay:
     """The day with every rapid dose joined to its meal, also to one of the
     evening before."""
-    injections = _join(connection, user_id, glucose_day.injections, ZoneInfo(glucose_day.zone))
+    injections = _join(connection, user_id, glucose_day.injections, ZoneInfo(glucose_day.zone), window)
     return replace(glucose_day, injections=injections)
 
 
