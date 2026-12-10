@@ -19,11 +19,11 @@ from DayBetes_food.errors import ValidationError
 # Upload limit of one export (code §11.2.17): a year of data is about 8 MB.
 GLUCOSE_IMPORT_MAX_BYTES = 25 * 1024 * 1024
 
-# Range of the chart and the figures (study §5, Battelino 2019).
+# Range of the chart and the figures (study §4.7 and §5.4, Battelino 2019 and 2023).
 GLUCOSE_VERY_LOW = 54
 GLUCOSE_LOW = 70
 GLUCOSE_HIGH = 180
-GLUCOSE_VERY_HIGH = 240
+GLUCOSE_VERY_HIGH = 250
 # Fewer historic readings than this in a day: no figures (§9.24, 6 h of 15 min).
 GLUCOSE_STATS_MIN_READINGS = 24
 # Two historic readings further apart than this break the line (measurement §14.3).
