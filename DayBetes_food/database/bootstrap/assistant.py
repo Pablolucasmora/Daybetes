@@ -2,6 +2,7 @@
 
 
 from DayBetes_food.database.bootstrap.helpers import (
+    _add_column_once,
     _check_lacks_values,
     _constraint_exists,
     _create_index_once,
@@ -19,9 +20,7 @@ _PENDING_STATUSES = ", ".join(sorted(f"'{status.value}'" for status in ASSISTANT
 def _ensure_assistant_schema(cursor):
     """Indexes and later columns of the assistant's tables (code_conventions.md §11.2.9, §11.2.10)."""
     # `No meal` conversations (2026-11-13): a chat that never gets a meal (§8.12).
-    cursor.execute(
-        "ALTER TABLE assistant_conversation ADD COLUMN IF NOT EXISTS without_meal BOOLEAN NOT NULL DEFAULT FALSE;"
-    )
+    _add_column_once(cursor, "assistant_conversation", "without_meal", "BOOLEAN NOT NULL DEFAULT FALSE")
     if not _constraint_exists(cursor, "assistant_conversation", "ck_assistant_conversation_without_meal"):
         cursor.execute(
             "ALTER TABLE assistant_conversation ADD CONSTRAINT ck_assistant_conversation_without_meal "
@@ -34,7 +33,7 @@ def _ensure_assistant_schema(cursor):
             cursor.execute(f"ALTER TABLE assistant_message DROP CONSTRAINT IF EXISTS {name};")
             cursor.execute(f"ALTER TABLE assistant_message ADD CONSTRAINT {name} CHECK ({checks[name]});")
     # Hidden from the list of chats (2026-11-22, frontend §9.11): kept for the study.
-    cursor.execute("ALTER TABLE assistant_conversation ADD COLUMN IF NOT EXISTS hidden_at TIMESTAMPTZ;")
+    _add_column_once(cursor, "assistant_conversation", "hidden_at", "TIMESTAMPTZ")
     # The latest conversation of a meal (§8.12: one conversation per meal).
     _create_index_once(
         cursor,
@@ -55,8 +54,13 @@ def _ensure_assistant_schema(cursor):
         "ON assistant_conversation (intake_event_id) WHERE intake_event_id IS NOT NULL",
     )
     # JPEG does not compress further: store the photos out of line without
-    # trying to, which only costs time (§11.2.10). Idempotent.
-    cursor.execute("ALTER TABLE assistant_photo ALTER COLUMN image SET STORAGE EXTERNAL;")
+    # trying to, which only costs time (§11.2.10). Checked first (§12.2): 'e' is EXTERNAL.
+    cursor.execute(
+        "SELECT attstorage::text AS storage FROM pg_attribute "
+        "WHERE attrelid = 'public.assistant_photo'::regclass AND attname = 'image';"
+    )
+    if cursor.fetchone()["storage"] != "e":
+        cursor.execute("ALTER TABLE assistant_photo ALTER COLUMN image SET STORAGE EXTERNAL;")
     # Turns answered in the background (2026-11-21, §11.2.11): one pending turn
     # per user at a time, enforced here and not only by the route.
     _create_unique_index_once(

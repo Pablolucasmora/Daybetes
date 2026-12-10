@@ -7,11 +7,15 @@ from DayBetes_food.database.schema import (
 )
 from DayBetes_food.domain.constants import InsulinType, InjectionZone, sql_in_list
 from DayBetes_food.database.bootstrap.helpers import (
+    _add_column_once,
     _column_data_type,
     _constraint_exists,
     _create_index_once,
     _create_unique_index_once,
+    _ensure_checks,
     _has_column,
+    _set_default_once,
+    _set_not_null_once,
 )
 
 
@@ -97,6 +101,7 @@ def _ensure_insulin_pen_schema(cursor):
 _CANONICAL_INJECTION_CONSTRAINTS = (
     "fk_insulin_injections_users_id_users",
     "fk_insulin_injections_intake_event_id_intake_event",
+    "fk_insulin_injections_insulin_pen_id_insulin_pen",  # created by _ensure_insulin_pen_schema
     "ck_insulin_injections_insulin_type",
     "ck_insulin_injections_injection_zone",
     "ck_insulin_injections_units_by_type",     # H5: coherence rule by type
@@ -135,12 +140,18 @@ def _ensure_insulin_injection_history(cursor):
         $$;
         """
     )
-    cursor.execute("DROP TRIGGER IF EXISTS trg_insulin_injections_history ON insulin_injections;")
+    # Checked first (§12.2). A disabled trigger is created again, or changes would go unlogged.
     cursor.execute(
-        "CREATE TRIGGER trg_insulin_injections_history "
-        "AFTER UPDATE OR DELETE ON insulin_injections "
-        "FOR EACH ROW EXECUTE FUNCTION log_insulin_injection_change();"
+        "SELECT 1 AS ok FROM pg_trigger WHERE tgrelid = 'public.insulin_injections'::regclass "
+        "AND tgname = 'trg_insulin_injections_history' AND tgenabled = 'O';"
     )
+    if cursor.fetchone() is None:
+        cursor.execute("DROP TRIGGER IF EXISTS trg_insulin_injections_history ON insulin_injections;")
+        cursor.execute(
+            "CREATE TRIGGER trg_insulin_injections_history "
+            "AFTER UPDATE OR DELETE ON insulin_injections "
+            "FOR EACH ROW EXECUTE FUNCTION log_insulin_injection_change();"
+        )
     _create_index_once(
         cursor,
         "idx_insulin_injection_history_injection_id",
@@ -166,19 +177,11 @@ def _ensure_insulin_injections_schema(cursor):
     insulin_type_list = sql_in_list(InsulinType)
     injection_zone_list = sql_in_list(InjectionZone)
 
-    cursor.execute(
-        """
-        ALTER TABLE intake_event
-        ADD COLUMN IF NOT EXISTS injection_zone VARCHAR(50);
-        """
-    )
-    cursor.execute(
-        f"""
-        ALTER TABLE intake_event DROP CONSTRAINT IF EXISTS ck_intake_event_injection_zone;
-        ALTER TABLE intake_event
-        ADD CONSTRAINT ck_intake_event_injection_zone
-        CHECK (injection_zone IS NULL OR injection_zone IN ({injection_zone_list}));
-        """
+    _add_column_once(cursor, "intake_event", "injection_zone", "VARCHAR(50)")
+    _ensure_checks(
+        cursor,
+        "intake_event",
+        {"ck_intake_event_injection_zone": f"injection_zone IS NULL OR injection_zone IN ({injection_zone_list})"},
     )
     cursor.execute(
         f"""
@@ -249,9 +252,9 @@ def _ensure_insulin_injections_schema(cursor):
 
     # ========== H4: TIMESTAMPTZ and audit timestamps ==========
     # 1) New columns (nullable first)
-    cursor.execute("ALTER TABLE insulin_injections ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ;")
-    cursor.execute("ALTER TABLE insulin_injections ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;")
-    cursor.execute("ALTER TABLE insulin_injections ADD COLUMN IF NOT EXISTS timezone_at_event TEXT;")
+    _add_column_once(cursor, "insulin_injections", "created_at", "TIMESTAMPTZ")
+    _add_column_once(cursor, "insulin_injections", "updated_at", "TIMESTAMPTZ")
+    _add_column_once(cursor, "insulin_injections", "timezone_at_event", "TEXT")
 
     # 2) Convert shot_time to TIMESTAMPTZ (only if it is still naive)
     data_type = (_column_data_type(cursor, "insulin_injections", "shot_time") or "").lower()
@@ -272,12 +275,12 @@ def _ensure_insulin_injections_schema(cursor):
     cursor.execute("UPDATE insulin_injections SET timezone_at_event = 'Europe/Madrid' WHERE timezone_at_event IS NULL;")
 
     # 4) Defaults and NOT NULL
-    cursor.execute("ALTER TABLE insulin_injections ALTER COLUMN created_at SET DEFAULT CURRENT_TIMESTAMP;")
-    cursor.execute("ALTER TABLE insulin_injections ALTER COLUMN created_at SET NOT NULL;")
-    cursor.execute("ALTER TABLE insulin_injections ALTER COLUMN updated_at SET DEFAULT CURRENT_TIMESTAMP;")
-    cursor.execute("ALTER TABLE insulin_injections ALTER COLUMN updated_at SET NOT NULL;")
-    cursor.execute("ALTER TABLE insulin_injections ALTER COLUMN timezone_at_event SET DEFAULT 'Europe/Madrid';")
-    cursor.execute("ALTER TABLE insulin_injections ALTER COLUMN timezone_at_event SET NOT NULL;")
+    _set_default_once(cursor, "insulin_injections", "created_at", "CURRENT_TIMESTAMP")
+    _set_not_null_once(cursor, "insulin_injections", "created_at")
+    _set_default_once(cursor, "insulin_injections", "updated_at", "CURRENT_TIMESTAMP")
+    _set_not_null_once(cursor, "insulin_injections", "updated_at")
+    _set_default_once(cursor, "insulin_injections", "timezone_at_event", "'Europe/Madrid'::text")
+    _set_not_null_once(cursor, "insulin_injections", "timezone_at_event")
 
     # ========== H5: rename basal_units -> units, add NOT NULL ==========
     # Rename the column
@@ -285,8 +288,8 @@ def _ensure_insulin_injections_schema(cursor):
         cursor.execute("ALTER TABLE insulin_injections RENAME COLUMN basal_units TO units;")
 
     # NOT NULL on users_id and insulin_type
-    cursor.execute("ALTER TABLE insulin_injections ALTER COLUMN users_id SET NOT NULL;")
-    cursor.execute("ALTER TABLE insulin_injections ALTER COLUMN insulin_type SET NOT NULL;")
+    _set_not_null_once(cursor, "insulin_injections", "users_id")
+    _set_not_null_once(cursor, "insulin_injections", "insulin_type")
 
     # Constraint convergence (§12.2): any CHECK or FK of the table whose name is
     # not canonical is dropped — both those inherited from
@@ -358,13 +361,10 @@ def _ensure_insulin_injections_schema(cursor):
         END $$;
         """
     )
-    cursor.execute(
-        f"""
-        ALTER TABLE insulin_injections DROP CONSTRAINT IF EXISTS ck_insulin_injections_insulin_type;
-        ALTER TABLE insulin_injections
-        ADD CONSTRAINT ck_insulin_injections_insulin_type
-        CHECK (insulin_type IN ({insulin_type_list}));
-        """
+    _ensure_checks(
+        cursor,
+        "insulin_injections",
+        {"ck_insulin_injections_insulin_type": f"insulin_type IN ({insulin_type_list})"},
     )
     cursor.execute(
         """
@@ -416,15 +416,13 @@ def _ensure_insulin_injections_schema(cursor):
         END $$;
         """
     )
-    cursor.execute(
-        """
-        CREATE INDEX IF NOT EXISTS idx_insulin_injections_intake_event_id_shot_time
-        ON insulin_injections (intake_event_id, shot_time DESC, id DESC);
-        """
+    _create_index_once(
+        cursor,
+        "idx_insulin_injections_intake_event_id_shot_time",
+        "ON insulin_injections (intake_event_id, shot_time DESC, id DESC)",
     )
-    cursor.execute(
-        """
-        CREATE INDEX IF NOT EXISTS idx_insulin_injections_users_id_shot_time
-        ON insulin_injections (users_id, shot_time DESC, id DESC);
-        """
+    _create_index_once(
+        cursor,
+        "idx_insulin_injections_users_id_shot_time",
+        "ON insulin_injections (users_id, shot_time DESC, id DESC)",
     )

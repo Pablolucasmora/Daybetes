@@ -16,14 +16,21 @@ from DayBetes_food.domain.constants import (
     sql_in_list,
 )
 from DayBetes_food.database.bootstrap.helpers import (
+    _add_column_once,
     _check_lacks_values,
     _column_data_type,
     _constraint_exists,
     _create_index_once,
     _create_unique_index_once,
+    _drop_column_once,
+    _drop_constraint_once,
+    _ensure_checks,
+    _ensure_indexes,
     _has_column,
     _index_exists,
     _replace_boolean_with_list,
+    _set_default_once,
+    _set_not_null_once,
 )
 
 logger = logging.getLogger(__name__)
@@ -182,14 +189,11 @@ def _ensure_intake_event_schema(cursor):
     Closes findings 3 (deleted_at), 4, 7, 8 and 9 of
     audit/audit_intake_event.md. Idempotent (§12.2).
     """
-    state_list = sql_in_list(IntakeEventState)
-    meal_type_list = sql_in_list(MealType)
-
     # ---- H4 / H3: audit and soft-delete columns (nullable first) ----
-    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ;")
-    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;")
-    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;")
-    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS timezone_at_event TEXT;")
+    _add_column_once(cursor, "intake_event", "created_at", "TIMESTAMPTZ")
+    _add_column_once(cursor, "intake_event", "updated_at", "TIMESTAMPTZ")
+    _add_column_once(cursor, "intake_event", "deleted_at", "TIMESTAMPTZ")
+    _add_column_once(cursor, "intake_event", "timezone_at_event", "TEXT")
 
     # ---- H7: meal_time TIMESTAMP naive-UTC -> TIMESTAMPTZ (§10.5) ----
     # The DEFAULT is dropped before ALTER TYPE: PostgreSQL cannot automatically
@@ -201,33 +205,31 @@ def _ensure_intake_event_schema(cursor):
             "ALTER TABLE intake_event "
             "ALTER COLUMN meal_time TYPE TIMESTAMPTZ USING meal_time AT TIME ZONE 'UTC';"
         )
-    cursor.execute("ALTER TABLE intake_event ALTER COLUMN meal_time SET DEFAULT CURRENT_TIMESTAMP;")
+    _set_default_once(cursor, "intake_event", "meal_time", "CURRENT_TIMESTAMP")
 
     # ---- Technical backfill of the new columns ----
     # It changes no existing data: it only fills columns that did not exist
-    # before (decision 2026-09-08 about historical data).
+    # before (decision 2026-09-08 about historical data). Only the rows with a gap:
+    # rewriting every row locks them all until the bootstrap commits (§12.2).
     cursor.execute(
-        "UPDATE intake_event "
-        "SET created_at = COALESCE(created_at, meal_time, CURRENT_TIMESTAMP);"
+        "UPDATE intake_event SET created_at = COALESCE(meal_time, CURRENT_TIMESTAMP) WHERE created_at IS NULL;"
     )
-    cursor.execute("UPDATE intake_event SET updated_at = COALESCE(updated_at, created_at);")
-    cursor.execute(
-        "UPDATE intake_event SET timezone_at_event = COALESCE(timezone_at_event, 'Europe/Madrid');"
-    )
+    cursor.execute("UPDATE intake_event SET updated_at = created_at WHERE updated_at IS NULL;")
+    cursor.execute("UPDATE intake_event SET timezone_at_event = 'Europe/Madrid' WHERE timezone_at_event IS NULL;")
 
     # ---- Defaults and NOT NULL ----
-    cursor.execute("ALTER TABLE intake_event ALTER COLUMN created_at SET DEFAULT CURRENT_TIMESTAMP;")
-    cursor.execute("ALTER TABLE intake_event ALTER COLUMN created_at SET NOT NULL;")
-    cursor.execute("ALTER TABLE intake_event ALTER COLUMN updated_at SET DEFAULT CURRENT_TIMESTAMP;")
-    cursor.execute("ALTER TABLE intake_event ALTER COLUMN updated_at SET NOT NULL;")
-    cursor.execute("ALTER TABLE intake_event ALTER COLUMN timezone_at_event SET DEFAULT 'Europe/Madrid';")
-    cursor.execute("ALTER TABLE intake_event ALTER COLUMN timezone_at_event SET NOT NULL;")
+    _set_default_once(cursor, "intake_event", "created_at", "CURRENT_TIMESTAMP")
+    _set_not_null_once(cursor, "intake_event", "created_at")
+    _set_default_once(cursor, "intake_event", "updated_at", "CURRENT_TIMESTAMP")
+    _set_not_null_once(cursor, "intake_event", "updated_at")
+    _set_default_once(cursor, "intake_event", "timezone_at_event", "'Europe/Madrid'::text")
+    _set_not_null_once(cursor, "intake_event", "timezone_at_event")
     # deleted_at stays nullable: NULL = active (§11.3).
 
     # ---- H8: users_id NOT NULL ----
     # Verified on 2026-09-08: 0 rows with users_id NULL. If any appeared, this
     # ALTER would fail and abort the whole bootstrap (§12.5), which is correct.
-    cursor.execute("ALTER TABLE intake_event ALTER COLUMN users_id SET NOT NULL;")
+    _set_not_null_once(cursor, "intake_event", "users_id")
 
     # ---- H8: canonical names (§11.6) ----
     for old_name, new_name in _INTAKE_EVENT_CONSTRAINT_RENAMES.items():
@@ -241,31 +243,30 @@ def _ensure_intake_event_schema(cursor):
             )
 
     # state and meal_type are not renamed: they are regenerated from the enums (§4.4).
-    cursor.execute("ALTER TABLE intake_event DROP CONSTRAINT IF EXISTS intake_event_state_check;")
-    cursor.execute("ALTER TABLE intake_event DROP CONSTRAINT IF EXISTS ck_intake_event_state;")
-    cursor.execute(
-        f"ALTER TABLE intake_event ADD CONSTRAINT ck_intake_event_state "
-        f"CHECK (state IN ({state_list}));"
-    )
-    cursor.execute("ALTER TABLE intake_event DROP CONSTRAINT IF EXISTS intake_event_meal_type_check;")
-    cursor.execute("ALTER TABLE intake_event DROP CONSTRAINT IF EXISTS ck_intake_event_meal_type;")
-    cursor.execute(
-        f"ALTER TABLE intake_event ADD CONSTRAINT ck_intake_event_meal_type "
-        f"CHECK (meal_type IS NULL OR meal_type IN ({meal_type_list}));"
+    _drop_constraint_once(cursor, "intake_event", "intake_event_state_check")
+    _drop_constraint_once(cursor, "intake_event", "intake_event_meal_type_check")
+    _ensure_checks(
+        cursor,
+        "intake_event",
+        {
+            "ck_intake_event_state": f"state IN ({sql_in_list(IntakeEventState)})",
+            "ck_intake_event_meal_type": f"meal_type IS NULL OR meal_type IN ({sql_in_list(MealType)})",
+        },
     )
 
     # ---- H9: partial index for the real filter of every list (§11.7) ----
-    cursor.execute("DROP INDEX IF EXISTS idx_intake_event_users_id_state_meal_time;")
-    cursor.execute(
-        """
-        CREATE INDEX IF NOT EXISTS idx_intake_event_users_id_state_meal_time
-        ON intake_event (users_id, state, meal_time DESC, id DESC)
-        WHERE deleted_at IS NULL;
-        """
+    _ensure_indexes(
+        cursor,
+        "intake_event",
+        {
+            "idx_intake_event_users_id_state_meal_time": (
+                "(users_id, state, meal_time DESC, id DESC) WHERE deleted_at IS NULL"
+            )
+        },
     )
 
     # ---- total_amount is no longer persisted: it is computed live (decision 2026-09-10) ----
-    cursor.execute("ALTER TABLE intake_event DROP COLUMN IF EXISTS total_amount;")
+    _drop_column_once(cursor, "intake_event", "total_amount")
 
     # ---- quality_confidence and *_uncertainty are no longer persisted: they depend
     # on the food, so they are computed live (measurement_conventions.md §6.9.4,
@@ -274,57 +275,56 @@ def _ensure_intake_event_schema(cursor):
     # export of the local values taken before dropping them and the nightly
     # production pg_dump (infra_conventions.md). ----
     for column in _INTAKE_EVENT_LIVE_METRIC_COLUMNS:
-        cursor.execute(
-            sql.SQL("ALTER TABLE intake_event DROP COLUMN IF EXISTS {};").format(
-                sql.Identifier(column)
-            )
-        )
+        _drop_column_once(cursor, "intake_event", column)
 
     # ---- H32/H35: ingested_amount with sanity limits (measurement_conventions.md
     # §6.9.2, decision 2026-09-10). Verified on 2026-09-09: 0 rows negative or out
-    # of range; if any appeared, this ALTER would fail and abort the bootstrap,
+    # of range; if any appeared, adding it would fail and abort the bootstrap,
     # which is correct (§12.5). ----
-    cursor.execute("ALTER TABLE intake_event DROP CONSTRAINT IF EXISTS ck_intake_event_ingested_amount;")
-    cursor.execute(
-        "ALTER TABLE intake_event ADD CONSTRAINT ck_intake_event_ingested_amount "
-        "CHECK (ingested_amount IS NULL OR (ingested_amount >= 0 AND ingested_amount <= 100000));"
+    _ensure_checks(
+        cursor,
+        "intake_event",
+        {
+            "ck_intake_event_ingested_amount": (
+                "ingested_amount IS NULL OR (ingested_amount >= 0 AND ingested_amount <= 100000)"
+            )
+        },
     )
 
     # ---- End of a meal (study §6.3, decision 2026-11-26) ----
     # NULL in every existing row: past ends were not recorded.
-    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS ended_at TIMESTAMPTZ;")
+    _add_column_once(cursor, "intake_event", "ended_at", "TIMESTAMPTZ")
 
     # ---- Meal without detail (study §6.3, decision 2026-11-28) ----
     # FALSE / NULL in every existing row: no meal was rough before.
-    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS is_rough BOOLEAN NOT NULL DEFAULT FALSE;")
-    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS rough_carbs REAL;")
-    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS rough_high_fat BOOLEAN;")
-    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS rough_high_protein BOOLEAN;")
+    _add_column_once(cursor, "intake_event", "is_rough", "BOOLEAN NOT NULL DEFAULT FALSE")
+    _add_column_once(cursor, "intake_event", "rough_carbs", "REAL")
+    _add_column_once(cursor, "intake_event", "rough_high_fat", "BOOLEAN")
+    _add_column_once(cursor, "intake_event", "rough_high_protein", "BOOLEAN")
     # A rough meal that later got its foods keeps its rough fields (study §6.3,
     # decision 2026-11-30): NULL in every existing row.
-    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS rough_detailed_at TIMESTAMPTZ;")
-    for name, check in (
-        ("ck_intake_event_rough_carbs", "rough_carbs IS NULL OR (rough_carbs >= 0 AND rough_carbs <= 1000)"),
-        ("ck_intake_event_rough_consumed", "NOT is_rough OR state = 'consumed'"),
-        (
-            "ck_intake_event_rough_fields",
-            "is_rough OR rough_detailed_at IS NOT NULL "
-            "OR (rough_carbs IS NULL AND rough_high_fat IS NULL AND rough_high_protein IS NULL)",
-        ),
-        ("ck_intake_event_rough_detailed", "rough_detailed_at IS NULL OR NOT is_rough"),
-    ):
-        cursor.execute(sql.SQL("ALTER TABLE intake_event DROP CONSTRAINT IF EXISTS {};").format(sql.Identifier(name)))
-        cursor.execute(
-            sql.SQL("ALTER TABLE intake_event ADD CONSTRAINT {} CHECK (" + check + ");").format(sql.Identifier(name))
-        )
+    _add_column_once(cursor, "intake_event", "rough_detailed_at", "TIMESTAMPTZ")
+    _ensure_checks(
+        cursor,
+        "intake_event",
+        {
+            "ck_intake_event_rough_carbs": "rough_carbs IS NULL OR (rough_carbs >= 0 AND rough_carbs <= 1000)",
+            "ck_intake_event_rough_consumed": "NOT is_rough OR state = 'consumed'",
+            "ck_intake_event_rough_fields": (
+                "is_rough OR rough_detailed_at IS NOT NULL "
+                "OR (rough_carbs IS NULL AND rough_high_fat IS NULL AND rough_high_protein IS NULL)"
+            ),
+            "ck_intake_event_rough_detailed": "rough_detailed_at IS NULL OR NOT is_rough",
+        },
+    )
 
     # ---- iPhone shortcut (code §5.2.1, decision 2026-11-29) ----
     # NULL / FALSE in every existing row: nothing came from the shortcut before.
-    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS shortcut_request_id VARCHAR(64);")
+    _add_column_once(cursor, "intake_event", "shortcut_request_id", "VARCHAR(64)")
     # Born as UUID the same day; the Shortcuts app cannot make one (code §5.2.1).
     if (_column_data_type(cursor, "intake_event", "shortcut_request_id") or "").lower() == "uuid":
         cursor.execute("ALTER TABLE intake_event ALTER COLUMN shortcut_request_id TYPE VARCHAR(64);")
-    cursor.execute("ALTER TABLE intake_event ADD COLUMN IF NOT EXISTS needs_review BOOLEAN NOT NULL DEFAULT FALSE;")
+    _add_column_once(cursor, "intake_event", "needs_review", "BOOLEAN NOT NULL DEFAULT FALSE")
     if not _constraint_exists(cursor, "intake_event", "ck_intake_event_review_from_shortcut"):
         cursor.execute(
             "ALTER TABLE intake_event ADD CONSTRAINT ck_intake_event_review_from_shortcut "
@@ -394,7 +394,7 @@ def _ensure_portion_detail_schema(cursor):
     # The column is born nullable on purpose: existing rows do not have a plate
     # yet and the CHECK that requires one is added at the end, after the data
     # migration.
-    cursor.execute("ALTER TABLE portion_detail ADD COLUMN IF NOT EXISTS plate_id INTEGER;")
+    _add_column_once(cursor, "portion_detail", "plate_id", "INTEGER")
 
     if not _constraint_exists(cursor, "portion_detail", "fk_portion_detail_plate_id_intake_plate"):
         cursor.execute(
@@ -450,15 +450,9 @@ def _ensure_portion_detail_schema(cursor):
             "CHECK ((intake_event_id IS NULL) = (plate_id IS NULL));"
         )
 
-    # Indexes for the two new foreign keys (§11.7): the cart reads portions by
-    # plate and plates by event on every render.
-    cursor.execute(
-        "CREATE INDEX IF NOT EXISTS idx_portion_detail_plate_id ON portion_detail (plate_id);"
-    )
-    cursor.execute(
-        "CREATE INDEX IF NOT EXISTS idx_intake_plate_intake_event_id "
-        "ON intake_plate (intake_event_id);"
-    )
+    # The cart reads the plates of an event on every render (§11.7). The portions of
+    # a plate are served by uq_portion_detail_plate_origin_preparation_group, below.
+    _create_index_once(cursor, "idx_intake_plate_intake_event_id", "ON intake_plate (intake_event_id)")
 
     # ---- T1.4: offset_minutes range CHECK (finding 9) ----
     # Same name and rule as ck_intake_plate_offset_minutes, already present: the
@@ -474,8 +468,8 @@ def _ensure_portion_detail_schema(cursor):
     # Technical backfill (§12.7): the event date is the closest thing to "when
     # this portion was added". Recipe portions have no source and get the
     # migration instant. No actor column (decision 2026-09-22).
-    cursor.execute("ALTER TABLE portion_detail ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ;")
-    cursor.execute("ALTER TABLE portion_detail ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;")
+    _add_column_once(cursor, "portion_detail", "created_at", "TIMESTAMPTZ")
+    _add_column_once(cursor, "portion_detail", "updated_at", "TIMESTAMPTZ")
     cursor.execute(
         """
         UPDATE portion_detail pd
@@ -486,10 +480,10 @@ def _ensure_portion_detail_schema(cursor):
     )
     cursor.execute("UPDATE portion_detail SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL;")
     cursor.execute("UPDATE portion_detail SET updated_at = created_at WHERE updated_at IS NULL;")
-    cursor.execute("ALTER TABLE portion_detail ALTER COLUMN created_at SET DEFAULT CURRENT_TIMESTAMP;")
-    cursor.execute("ALTER TABLE portion_detail ALTER COLUMN created_at SET NOT NULL;")
-    cursor.execute("ALTER TABLE portion_detail ALTER COLUMN updated_at SET DEFAULT CURRENT_TIMESTAMP;")
-    cursor.execute("ALTER TABLE portion_detail ALTER COLUMN updated_at SET NOT NULL;")
+    _set_default_once(cursor, "portion_detail", "created_at", "CURRENT_TIMESTAMP")
+    _set_not_null_once(cursor, "portion_detail", "created_at")
+    _set_default_once(cursor, "portion_detail", "updated_at", "CURRENT_TIMESTAMP")
+    _set_not_null_once(cursor, "portion_detail", "updated_at")
 
     # ---- T1.3: single amount column (findings 2, 14, 26; decisions 2026-09-18 and 2026-09-22) ----
     # amount = COALESCE(plate_amount, amount_g) is exactly what every read already
@@ -509,7 +503,7 @@ def _ensure_portion_detail_schema(cursor):
         )
         cursor.execute("ALTER TABLE portion_detail DROP COLUMN plate_amount;")
         cursor.execute("ALTER TABLE portion_detail DROP COLUMN amount_g;")
-    cursor.execute("ALTER TABLE portion_detail ALTER COLUMN amount SET NOT NULL;")
+    _set_not_null_once(cursor, "portion_detail", "amount")
 
     # ---- Uniqueness of a food inside a plate (measurement §4.6.4) ----
     # Prior consolidation of historical duplicates (§4.6.6, §12.7): the constraint
@@ -672,19 +666,15 @@ def _ensure_portion_detail_schema(cursor):
     # delete, and the partial unique index does not serve them because plate_id
     # comes first.
     for column in ("intake_event_id", "recipe_id", "catalog_id", "manual_intake_id"):
-        cursor.execute(
-            sql.SQL("CREATE INDEX IF NOT EXISTS {} ON portion_detail ({});").format(
-                sql.Identifier(f"idx_portion_detail_{column}"), sql.Identifier(column)
-            )
-        )
-    # Redundant with uq_portion_detail_plate_origin_preparation_cooked, whose first
-    # column is plate_id: same prefix, same use (§11.7). The index is created
-    # earlier in this same hook and dropped here.
+        _create_index_once(cursor, f"idx_portion_detail_{column}", f"ON portion_detail ({column})")
+    # Of older installs. Redundant with uq_portion_detail_plate_origin_preparation_group,
+    # whose first column is plate_id: same prefix, same use (§11.7).
     cursor.execute("DROP INDEX IF EXISTS idx_portion_detail_plate_id;")
 
     # ---- Preparation fields as closed sets (H12, decision 2026-09-25) ----
     # Blocking pre-check (feedback 12: fail, never correct). The values come from
     # the code enums, not from a request (sql_in_list, §11.9).
+    preparation_checks = {}
     for column, enum_cls in (
         ("cooking", CookingMethod),
         ("conservation", ConservationMethod),
@@ -703,17 +693,8 @@ def _ensure_portion_detail_schema(cursor):
                 f"portion_detail.{column} has values outside {enum_cls.__name__}; "
                 f"{name} cannot be created (code_conventions.md 12.7)."
             )
-        cursor.execute(
-            sql.SQL("ALTER TABLE portion_detail DROP CONSTRAINT IF EXISTS {};").format(
-                sql.Identifier(name)
-            )
-        )
-        cursor.execute(
-            sql.SQL(
-                "ALTER TABLE portion_detail ADD CONSTRAINT {} "
-                "CHECK ({column} IS NULL OR {column} IN (" + values + "));"
-            ).format(sql.Identifier(name), column=sql.Identifier(column))
-        )
+        preparation_checks[name] = f"{column} IS NULL OR {column} IN ({values})"
+    _ensure_checks(cursor, "portion_detail", preparation_checks)
 
     # ---- Ripeness of a fruit (study §6.3, 2026-11-12) ----
     # Checked before altering (§12.2): an up-to-date database takes no lock here.
@@ -742,10 +723,10 @@ def _ensure_portion_detail_schema(cursor):
         )
     # ---- Exact time of the offset (measurement §4.5.1, decision 2026-11-15) ----
     # NULL in every existing row: they were all written in minutes.
-    cursor.execute("ALTER TABLE intake_plate ADD COLUMN IF NOT EXISTS eaten_at TIMESTAMPTZ;")
+    _add_column_once(cursor, "intake_plate", "eaten_at", "TIMESTAMPTZ")
     # ---- Fraction eaten of each plate (study §6.3, decision 2026-11-17) ----
     # NULL in every existing row: the fraction of past confirms was not kept.
-    cursor.execute("ALTER TABLE intake_plate ADD COLUMN IF NOT EXISTS eaten_fraction REAL;")
+    _add_column_once(cursor, "intake_plate", "eaten_fraction", "REAL")
     if not _constraint_exists(cursor, "intake_plate", "ck_intake_plate_eaten_fraction"):
         cursor.execute(
             "ALTER TABLE intake_plate ADD CONSTRAINT ck_intake_plate_eaten_fraction "
@@ -753,7 +734,7 @@ def _ensure_portion_detail_schema(cursor):
         )
     # ---- How a fraction was obtained (study §6.3, decision 2026-11-21) ----
     # NULL in every existing row: how past fractions were obtained is unknown.
-    cursor.execute("ALTER TABLE intake_plate ADD COLUMN IF NOT EXISTS eaten_fraction_method VARCHAR(50);")
+    _add_column_once(cursor, "intake_plate", "eaten_fraction_method", "VARCHAR(50)")
     if not _constraint_exists(cursor, "intake_plate", "ck_intake_plate_eaten_fraction_method"):
         cursor.execute(
             "ALTER TABLE intake_plate ADD CONSTRAINT ck_intake_plate_eaten_fraction_method "
@@ -761,14 +742,14 @@ def _ensure_portion_detail_schema(cursor):
         )
     # ---- End of a plate (study §6.3, decision 2026-11-26) ----
     # NULL in every existing row: past ends were not recorded.
-    cursor.execute("ALTER TABLE intake_plate ADD COLUMN IF NOT EXISTS ended_at TIMESTAMPTZ;")
-    cursor.execute("ALTER TABLE portion_detail ADD COLUMN IF NOT EXISTS split_method VARCHAR(50);")
+    _add_column_once(cursor, "intake_plate", "ended_at", "TIMESTAMPTZ")
+    _add_column_once(cursor, "portion_detail", "split_method", "VARCHAR(50)")
     if not _constraint_exists(cursor, "portion_detail", "ck_portion_detail_split_method"):
         cursor.execute(
             "ALTER TABLE portion_detail ADD CONSTRAINT ck_portion_detail_split_method "
             "CHECK (split_method IS NULL OR split_method IN (" + sql_in_list(FractionMethod) + "));"
         )
-    cursor.execute("ALTER TABLE portion_detail ADD COLUMN IF NOT EXISTS eaten_at TIMESTAMPTZ;")
+    _add_column_once(cursor, "portion_detail", "eaten_at", "TIMESTAMPTZ")
     if not _constraint_exists(cursor, "portion_detail", "ck_portion_detail_eaten_at_only_for_event"):
         cursor.execute(
             "ALTER TABLE portion_detail ADD CONSTRAINT ck_portion_detail_eaten_at_only_for_event "

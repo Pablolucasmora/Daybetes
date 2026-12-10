@@ -9,7 +9,13 @@ from DayBetes_food.domain.constants import HistoryChart, LabelMode, sql_in_list
 from DayBetes_food.domain.insulin import AUTO_INSULIN_MIN_CARBS_DEFAULT, AUTO_INSULIN_MIN_CARBS_RANGE
 from DayBetes_food.database.bootstrap.helpers import (
     _column_data_type,
+    _create_index_once,
+    _create_unique_index_once,
+    _drop_column_once,
+    _drop_constraint_once,
     _has_column,
+    _set_default_once,
+    _set_not_null_once,
 )
 
 
@@ -63,11 +69,14 @@ def _ensure_users_schema(cursor):
     if not _has_column(cursor, "users", "updated_at"):
         cursor.execute("ALTER TABLE users ADD COLUMN updated_at TIMESTAMPTZ;")
 
+    # Only the rows with a gap: rewriting every row locks them all until the bootstrap commits (§12.2).
     if _has_column(cursor, "users", "registration_date"):
-        cursor.execute("UPDATE users SET created_at = COALESCE(created_at, registration_date, CURRENT_TIMESTAMP);")
+        cursor.execute(
+            "UPDATE users SET created_at = COALESCE(registration_date, CURRENT_TIMESTAMP) WHERE created_at IS NULL;"
+        )
     else:
-        cursor.execute("UPDATE users SET created_at = COALESCE(created_at, CURRENT_TIMESTAMP);")
-    cursor.execute("UPDATE users SET updated_at = COALESCE(updated_at, created_at, CURRENT_TIMESTAMP);")
+        cursor.execute("UPDATE users SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL;")
+    cursor.execute("UPDATE users SET updated_at = created_at WHERE updated_at IS NULL;")
 
     for column in ("last_login_at", "created_at", "updated_at"):
         data_type = (_column_data_type(cursor, "users", column) or "").lower()
@@ -144,12 +153,12 @@ def _ensure_users_schema(cursor):
         {"fallback": hash_password(os.urandom(24).hex())},
     )
 
-    cursor.execute("ALTER TABLE users ALTER COLUMN created_at SET DEFAULT CURRENT_TIMESTAMP;")
-    cursor.execute("ALTER TABLE users ALTER COLUMN updated_at SET DEFAULT CURRENT_TIMESTAMP;")
-    cursor.execute("ALTER TABLE users ALTER COLUMN created_at SET NOT NULL;")
-    cursor.execute("ALTER TABLE users ALTER COLUMN updated_at SET NOT NULL;")
-    cursor.execute("ALTER TABLE users ALTER COLUMN username SET NOT NULL;")
-    cursor.execute("ALTER TABLE users ALTER COLUMN password_hash SET NOT NULL;")
+    _set_default_once(cursor, "users", "created_at", "CURRENT_TIMESTAMP")
+    _set_default_once(cursor, "users", "updated_at", "CURRENT_TIMESTAMP")
+    _set_not_null_once(cursor, "users", "created_at")
+    _set_not_null_once(cursor, "users", "updated_at")
+    _set_not_null_once(cursor, "users", "username")
+    _set_not_null_once(cursor, "users", "password_hash")
 
     cursor.execute(
         """
@@ -175,26 +184,16 @@ def _ensure_users_schema(cursor):
     if cursor.fetchone():
         raise RuntimeError("Duplicate users.username values after normalization")
 
-    cursor.execute("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_mail_key;")
-    cursor.execute("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_email_key;")
-    cursor.execute("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_username_key;")
+    _drop_constraint_once(cursor, "users", "users_mail_key")
+    _drop_constraint_once(cursor, "users", "users_email_key")
+    _drop_constraint_once(cursor, "users", "users_username_key")
 
     cursor.execute("DROP INDEX IF EXISTS idx_users_email_unique;")
     cursor.execute("DROP INDEX IF EXISTS uq_users_email;")
     cursor.execute("DROP INDEX IF EXISTS uq_users_username;")
 
-    cursor.execute(
-        """
-        CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_normalized
-            ON users (lower(btrim(email)));
-        """
-    )
-    cursor.execute(
-        """
-        CREATE UNIQUE INDEX IF NOT EXISTS uq_users_username_normalized
-            ON users (lower(btrim(username)));
-        """
-    )
+    _create_unique_index_once(cursor, "uq_users_email_normalized", "ON users (lower(btrim(email)))")
+    _create_unique_index_once(cursor, "uq_users_username_normalized", "ON users (lower(btrim(username)))")
 
     if _has_column(cursor, "users", "password"):
         cursor.execute("ALTER TABLE users DROP COLUMN password;")
@@ -240,8 +239,8 @@ def _ensure_default_user(cursor):
 
 def _remove_legacy_user_columns(cursor):
     """Remove user columns superseded by the canonical fields."""
-    cursor.execute("ALTER TABLE users DROP COLUMN IF EXISTS name;")
-    cursor.execute("ALTER TABLE users DROP COLUMN IF EXISTS registration_date;")
+    _drop_column_once(cursor, "users", "name")
+    _drop_column_once(cursor, "users", "registration_date")
 
 
 def _remove_legacy_user_sessions(cursor):
@@ -282,7 +281,8 @@ def _ensure_auth_sessions_schema(cursor):
         elif data_type != "timestamp with time zone":
             raise RuntimeError(f"Unexpected auth_sessions.{column} type: {data_type!r}")
 
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_auth_sessions_revoked_at ON auth_sessions(revoked_at);")
+    for column in ("user_id", "expires_at", "revoked_at"):
+        _create_index_once(cursor, f"idx_auth_sessions_{column}", f"ON auth_sessions ({column})")
     cursor.execute(
         """
         DO $$

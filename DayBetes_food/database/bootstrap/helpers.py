@@ -1,5 +1,7 @@
 """Catalog queries and idempotent DDL helpers shared by the schema bootstrap (code_conventions.md §12.2)."""
 
+from contextlib import contextmanager
+
 from psycopg import sql
 
 
@@ -67,6 +69,113 @@ def _column_default(cursor, table: str, column: str):
     )
     row = cursor.fetchone()
     return row["column_default"] if row else None
+
+
+def _add_column_once(cursor, table: str, column: str, definition: str) -> None:
+    """Checked first: ALTER TABLE takes an ACCESS EXCLUSIVE lock until the bootstrap commits,
+    even when IF [NOT] EXISTS leaves nothing to do (§12.2). The same goes for the helpers
+    below. The arguments are constants."""
+    if not _has_column(cursor, table, column):
+        cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition};")
+
+
+def _drop_column_once(cursor, table: str, column: str) -> None:
+    if _has_column(cursor, table, column):
+        cursor.execute(sql.SQL("ALTER TABLE {} DROP COLUMN {};").format(sql.Identifier(table), sql.Identifier(column)))
+
+
+def _drop_constraint_once(cursor, table: str, name: str) -> None:
+    if _constraint_exists(cursor, table, name):
+        cursor.execute(
+            sql.SQL("ALTER TABLE {} DROP CONSTRAINT {};").format(sql.Identifier(table), sql.Identifier(name))
+        )
+
+
+def _set_default_once(cursor, table: str, column: str, expression: str) -> None:
+    """`expression` is a constant written as PostgreSQL stores it (`'x'::text`, not `'x'`);
+    otherwise it never matches and the ALTER runs every time."""
+    if _column_default(cursor, table, column) != expression:
+        cursor.execute(f"ALTER TABLE {table} ALTER COLUMN {column} SET DEFAULT {expression};")
+
+
+def _set_not_null_once(cursor, table: str, column: str) -> None:
+    if _column_is_nullable(cursor, table, column):
+        cursor.execute(
+            sql.SQL("ALTER TABLE {} ALTER COLUMN {} SET NOT NULL;").format(sql.Identifier(table), sql.Identifier(column))
+        )
+
+
+@contextmanager
+def _definition_probe(cursor, table: str):
+    """An empty temporary table with the columns of `table`. What is created on it
+    gets the text PostgreSQL stores for it, to compare with the real table without
+    locking that one against reads or writes."""
+    cursor.execute(sql.SQL("CREATE TEMP TABLE bootstrap_probe (LIKE {});").format(sql.Identifier("public", table)))
+    yield "pg_temp.bootstrap_probe"
+    cursor.execute("DROP TABLE pg_temp.bootstrap_probe;")
+
+
+def _check_definitions(cursor, relation: str) -> dict[str, str]:
+    cursor.execute(
+        "SELECT conname, pg_get_constraintdef(oid) AS definition FROM pg_constraint "
+        "WHERE conrelid = %(relation)s::regclass AND contype = 'c';",
+        {"relation": relation},
+    )
+    return {row["conname"]: row["definition"] for row in cursor.fetchall()}
+
+
+def _ensure_checks(cursor, table: str, checks: dict[str, str]) -> None:
+    """Leave each CHECK of `checks` (name -> expression) with that definition. One
+    generated from an enum or a limit is replaced when they change (§4.4), and not
+    touched otherwise. Adding it validates the rows: one that breaks it aborts the
+    bootstrap (§12.5). The arguments are constants."""
+    with _definition_probe(cursor, table) as probe:
+        for name, expression in checks.items():
+            cursor.execute(
+                sql.SQL("ALTER TABLE pg_temp.bootstrap_probe ADD CONSTRAINT {} CHECK ({});").format(
+                    sql.Identifier(name), sql.SQL(expression)
+                )
+            )
+        wanted = _check_definitions(cursor, probe)
+    current = _check_definitions(cursor, f"public.{table}")
+    for name, expression in checks.items():
+        if current.get(name) == wanted[name]:
+            continue
+        _drop_constraint_once(cursor, table, name)
+        cursor.execute(
+            sql.SQL("ALTER TABLE {} ADD CONSTRAINT {} CHECK ({});").format(
+                sql.Identifier(table), sql.Identifier(name), sql.SQL(expression)
+            )
+        )
+
+
+def _index_definitions(cursor, relation: str) -> dict[str, tuple[str, str]]:
+    """Index name -> its definition without the table it is on."""
+    cursor.execute(
+        "SELECT c.relname AS name, pg_get_indexdef(i.indexrelid) AS definition "
+        "FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE i.indrelid = %(relation)s::regclass;",
+        {"relation": relation},
+    )
+    return {
+        row["name"]: (row["definition"].split(" ON ", 1)[0], row["definition"].split(" USING ", 1)[1])
+        for row in cursor.fetchall()
+    }
+
+
+def _ensure_indexes(cursor, table: str, indexes: dict[str, str], unique: bool = False) -> None:
+    """Leave each index of `indexes` (name -> columns and WHERE) with that definition,
+    and rebuild only one that differs. The arguments are constants."""
+    create = "CREATE UNIQUE INDEX" if unique else "CREATE INDEX"
+    with _definition_probe(cursor, table) as probe:
+        for name, definition in indexes.items():
+            cursor.execute(f"{create} {name} ON {probe} {definition};")
+        wanted = _index_definitions(cursor, probe)
+    current = _index_definitions(cursor, f"public.{table}")
+    for name, definition in indexes.items():
+        if current.get(name) == wanted[name]:
+            continue
+        cursor.execute(sql.SQL("DROP INDEX IF EXISTS {};").format(sql.Identifier(name)))
+        cursor.execute(f"{create} {name} ON {table} {definition};")
 
 
 def _create_index_once(cursor, name: str, definition: str) -> None:

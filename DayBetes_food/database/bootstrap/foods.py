@@ -16,6 +16,7 @@ from DayBetes_food.domain.constants import FoodCategory, AmountMethod, MacrosSou
 from DayBetes_food.domain.recipe import RECIPE_MEAL_TYPES
 from DayBetes_food.domain.tag import SYSTEM_TAG_COLORS
 from DayBetes_food.database.bootstrap.helpers import (
+    _add_column_once,
     _check_lacks_values,
     _column_data_type,
     _column_default,
@@ -23,9 +24,15 @@ from DayBetes_food.database.bootstrap.helpers import (
     _constraint_exists,
     _create_index_once,
     _create_unique_index_once,
+    _drop_column_once,
+    _drop_constraint_once,
+    _ensure_checks,
+    _ensure_indexes,
     _has_column,
     _index_exists,
     _replace_boolean_with_list,
+    _set_default_once,
+    _set_not_null_once,
 )
 
 logger = logging.getLogger(__name__)
@@ -71,8 +78,9 @@ def _ensure_catalog_schema(cursor):
         cursor.execute("ALTER TABLE catalog ADD COLUMN updated_at TIMESTAMPTZ;")
     if not _has_column(cursor, "catalog", "deleted_at"):
         cursor.execute("ALTER TABLE catalog ADD COLUMN deleted_at TIMESTAMPTZ;")
-    cursor.execute("UPDATE catalog SET created_at = COALESCE(created_at, CURRENT_TIMESTAMP);")
-    cursor.execute("UPDATE catalog SET updated_at = COALESCE(updated_at, created_at, CURRENT_TIMESTAMP);")
+    # Only the rows with a gap: rewriting every row locks them all until the bootstrap commits (§12.2).
+    cursor.execute("UPDATE catalog SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL;")
+    cursor.execute("UPDATE catalog SET updated_at = created_at WHERE updated_at IS NULL;")
     for column in ("created_at", "updated_at", "deleted_at"):
         data_type = (_column_data_type(cursor, "catalog", column) or "").lower()
         if data_type == "timestamp without time zone":
@@ -90,10 +98,10 @@ def _ensure_catalog_schema(cursor):
             )
         elif data_type != "timestamp with time zone":
             raise RuntimeError(f"Unexpected catalog.{column} type: {data_type!r}")
-    cursor.execute("ALTER TABLE catalog ALTER COLUMN created_at SET DEFAULT CURRENT_TIMESTAMP;")
-    cursor.execute("ALTER TABLE catalog ALTER COLUMN updated_at SET DEFAULT CURRENT_TIMESTAMP;")
-    cursor.execute("ALTER TABLE catalog ALTER COLUMN created_at SET NOT NULL;")
-    cursor.execute("ALTER TABLE catalog ALTER COLUMN updated_at SET NOT NULL;")
+    _set_default_once(cursor, "catalog", "created_at", "CURRENT_TIMESTAMP")
+    _set_default_once(cursor, "catalog", "updated_at", "CURRENT_TIMESTAMP")
+    _set_not_null_once(cursor, "catalog", "created_at")
+    _set_not_null_once(cursor, "catalog", "updated_at")
 
     # ---- 2. slug (H19, decision 2026-09-25) ----
     cursor.execute("DROP INDEX IF EXISTS idx_catalog_slug;")
@@ -108,7 +116,8 @@ def _ensure_catalog_schema(cursor):
                 "ALTER TABLE catalog ALTER COLUMN default_portion TYPE REAL "
                 "USING default_portion::real;"
             )
-        cursor.execute("ALTER TABLE catalog ALTER COLUMN default_portion DROP DEFAULT;")
+        if _column_default(cursor, "catalog", "default_portion") is not None:
+            cursor.execute("ALTER TABLE catalog ALTER COLUMN default_portion DROP DEFAULT;")
 
     # ---- 4. cooking_factor (H23, decision 2026-09-24), once ----
     if _has_column(cursor, "catalog", "cooking_factor"):
@@ -201,21 +210,9 @@ def _ensure_catalog_schema(cursor):
             )
     # 6b. Drop inherited CHECKs by their exact name.
     for legacy_name in _CATALOG_LEGACY_CHECKS:
-        cursor.execute(
-            sql.SQL("ALTER TABLE catalog DROP CONSTRAINT IF EXISTS {};").format(
-                sql.Identifier(legacy_name)
-            )
-        )
-    # 6c. Add the canonical CHECKs, generated from the enums and the limits.
-    for name, expression in catalog_check_constraints().items():
-        cursor.execute(
-            sql.SQL("ALTER TABLE catalog DROP CONSTRAINT IF EXISTS {};").format(sql.Identifier(name))
-        )
-        cursor.execute(
-            sql.SQL("ALTER TABLE catalog ADD CONSTRAINT {} CHECK ({});").format(
-                sql.Identifier(name), sql.SQL(expression)
-            )
-        )
+        _drop_constraint_once(cursor, "catalog", legacy_name)
+    # 6c. The canonical CHECKs, generated from the enums and the limits.
+    _ensure_checks(cursor, "catalog", catalog_check_constraints())
 
     # ---- 7. Canonical names (§11.6, H19) ----
     for old_name, new_name in _CATALOG_CONSTRAINT_RENAMES.items():
@@ -274,31 +271,26 @@ def _ensure_catalog_schema(cursor):
 
     # ---- 8. Partial unique indexes (H2, H8, H26, §6.1) ----
     cursor.execute("DROP INDEX IF EXISTS uq_catalog_name_brand_id_norm;")
-    unique_indexes = (
-        "CREATE UNIQUE INDEX uq_catalog_personal_name_brand "
-        "ON catalog (created_by, lower(name), COALESCE(brand_id, 0)) "
-        "WHERE deleted_at IS NULL AND NOT is_published;",
-        "CREATE UNIQUE INDEX uq_catalog_published_name_brand "
-        "ON catalog (lower(name), COALESCE(brand_id, 0)) "
-        "WHERE deleted_at IS NULL AND is_published;",
-        "CREATE UNIQUE INDEX uq_catalog_personal_barcode "
-        "ON catalog (created_by, barcode) "
-        "WHERE deleted_at IS NULL AND NOT is_published AND barcode IS NOT NULL AND origin_root_id IS NULL;",
-        "CREATE UNIQUE INDEX uq_catalog_published_barcode "
-        "ON catalog (barcode) "
-        "WHERE deleted_at IS NULL AND is_published AND barcode IS NOT NULL;",
+    _ensure_indexes(
+        cursor,
+        "catalog",
+        {
+            "uq_catalog_personal_name_brand": (
+                "(created_by, lower(name), COALESCE(brand_id, 0)) WHERE deleted_at IS NULL AND NOT is_published"
+            ),
+            "uq_catalog_published_name_brand": (
+                "(lower(name), COALESCE(brand_id, 0)) WHERE deleted_at IS NULL AND is_published"
+            ),
+            "uq_catalog_personal_barcode": (
+                "(created_by, barcode) "
+                "WHERE deleted_at IS NULL AND NOT is_published AND barcode IS NOT NULL AND origin_root_id IS NULL"
+            ),
+            "uq_catalog_published_barcode": (
+                "(barcode) WHERE deleted_at IS NULL AND is_published AND barcode IS NOT NULL"
+            ),
+        },
+        unique=True,
     )
-    for index_name in (
-        "uq_catalog_personal_name_brand",
-        "uq_catalog_published_name_brand",
-        "uq_catalog_personal_barcode",
-        "uq_catalog_published_barcode",
-    ):
-        cursor.execute(
-            sql.SQL("DROP INDEX IF EXISTS {};").format(sql.Identifier(index_name))
-        )
-    for statement in unique_indexes:
-        cursor.execute(statement)
 
 
 _MANUAL_INTAKE_LEGACY_CHECKS = (
@@ -375,10 +367,10 @@ def _ensure_manual_intake_schema(cursor):
         WHERE created_at IS NULL OR updated_at IS NULL;
         """
     )
-    cursor.execute("ALTER TABLE manual_intake ALTER COLUMN created_at SET DEFAULT CURRENT_TIMESTAMP;")
-    cursor.execute("ALTER TABLE manual_intake ALTER COLUMN updated_at SET DEFAULT CURRENT_TIMESTAMP;")
-    cursor.execute("ALTER TABLE manual_intake ALTER COLUMN created_at SET NOT NULL;")
-    cursor.execute("ALTER TABLE manual_intake ALTER COLUMN updated_at SET NOT NULL;")
+    _set_default_once(cursor, "manual_intake", "created_at", "CURRENT_TIMESTAMP")
+    _set_default_once(cursor, "manual_intake", "updated_at", "CURRENT_TIMESTAMP")
+    _set_not_null_once(cursor, "manual_intake", "created_at")
+    _set_not_null_once(cursor, "manual_intake", "updated_at")
     if _has_column(cursor, "manual_intake", "slug"):
         cursor.execute("ALTER TABLE manual_intake DROP COLUMN slug;")
 
@@ -413,11 +405,7 @@ def _ensure_manual_intake_schema(cursor):
 
     # ---- 3. Drop the inherited CHECKs by their exact name ----
     for legacy_name in _MANUAL_INTAKE_LEGACY_CHECKS:
-        cursor.execute(
-            sql.SQL("ALTER TABLE manual_intake DROP CONSTRAINT IF EXISTS {};").format(
-                sql.Identifier(legacy_name)
-            )
-        )
+        _drop_constraint_once(cursor, "manual_intake", legacy_name)
 
     # ---- 4. New columns and the ig_confidence scale (H15, decision 2026-10-09) ----
     for column, definition in (
@@ -453,10 +441,10 @@ def _ensure_manual_intake_schema(cursor):
         AmountMethod.KITCHEN_SCALE.value,
     )
     # What the serving is (study §6.3, decision 2026-11-21); NULL = not said.
-    cursor.execute("ALTER TABLE manual_intake ADD COLUMN IF NOT EXISTS serving_method VARCHAR(50);")
+    _add_column_once(cursor, "manual_intake", "serving_method", "VARCHAR(50)")
     # Estimate references (code §8.12, study §6.3 U1b, decision 2026-11-30):
     # existing quick adds stay NULL ("not recorded"); nothing is inferred.
-    cursor.execute("ALTER TABLE manual_intake ADD COLUMN IF NOT EXISTS estimate_basis VARCHAR(50);")
+    _add_column_once(cursor, "manual_intake", "estimate_basis", "VARCHAR(50)")
     if not _has_column(cursor, "manual_intake", "estimate_reference_id"):
         cursor.execute(
             "ALTER TABLE manual_intake ADD COLUMN estimate_reference_id INTEGER "
@@ -464,9 +452,10 @@ def _ensure_manual_intake_schema(cursor):
             "REFERENCES manual_intake(id) ON DELETE SET NULL;"
         )
     # Partial index of the FK (§11.7): only AI quick adds have a group.
-    cursor.execute(
-        "CREATE INDEX IF NOT EXISTS idx_manual_intake_estimate_reference_id "
-        "ON manual_intake (estimate_reference_id) WHERE estimate_reference_id IS NOT NULL;"
+    _create_index_once(
+        cursor,
+        "idx_manual_intake_estimate_reference_id",
+        "ON manual_intake (estimate_reference_id) WHERE estimate_reference_id IS NOT NULL",
     )
     if legacy_ig_scale:
         # Approved data correction (measurement §6.10, §12.7). It only runs while
@@ -489,27 +478,20 @@ def _ensure_manual_intake_schema(cursor):
             "manual_intake has rows without created_by; created_by cannot be NOT NULL "
             "(code_conventions.md 11.2.3, 12.7)."
         )
-    cursor.execute("ALTER TABLE manual_intake ALTER COLUMN created_by SET NOT NULL;")
+    _set_not_null_once(cursor, "manual_intake", "created_by")
     if _manual_intake_count(cursor, "carbs_100g IS NULL"):
         raise RuntimeError(
             "manual_intake has rows without carbs_100g; carbs_100g cannot be NOT NULL "
             "(code_conventions.md 11.2.3, 12.7)."
         )
-    cursor.execute("ALTER TABLE manual_intake ALTER COLUMN carbs_100g SET NOT NULL;")
-    cursor.execute("ALTER TABLE manual_intake ALTER COLUMN subtype DROP NOT NULL;")
+    _set_not_null_once(cursor, "manual_intake", "carbs_100g")
+    if not _column_is_nullable(cursor, "manual_intake", "subtype"):
+        cursor.execute("ALTER TABLE manual_intake ALTER COLUMN subtype DROP NOT NULL;")
 
     # ---- 6. Canonical CHECKs, validated (H6, H13, H15) ----
     # Without NOT VALID: a row that breaks a rule aborts the bootstrap with the
     # CHECK name (§12.5).
-    for name, expression in manual_intake_check_constraints().items():
-        cursor.execute(
-            sql.SQL("ALTER TABLE manual_intake DROP CONSTRAINT IF EXISTS {};").format(sql.Identifier(name))
-        )
-        cursor.execute(
-            sql.SQL("ALTER TABLE manual_intake ADD CONSTRAINT {} CHECK ({});").format(
-                sql.Identifier(name), sql.SQL(expression)
-            )
-        )
+    _ensure_checks(cursor, "manual_intake", manual_intake_check_constraints())
 
     # ---- 7. Inherited UNIQUE constraints (replaced by the partial indexes) ----
     cursor.execute(
@@ -585,21 +567,20 @@ def _ensure_manual_intake_schema(cursor):
     # normalization. A NULL origin counts as '' (decision 2026-10-09). Quick adds
     # stay outside both: ck_manual_intake_quick_add_not_published keeps them out
     # of the published one.
-    for index_name in (
-        "uq_manual_created_name_origin_norm",
-        "uq_manual_intake_personal_name_origin",
-        "uq_manual_intake_published_name_origin",
-    ):
-        cursor.execute(sql.SQL("DROP INDEX IF EXISTS {};").format(sql.Identifier(index_name)))
-    cursor.execute(
-        "CREATE UNIQUE INDEX uq_manual_intake_personal_name_origin "
-        "ON manual_intake (created_by, lower(name), lower(COALESCE(origin, ''))) "
-        "WHERE deleted_at IS NULL AND NOT is_published AND NOT is_quick_add;"
-    )
-    cursor.execute(
-        "CREATE UNIQUE INDEX uq_manual_intake_published_name_origin "
-        "ON manual_intake (lower(name), lower(COALESCE(origin, ''))) "
-        "WHERE deleted_at IS NULL AND is_published;"
+    cursor.execute("DROP INDEX IF EXISTS uq_manual_created_name_origin_norm;")
+    _ensure_indexes(
+        cursor,
+        "manual_intake",
+        {
+            "uq_manual_intake_personal_name_origin": (
+                "(created_by, lower(name), lower(COALESCE(origin, ''))) "
+                "WHERE deleted_at IS NULL AND NOT is_published AND NOT is_quick_add"
+            ),
+            "uq_manual_intake_published_name_origin": (
+                "(lower(name), lower(COALESCE(origin, ''))) WHERE deleted_at IS NULL AND is_published"
+            ),
+        },
+        unique=True,
     )
 
     # ---- 10. Auxiliary indexes (H17, §11.7) ----
@@ -628,10 +609,10 @@ def _ensure_manual_intake_timestamptz(cursor):
             )
         elif data_type != "timestamp with time zone":
             raise RuntimeError(f"Unexpected manual_intake.{column} type: {data_type!r}")
-    cursor.execute("ALTER TABLE manual_intake ALTER COLUMN created_at SET DEFAULT CURRENT_TIMESTAMP;")
-    cursor.execute("ALTER TABLE manual_intake ALTER COLUMN updated_at SET DEFAULT CURRENT_TIMESTAMP;")
-    cursor.execute("ALTER TABLE manual_intake ALTER COLUMN created_at SET NOT NULL;")
-    cursor.execute("ALTER TABLE manual_intake ALTER COLUMN updated_at SET NOT NULL;")
+    _set_default_once(cursor, "manual_intake", "created_at", "CURRENT_TIMESTAMP")
+    _set_default_once(cursor, "manual_intake", "updated_at", "CURRENT_TIMESTAMP")
+    _set_not_null_once(cursor, "manual_intake", "created_at")
+    _set_not_null_once(cursor, "manual_intake", "updated_at")
 
 
 _USER_FAVORITES_CONSTRAINT_RENAMES = {
@@ -831,15 +812,13 @@ def _ensure_copy_origin_schema(cursor):
         and not _index_exists(cursor, "idx_catalog_origin_root_id")
     ):
         cursor.execute("ALTER INDEX idx_catalog_origin_root RENAME TO idx_catalog_origin_root_id;")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_catalog_origin_root_id ON catalog (origin_root_id);")
+    _create_index_once(cursor, "idx_catalog_origin_root_id", "ON catalog (origin_root_id)")
     if (
         _index_exists(cursor, "idx_manual_origin_root")
         and not _index_exists(cursor, "idx_manual_intake_origin_root_id")
     ):
         cursor.execute("ALTER INDEX idx_manual_origin_root RENAME TO idx_manual_intake_origin_root_id;")
-    cursor.execute(
-        "CREATE INDEX IF NOT EXISTS idx_manual_intake_origin_root_id ON manual_intake (origin_root_id);"
-    )
+    _create_index_once(cursor, "idx_manual_intake_origin_root_id", "ON manual_intake (origin_root_id)")
     if _index_exists(cursor, "idx_recipe_origin_root") and not _index_exists(cursor, "idx_recipe_origin_root_id"):
         cursor.execute("ALTER INDEX idx_recipe_origin_root RENAME TO idx_recipe_origin_root_id;")
     _create_index_once(cursor, "idx_recipe_origin_root_id", "ON recipe (origin_root_id)")
@@ -1021,37 +1000,27 @@ def _ensure_trgm_search(cursor):
     cursor.execute("SAVEPOINT trgm_setup;")
     try:
         cursor.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm;")
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_catalog_name_trgm "
-            "ON catalog USING gin (lower(name) gin_trgm_ops);"
+        _create_index_once(cursor, "idx_catalog_name_trgm", "ON catalog USING gin (lower(name) gin_trgm_ops)")
+        _create_index_once(
+            cursor, "idx_manual_intake_name_trgm", "ON manual_intake USING gin (lower(name) gin_trgm_ops)"
         )
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_manual_intake_name_trgm "
-            "ON manual_intake USING gin (lower(name) gin_trgm_ops);"
-        )
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_food_brands_label_trgm "
-            "ON food_brands USING gin (lower(label) gin_trgm_ops);"
-        )
+        _create_index_once(cursor, "idx_food_brands_label_trgm", "ON food_brands USING gin (lower(label) gin_trgm_ops)")
         # Backs the search by origin (H7). Canonical name (§11.7), renamed once.
         if _index_exists(cursor, "idx_manual_origin_trgm") and not _index_exists(
             cursor, "idx_manual_intake_origin_trgm"
         ):
             cursor.execute("ALTER INDEX idx_manual_origin_trgm RENAME TO idx_manual_intake_origin_trgm;")
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_manual_intake_origin_trgm "
-            "ON manual_intake USING gin (lower(origin) gin_trgm_ops);"
+        _create_index_once(
+            cursor, "idx_manual_intake_origin_trgm", "ON manual_intake USING gin (lower(origin) gin_trgm_ops)"
         )
         # Collapsed form of every searched column, so the third branch of
         # `_build_fuzzy_search` is indexed too and the whole OR can use indexes
         # (§11.7). Same expression as the query: `fuzzy_compact_sql`.
         for table, column in _FUZZY_COMPACT_INDEXED_COLUMNS:
-            cursor.execute(
-                sql.SQL("CREATE INDEX IF NOT EXISTS {} ON {} USING gin ({} gin_trgm_ops);").format(
-                    sql.Identifier(f"idx_{table}_{column}_compact_trgm"),
-                    sql.Identifier(table),
-                    sql.SQL(fuzzy_compact_sql(column)),
-                )
+            _create_index_once(
+                cursor,
+                f"idx_{table}_{column}_compact_trgm",
+                f"ON {table} USING gin ({fuzzy_compact_sql(column)} gin_trgm_ops)",
             )
         cursor.execute("RELEASE SAVEPOINT trgm_setup;")
     except Exception as exc:
@@ -1061,15 +1030,16 @@ def _ensure_trgm_search(cursor):
 
 
 def _ensure_food_filter_indexes(cursor):
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_catalog_created_by ON catalog (created_by);")
-    cursor.execute(
-        "CREATE INDEX IF NOT EXISTS idx_catalog_prefill_source "
-        "ON catalog (created_by, prefill_source, prefill_source_id) WHERE prefill_source IS NOT NULL;"
+    _create_index_once(cursor, "idx_catalog_created_by", "ON catalog (created_by)")
+    _create_index_once(
+        cursor,
+        "idx_catalog_prefill_source",
+        "ON catalog (created_by, prefill_source, prefill_source_id) WHERE prefill_source IS NOT NULL",
     )
     # idx_catalog_visibility is dropped and not recreated: no real query uses it
     # (0 scans) and the partial unique indexes cover the visibility filter.
     cursor.execute("DROP INDEX IF EXISTS idx_catalog_visibility;")
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_catalog_deleted_at ON catalog (deleted_at);")
+    _create_index_once(cursor, "idx_catalog_deleted_at", "ON catalog (deleted_at)")
     # idx_manual_visibility is dropped and not recreated: no query uses it; the
     # partial unique indexes and the owner index cover the visibility filter.
     cursor.execute("DROP INDEX IF EXISTS idx_manual_visibility;")
@@ -1079,7 +1049,7 @@ def _ensure_food_filter_indexes(cursor):
     ):
         cursor.execute("ALTER INDEX idx_manual_created_by RENAME TO idx_manual_intake_created_by;")
     # Backs the owner filter and the cascade from users.
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_manual_intake_created_by ON manual_intake (created_by);")
+    _create_index_once(cursor, "idx_manual_intake_created_by", "ON manual_intake (created_by)")
     _create_index_once(cursor, "idx_recipe_users_id", "ON recipe (users_id)")
     # No query uses it: the owner index and the partial unique indexes cover the filter.
     cursor.execute("DROP INDEX IF EXISTS idx_recipe_visibility;")
@@ -1096,14 +1066,13 @@ def _ensure_food_search_indexes(cursor):
     # still work, only slower.
     cursor.execute("SAVEPOINT food_search_setup;")
     try:
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_catalog_search_name_trgm "
-            "ON catalog USING gin (lower(search_name) gin_trgm_ops);"
+        _create_index_once(
+            cursor, "idx_catalog_search_name_trgm", "ON catalog USING gin (lower(search_name) gin_trgm_ops)"
         )
-        cursor.execute(
-            sql.SQL("CREATE INDEX IF NOT EXISTS idx_catalog_search_name_compact_trgm ON catalog USING gin ({} gin_trgm_ops);").format(
-                sql.SQL(fuzzy_compact_sql("search_name"))
-            )
+        _create_index_once(
+            cursor,
+            "idx_catalog_search_name_compact_trgm",
+            f"ON catalog USING gin ({fuzzy_compact_sql('search_name')} gin_trgm_ops)",
         )
         # recipe searches search_name since 2026-11-05 (§11.7).
         cursor.execute("DROP INDEX IF EXISTS idx_recipe_name_trgm;")
@@ -1116,13 +1085,11 @@ def _ensure_food_search_indexes(cursor):
             "idx_recipe_search_name_compact_trgm",
             f"ON recipe USING gin ({fuzzy_compact_sql('search_name')} gin_trgm_ops)",
         )
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_off_product_search_text_trgm "
-            "ON off_product USING gin (search_text gin_trgm_ops);"
+        _create_index_once(
+            cursor, "idx_off_product_search_text_trgm", "ON off_product USING gin (search_text gin_trgm_ops)"
         )
-        cursor.execute(
-            "CREATE INDEX IF NOT EXISTS idx_ciqual_food_search_text_trgm "
-            "ON ciqual_food USING gin (search_text gin_trgm_ops);"
+        _create_index_once(
+            cursor, "idx_ciqual_food_search_text_trgm", "ON ciqual_food USING gin (search_text gin_trgm_ops)"
         )
         cursor.execute("RELEASE SAVEPOINT food_search_setup;")
     except Exception as exc:
@@ -1343,17 +1310,15 @@ def _ensure_food_brands_schema(cursor):
     if _has_column(cursor, "food_brands", "name"):
         cursor.execute("ALTER TABLE food_brands RENAME COLUMN name TO label;")
     
-    cursor.execute("ALTER TABLE food_brands ADD COLUMN IF NOT EXISTS code VARCHAR(255);")
-    cursor.execute("ALTER TABLE food_brands ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;")
-    cursor.execute("ALTER TABLE food_brands ADD COLUMN IF NOT EXISTS created_by INTEGER;")
-    cursor.execute("ALTER TABLE food_brands ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP;")
+    _add_column_once(cursor, "food_brands", "code", "VARCHAR(255)")
+    _add_column_once(cursor, "food_brands", "is_active", "BOOLEAN NOT NULL DEFAULT TRUE")
+    _add_column_once(cursor, "food_brands", "created_by", "INTEGER")
+    _add_column_once(cursor, "food_brands", "updated_at", "TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP")
     
-    cursor.execute(
-        """
-        ALTER TABLE food_brands
-            ALTER COLUMN created_at TYPE TIMESTAMPTZ USING created_at AT TIME ZONE 'UTC';
-        """
-    )
+    if _column_data_type(cursor, "food_brands", "created_at") == "timestamp without time zone":
+        cursor.execute(
+            "ALTER TABLE food_brands ALTER COLUMN created_at TYPE TIMESTAMPTZ USING created_at AT TIME ZONE 'UTC';"
+        )
     
     # Populate code from label
     cursor.execute(
@@ -1372,9 +1337,9 @@ def _ensure_food_brands_schema(cursor):
         """
     )
     
-    cursor.execute("ALTER TABLE food_brands ALTER COLUMN code SET NOT NULL;")
-    cursor.execute("ALTER TABLE food_brands ALTER COLUMN label SET NOT NULL;")
-    cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_food_brands_code ON food_brands (code);")
+    _set_not_null_once(cursor, "food_brands", "code")
+    _set_not_null_once(cursor, "food_brands", "label")
+    _create_unique_index_once(cursor, "uq_food_brands_code", "ON food_brands (code)")
     
     # Drop legacy unique constraint on name/label if exists
     cursor.execute(
@@ -1442,7 +1407,7 @@ def _ensure_food_brands_schema(cursor):
         )
     
     # (C) catalog.brand_id
-    cursor.execute("ALTER TABLE catalog ADD COLUMN IF NOT EXISTS brand_id INTEGER;")
+    _add_column_once(cursor, "catalog", "brand_id", "INTEGER")
     
     # (D)-(F) only apply while catalog.brand exists: a previous run of this same
     # bootstrap may already have migrated and dropped the column (step H), and
@@ -1511,7 +1476,7 @@ def _ensure_food_brands_schema(cursor):
             """
         )
     
-    cursor.execute("CREATE INDEX IF NOT EXISTS idx_catalog_brand_id ON catalog (brand_id);")
+    _create_index_once(cursor, "idx_catalog_brand_id", "ON catalog (brand_id)")
 
     # Replace the old uniqueness constraint. uq_catalog_name_brand_id_norm is NOT
     # created here anymore: it is dropped and replaced by the partial indexes of
@@ -1522,4 +1487,4 @@ def _ensure_food_brands_schema(cursor):
     cursor.execute("DROP INDEX IF EXISTS idx_catalog_brand_trgm;")
     
     # (H) Destruction of the column, at last
-    cursor.execute("ALTER TABLE catalog DROP COLUMN IF EXISTS brand;")
+    _drop_column_once(cursor, "catalog", "brand")
