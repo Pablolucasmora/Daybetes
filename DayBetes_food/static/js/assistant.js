@@ -422,6 +422,26 @@
     event.target.value = "";
   });
 
+  // Pasting an image (Cmd+V / Ctrl+V) attaches it like the photo button, also
+  // with nothing focused (§9.11). Another field keeps its own paste, and so does
+  // formatted text: Word or Excel add a picture of the text they copy. Plain text
+  // alone does not count: copying an image file in Finder adds its name.
+  document.addEventListener("paste", function (event) {
+    var data = event.clipboardData;
+    if (!data || !byId("assistant_composer")) return;
+    var target = event.target;
+    var field = target.closest && target.closest("input, textarea, select, [contenteditable], dialog");
+    if (field && field !== input()) return;
+    var formatted = data.types.indexOf("text/html") >= 0 || data.types.indexOf("text/rtf") >= 0;
+    if (formatted && data.getData("text/plain").trim()) return;
+    var images = Array.prototype.filter.call(data.files, function (file) {
+      return file.type.indexOf("image/") === 0;
+    });
+    if (!images.length) return;
+    event.preventDefault();
+    addPhotos(images);
+  });
+
   // Sending (§9.11): the button, or Enter on a computer; Shift+Enter is a line
   // break there, and on a phone Enter is always a line break. A send while a
   // photo is being prepared waits for it.

@@ -749,6 +749,7 @@ Después, los mensajes de la conversación y, fijo abajo, el compositor: el bot�
 **Fotos** (decisión del usuario, 2026-11-15: hasta 4 por mensaje, con miniaturas). El botón de la cámara adjunta fotos de un plato o de una etiqueta nutricional, por ejemplo la cara delantera y la trasera de un envase.
 
 - Se pueden elegir varias a la vez o añadirlas de una en una, hasta 4. Las que pasan de 4 no se añaden, y un toast lo dice.
+- **También se pegan** con Cmd+V o Ctrl+V (decisión del usuario del 2026-12-11), con el foco en el compositor o en ningún campo; desde ahí siguen el mismo camino que las del botón. En otro campo o en un pop-up, pegar hace lo de siempre. Si lo copiado es texto con formato, se pega el texto: Word y Excel añaden una imagen de lo que se copia.
 - Encima del texto aparece una miniatura de cada una, con una × para quitarla. Mientras una se prepara, su miniatura sale atenuada y el botón de enviar espera.
 - Antes de enviarlas, el navegador reduce cada una a 1568 px por el lado mayor y la convierte en JPEG (`code_conventions.md` §8.12, coste).
 - Si el navegador no puede, envía la original, y el servidor rechaza el mensaje si lleva más de 4 fotos, o una de más de 3,75 MB o que no sea JPEG, PNG o WebP según sus bytes. Las que acepta las vuelve a codificar sin metadatos antes de enviarlas al modelo (`code_conventions.md` §8.12).
