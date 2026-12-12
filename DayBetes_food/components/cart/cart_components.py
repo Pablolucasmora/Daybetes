@@ -58,6 +58,7 @@ from DayBetes_food.domain.portion_detail import (
     carbs_range,
     portion_carbs_margin,
     conservation_applies,
+    cooking_applies,
     ripeness_applies,
     source_has_no_macros,
 )
@@ -1534,7 +1535,10 @@ def IngredientSettingsModal(
     )
     show_ripeness = prefs.shows(LoggingField.RIPENESS, sample.ripeness)
     preparation_selects = [
-        _preparation_select("Cooking", "cooking", CookingMethod, sample.cooking, item_key),
+        # Not for a food with no preparation (study §2.1); an older value stays visible to clear it.
+        _preparation_select("Cooking", "cooking", CookingMethod, sample.cooking, item_key)
+        if sample.cooking is not None or cooking_applies(sample.origin, sample.source.category, sample.source.subtype)
+        else None,
         _preparation_select("Final state", "final_state", FoodPhysicalState, sample.final_state, item_key),
         # Starchy foods, fruit and dishes only (study §2.1); an older value stays visible to clear it.
         _preparation_select("Conservation", "conservation", ConservationMethod, sample.conservation, item_key)

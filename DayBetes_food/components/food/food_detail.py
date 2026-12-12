@@ -43,6 +43,7 @@ from DayBetes_food.domain.portion_detail import (
     CONSERVATION_CATEGORIES,
     RIPENESS_CATEGORY,
     conservation_applies,
+    cooking_applies,
     has_no_macros,
     source_has_no_macros,
 )
@@ -559,6 +560,7 @@ def RecipeIngredientRow(
         else Div(
             Form(
                 Div(
+                    # Not for a food with no preparation (study §2.1); an older value stays visible to clear it.
                     Div(
                         _searchable_compact_input(
                             name="cooking",
@@ -569,7 +571,10 @@ def RecipeIngredientRow(
                             autosave=True,
                         ),
                         cls="flex flex-col gap-1 min-w-0",
-                    ),
+                    )
+                    if portion.cooking is not None
+                    or cooking_applies(portion.origin, portion.source.category, portion.source.subtype)
+                    else None,
                     Div(
                         _searchable_compact_input(
                             name="final_state",
@@ -1028,6 +1033,10 @@ def FoodDetailPage(
         if entry_type == "catalog" and cooking_factor is not None
         else None
     )
+    # A food with no preparation takes no cooking or conservation (study §2.1).
+    takes_preparation = entry_type != "catalog" or cooking_applies(
+        PortionOrigin.CATALOG, entry.get("category"), entry.get("subtype")
+    )
     preparation_inputs = [
         Div(
             _searchable_compact_input(
@@ -1038,7 +1047,9 @@ def FoodDetailPage(
                 allow_add=False,
             ),
             cls="flex flex-col gap-1",
-        ),
+        )
+        if takes_preparation
+        else None,
         Div(
             # Starts at the food's initial state (measurement §6.11), only while
             # the user asks for the preparation (frontend §9.27).
@@ -1064,7 +1075,7 @@ def FoodDetailPage(
             ),
             cls="flex flex-col gap-1",
         )
-        if entry_type != "catalog" or entry.get("category") in CONSERVATION_CATEGORIES
+        if takes_preparation and (entry_type != "catalog" or entry.get("category") in CONSERVATION_CATEGORIES)
         else None,
     ]
     # A fruit only (study §6.3): kept when logging it to a meal, not in a container.
