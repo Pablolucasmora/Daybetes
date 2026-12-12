@@ -1101,7 +1101,7 @@ Las acciones (cambiar el alimento, `Keep part in fridge`, sobras, guardar como r
 
 El reparto de claves en grupos y atajos vive en un único módulo del dominio (`domain/logging_fields.py`) y la interfaz no lo repite. Lo visible es lo del atajo o la lista, más las claves obligatorias del estudio (`REQUIRED_FIELDS`, vacío hoy), que se ven aunque no estén marcadas.
 
-**Una sola regla para pintar un campo**: se pinta si su clave es visible **o si ya tiene valor**. Lo decide un único helper, nunca cada componente por su cuenta. Así, desmarcar o cambiar de modo no esconde ni borra nada que ya esté apuntado, y al editar algo antiguo se ven sus datos.
+**Una sola regla para pintar un campo**: se pinta si su clave es visible **o si ya tiene valor**. Lo decide un único helper, nunca cada componente por su cuenta. Así, desmarcar o cambiar de modo no esconde ni borra nada que ya esté apuntado, y al editar algo antiguo se ven sus datos. El valor con el que nace una fila no cuenta como valor: el offset `0` de cada tanda y porción es "con la comida" (`measurement_conventions.md` §4.6.1), no algo que el usuario haya dicho.
 
 **`More detail`.** Cada comida y cada formulario lleva, al final, un `<details>` plegado con los campos ocultos, para una vez suelta. No cambia la lista. Si no queda ningún campo oculto, no aparece. En `quick` no hay `More detail`: los campos ocultos de un formulario siguen en la página, fuera de la vista, para que se envíen y editar no borre nada.
 

@@ -87,10 +87,17 @@ USERS_LOGGING_FIELDS_CHECK = (
 REQUIRED_FIELDS: frozenset[LoggingField] = frozenset()
 
 
-def _has_value(value) -> bool:
-    """A field "already has a value" unless it is None or blank text. False and
-    0 are values: they were saved."""
+# Fields whose rows are born with a value nobody said: every plate and portion
+# starts at offset 0, "with the meal" (measurement_conventions.md §4.6.1).
+_BORN_WITH = {LoggingField.OFFSET: 0}
+
+
+def _has_value(field: LoggingField, value) -> bool:
+    """A field "already has a value" unless it is None, blank text or the value
+    its rows are born with. False and 0 are values otherwise: they were saved."""
     if value is None:
+        return False
+    if field in _BORN_WITH and value == _BORN_WITH[field]:
         return False
     if isinstance(value, str):
         return bool(value.strip())
@@ -126,7 +133,7 @@ class LoggingPrefs:
     def shows(self, field: LoggingField, value=None) -> bool:
         """Whether a field is drawn: visible, or it already has a value, so
         hiding a field never hides what was logged (frontend §9.27)."""
-        return field in self.visible or _has_value(value)
+        return field in self.visible or _has_value(field, value)
 
     def initial(self, field: LoggingField, default):
         """The value a new row starts with: the usual default when the field

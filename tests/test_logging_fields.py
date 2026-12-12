@@ -406,3 +406,24 @@ def test_the_food_tab_of_a_request():
     assert _rescue_tab("drinks") is SystemTag.DRINKS
     with pytest.raises(ValidationError):
         _rescue_tab("nonsense")
+
+
+def test_an_offset_of_zero_is_not_something_the_user_said():
+    # Every plate is born at offset 0: Minimum must not show it for that.
+    assert not MINIMUM.shows(LoggingField.OFFSET, 0)
+    assert MINIMUM.shows(LoggingField.OFFSET, 20)
+    assert NORMAL.shows(LoggingField.OFFSET, 0)
+
+
+def test_minimum_does_not_show_the_offset_of_a_new_plate(app_config):
+    from fasthtml.common import to_xml
+
+    from DayBetes_food.components.cart.cart_components import CartCard
+
+    meal_time = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    event = _Fake(id=7, state=IntakeEventState.PLANNED, meal_time=meal_time, meal_type=MealType.LUNCH,
+                  timezone_at_event="Europe/Madrid", is_rough=False)
+    plate = _Fake(id=1, intake_event_id=7, offset_minutes=0)
+    html = to_xml(CartCard(event, [], [plate], prefs=MINIMUM))
+    fold = html.index('id="more_detail_event_7"')
+    assert "plate_offset_1" not in html[:fold]
