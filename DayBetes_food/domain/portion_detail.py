@@ -23,6 +23,7 @@ from DayBetes_food.domain.constants import (
     CookingMethod,
     FoodCategory,
     FoodPhysicalState,
+    LoggingField,
     MacrosSource,
     MASS_SANITY_MAX_G,
     Clear,
@@ -30,6 +31,7 @@ from DayBetes_food.domain.constants import (
     PortionOrigin,
     Ripeness,
 )
+from DayBetes_food.domain.logging_fields import SHOW_ALL
 from DayBetes_food.errors import ValidationError
 
 # Upper sanity bound of a portion amount, shared with intake_event
@@ -398,23 +400,30 @@ def default_final_state(item) -> FoodPhysicalState | None:
     return getattr(item, "initial_state", None)
 
 
-def portion_defaults(item) -> dict:
+def portion_defaults(item, prefs=None) -> dict:
     """measurement_conventions.md §6.11: a new portion of a catalog food or a dish
     is born with the food's default_amount_method and, unless the user chose one,
     its initial state as final state, written when the portion is created (§7.14).
     macros_source is not copied: the portion reads the food's live. Every path
     that creates a portion from a food without a `Final state` control uses it;
-    a copy of another portion keeps that portion's values instead."""
-    return {"amount_method": item.default_amount_method, "final_state": default_final_state(item)}
+    a copy of another portion keeps that portion's values instead.
+
+    `prefs` (the user's LoggingPrefs, frontend §9.27): a field left out of the
+    list is born empty instead. None keeps both, as a recipe does."""
+    prefs = prefs or SHOW_ALL
+    return {
+        "amount_method": prefs.initial(LoggingField.AMOUNT_METHOD, item.default_amount_method),
+        "final_state": prefs.initial(LoggingField.PREPARATION, default_final_state(item)),
+    }
 
 
-def one_click_portion_defaults(item) -> dict:
+def one_click_portion_defaults(item, prefs=None) -> dict:
     """`portion_defaults` for the + of a food's row (measurement_conventions.md
     §6.11, decision 2026-11-21). With a serving the portion is one serving, so its
     amount method is what the serving is (`serving_method`; not said is
     `usual_amount`). Without one it is 100 g and the food's default applies."""
-    defaults = portion_defaults(item)
-    if item.default_portion is not None:
+    defaults = portion_defaults(item, prefs)
+    if item.default_portion is not None and (prefs or SHOW_ALL).shows(LoggingField.AMOUNT_METHOD):
         serving = item.serving_method
         defaults["amount_method"] = AmountMethod(serving.value) if serving is not None else AmountMethod.USUAL_AMOUNT
     return defaults

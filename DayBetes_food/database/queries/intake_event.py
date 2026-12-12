@@ -439,10 +439,10 @@ def create_intake_event(connection, payload: IntakeEventCreate, *, commit: bool 
     # it is drawn (code §7.14, measurement §8.4).
     query = f"""
         INSERT INTO intake_event
-            (users_id, state, meal_type, name, meal_time, timezone_at_event, insulin_pen_id)
+            (users_id, state, meal_type, name, meal_time, timezone_at_event, eating_out, insulin_pen_id)
         VALUES
             (%(user_id)s, %(state)s, %(meal_type)s, %(name)s,
-             COALESCE(%(meal_time)s, CURRENT_TIMESTAMP), %(timezone_at_event)s, {DEFAULT_RAPID_PEN_SQL})
+             COALESCE(%(meal_time)s, CURRENT_TIMESTAMP), %(timezone_at_event)s, %(eating_out)s, {DEFAULT_RAPID_PEN_SQL})
         RETURNING id;
     """
     params = {
@@ -453,6 +453,7 @@ def create_intake_event(connection, payload: IntakeEventCreate, *, commit: bool 
         "name": payload.name,
         "meal_time": payload.meal_time,
         "timezone_at_event": current_timezone().key,
+        "eating_out": payload.eating_out,
     }
     try:
         with connection.cursor() as cursor:

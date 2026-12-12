@@ -18,6 +18,7 @@ from DayBetes_food.services.fridge import (
 )
 from DayBetes_food.services.intake_event import (
     confirm_planned_event,
+    starting_eating_out,
     default_meal_type_now,
     log_rough_meal,
     meal_type_for_time,
@@ -26,6 +27,7 @@ from DayBetes_food.services.intake_event import (
     resolve_target_event,
 )
 from DayBetes_food.database.queries import (
+    get_logging_prefs,
     create_portion_detail,
     get_catalog_item,
     get_manual_intake,
@@ -74,7 +76,7 @@ from DayBetes_food.components.food.rescue import (
     RoughForm,
 )
 from DayBetes_food.database.connection import get_connection
-from DayBetes_food.domain.constants import IntakeEventState, MealType, SystemTag
+from DayBetes_food.domain.constants import IntakeEventState, LoggingField, MealType, SystemTag
 from DayBetes_food.domain.intake_event import ROUGH_CARBS_MAX_G, IntakeEventCreate, IntakeEventUpdate, RoughMealCreate
 from DayBetes_food.domain.intake_plate import IntakePlateCreate
 from DayBetes_food.domain.recipe import recipe_total_grams
@@ -136,7 +138,13 @@ def _create_rescue_meal(connection, user_id: int, meal_type: MealType, meal_time
     transaction, which confirms it afterwards. Returns the meal and its plate."""
     event_id = create_intake_event(
         connection,
-        IntakeEventCreate(user_id=user_id, state=IntakeEventState.PLANNED, meal_type=meal_type, meal_time=meal_time),
+        IntakeEventCreate(
+            user_id=user_id,
+            state=IntakeEventState.PLANNED,
+            meal_type=meal_type,
+            meal_time=meal_time,
+            eating_out=starting_eating_out(connection, user_id),
+        ),
         commit=False,
     )
     # This pop-up never logs insulin, whatever the meal type (§9.6): without this the
@@ -323,7 +331,7 @@ def setup_adding_routes(rt):
                     if unit is AmountInputUnit.PORTION and item.default_portion is None:
                         return _rescue_error(f"{item.name} has no serving. Use grams, lb or oz.")
                     return _rescue_error("Each amount must be greater than 0 g and at most 100000 g.")
-                portions.append((origin, origin_id, grams, {**portion_defaults(item), "ripeness": ripeness}))
+                portions.append((origin, origin_id, grams, {**portion_defaults(item, get_logging_prefs(connection, int(user_id))), "ripeness": ripeness}))
 
             try:
                 with connection.transaction():
@@ -509,7 +517,12 @@ def setup_adding_routes(rt):
             serving_grams = origin_item.default_portion
             # The page's `Final state` control already shows the food's default and
             # sends what the portion is born with (measurement §6.11).
-            log_defaults = {"amount_method": origin_item.default_amount_method}
+            # Copied from the food only while the user asks for it (frontend §9.27).
+            log_defaults = {
+                "amount_method": get_logging_prefs(connection, int(user_id)).initial(
+                    LoggingField.AMOUNT_METHOD, origin_item.default_amount_method
+                )
+            }
             try:
                 total_grams = parse_amount_grams(amount_to_grams(typed_amount, unit, serving_grams))
                 if plated_unit is AmountInputUnit.PERCENT:
@@ -671,7 +684,13 @@ def setup_adding_routes(rt):
                 return app_error_response(request, NotFoundError, str(error))
             except ValidationError as error:
                 return _store_error(request, str(error))
-            method = chosen_amount_method if amount_method is not None else origin_item.default_amount_method
+            method = (
+                chosen_amount_method
+                if amount_method is not None
+                else get_logging_prefs(connection, int(user_id)).initial(
+                    LoggingField.AMOUNT_METHOD, origin_item.default_amount_method
+                )
+            )
             try:
                 store_in_fridge(
                     connection,
@@ -735,7 +754,9 @@ def setup_adding_routes(rt):
                             destination_id=event_id,
                             plate_id=target_plate_id,
                             amount=portion_amount,
-                            **one_click_portion_defaults(catalog_item),  # measurement §6.11
+                            **one_click_portion_defaults(  # measurement §6.11, frontend §9.27
+                                catalog_item, get_logging_prefs(connection, int(user_id))
+                            ),
                         ),
                         commit=False,
                     )
@@ -790,7 +811,7 @@ def setup_adding_routes(rt):
                             destination_id=event_id,
                             plate_id=target_plate_id,
                             amount=portion_amount,
-                            **one_click_portion_defaults(manual_intake),
+                            **one_click_portion_defaults(manual_intake, get_logging_prefs(connection, int(user_id))),
                         ),
                         commit=False,
                     )

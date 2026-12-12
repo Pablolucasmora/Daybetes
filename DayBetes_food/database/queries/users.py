@@ -1,6 +1,7 @@
 """Queries for the `users` table."""
 
-from DayBetes_food.domain.constants import HistoryChart, LabelMode
+from DayBetes_food.domain.constants import HistoryChart, LabelMode, LoggingField, LoggingMode, LoggingPreset
+from DayBetes_food.domain.logging_fields import LoggingPrefs
 from DayBetes_food.errors import NotFoundError
 
 
@@ -93,6 +94,46 @@ def set_auto_insulin_min_carbs(connection, user_id: int, grams: int, commit: boo
             cur.execute(
                 "UPDATE users SET auto_insulin_min_carbs = %(grams)s, updated_at = NOW() WHERE users.id = %(user_id)s;",
                 {"grams": grams, "user_id": user_id},
+            )
+            if cur.rowcount == 0:
+                raise NotFoundError("user_not_found")
+        if commit:
+            connection.commit()
+    except Exception:
+        if commit:
+            connection.rollback()
+        raise
+
+
+def get_logging_prefs(connection, user_id: int) -> LoggingPrefs:
+    """How much the user logs (frontend_conventions.md §9.27, code_conventions.md §11.2.21)."""
+    with connection.cursor() as cur:
+        cur.execute(
+            "SELECT u.logging_mode, u.logging_preset, u.logging_fields FROM users u WHERE u.id = %(user_id)s;",
+            {"user_id": user_id},
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise NotFoundError("user_not_found")
+    fields = row["logging_fields"]
+    return LoggingPrefs(
+        mode=LoggingMode(row["logging_mode"]),
+        preset=LoggingPreset(row["logging_preset"]),
+        fields=frozenset(LoggingField(value) for value in fields) if fields is not None else None,
+    )
+
+
+def set_logging_prefs(connection, user_id: int, prefs: LoggingPrefs, commit: bool = True) -> None:
+    """Keep the user's mode and list. With a preset only its name is written
+    (§11.2.21); the list, sorted so the same choice is the same row, only with
+    `custom`."""
+    fields = sorted(field.value for field in prefs.fields) if prefs.fields is not None else None
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                "UPDATE users SET logging_mode = %(mode)s, logging_preset = %(preset)s, "
+                "logging_fields = %(fields)s, updated_at = NOW() WHERE users.id = %(user_id)s;",
+                {"mode": prefs.mode.value, "preset": prefs.preset.value, "fields": fields, "user_id": user_id},
             )
             if cur.rowcount == 0:
                 raise NotFoundError("user_not_found")

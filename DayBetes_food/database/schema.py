@@ -30,6 +30,8 @@ from DayBetes_food.domain.constants import (
     HistoryChart,
     MealGuessAnswer,
     LabelMode,
+    LoggingMode,
+    LoggingPreset,
     Nutriscore,
     PenCloseReason,
     PenFormat,
@@ -88,6 +90,7 @@ from DayBetes_food.domain.food import (
     FOOD_DEFAULT_PORTION_RANGE,
 )
 from DayBetes_food.domain.fridge import FRIDGE_CONTENT_WEIGHT_RANGE
+from DayBetes_food.domain.logging_fields import USERS_LOGGING_FIELDS_CHECK
 from DayBetes_food.domain.insulin import AUTO_INSULIN_MIN_CARBS_DEFAULT, AUTO_INSULIN_MIN_CARBS_RANGE
 from DayBetes_food.domain.insulin_pen import (
     DEFAULT_IN_USE_DAYS,
@@ -350,6 +353,13 @@ class DBSchema:
         -- How the user fills the food forms' nutrition label; the last used (frontend 9.1).
         label_mode VARCHAR(10) NOT NULL DEFAULT '{LabelMode.FIELDS.value}'
             CONSTRAINT ck_users_label_mode CHECK (label_mode IN ({sql_in_list(LabelMode)})),
+        -- How much the user logs: mode, preset and, only with custom, the ticked fields (frontend 9.27, code 11.2.21).
+        logging_mode VARCHAR(10) NOT NULL DEFAULT '{LoggingMode.MEALS.value}'
+            CONSTRAINT ck_users_logging_mode CHECK (logging_mode IN ({sql_in_list(LoggingMode)})),
+        logging_preset VARCHAR(10) NOT NULL DEFAULT '{LoggingPreset.ALL.value}'
+            CONSTRAINT ck_users_logging_preset CHECK (logging_preset IN ({sql_in_list(LoggingPreset)})),
+        logging_fields VARCHAR(30)[]
+            CONSTRAINT ck_users_logging_fields CHECK ({USERS_LOGGING_FIELDS_CHECK}),
         -- Carbs (g) from which a planned meal gets insulin by default (measurement 8.2).
         auto_insulin_min_carbs INTEGER NOT NULL DEFAULT {AUTO_INSULIN_MIN_CARBS_DEFAULT}
             CONSTRAINT ck_users_auto_insulin_min_carbs
@@ -1089,7 +1099,7 @@ class DBSchema:
 
         meal_time TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP, -- Defaults to the moment it is added, but should be easy to change within the cart
         timezone_at_event TEXT NOT NULL DEFAULT 'Europe/Madrid', -- IANA key of the zone in which the user entered meal_time
-        eating_out BOOLEAN DEFAULT FALSE, -- Whether the user is eating out. Adjustable in the cart.
+        eating_out BOOLEAN, -- Whether the user is eating out; NULL = not said (hidden field, frontend 9.27). Adjustable in the cart.
         insulin_dose BOOLEAN DEFAULT TRUE, -- Whether this meal requires an insulin dose. Adjustable in the cart.
         insulin_dose_by_user BOOLEAN NOT NULL DEFAULT FALSE, -- TRUE once the user touched the insulin; until then insulin_dose follows the carbs (measurement 8.2)
         injection_zone VARCHAR(50)

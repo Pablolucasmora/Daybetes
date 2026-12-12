@@ -8,6 +8,7 @@ from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
 from DayBetes_food.database.queries import (
+    get_logging_prefs,
     confirm_intake_event,
     create_injection_for_event,
     create_intake_event,
@@ -36,7 +37,14 @@ from DayBetes_food.database.queries import (
     update_intake_event_ended_at,
     update_intake_plate_ended_at,
 )
-from DayBetes_food.domain.constants import FractionMethod, IntakeEventState, MealType, PortionDestination, PortionOrigin
+from DayBetes_food.domain.constants import (
+    FractionMethod,
+    IntakeEventState,
+    LoggingField,
+    MealType,
+    PortionDestination,
+    PortionOrigin,
+)
 from DayBetes_food.domain.fridge import LeftoverPlan
 from DayBetes_food.domain.intake_event import (
     INTAKE_EVENT_INGESTED_AMOUNT_MAX_G,
@@ -122,6 +130,12 @@ def plates_with_leftovers(
     ]
 
 
+def starting_eating_out(connection, user_id: int) -> bool | None:
+    """`Eating out` a new meal is born with: "no" while the user's list asks
+    for it, not said (NULL) when it is left out (frontend §9.27)."""
+    return get_logging_prefs(connection, user_id).initial(LoggingField.EATING_OUT, False)
+
+
 def confirm_planned_event(
     connection,
     user_id: int,
@@ -172,6 +186,9 @@ def confirm_planned_event(
     by_plate = _portions_by_plate(portions)
     fractions = _plate_fractions(by_plate, eaten)
     methods = {entry.plate_id: entry.method for entry in eaten}
+    # By eye unless marked, while the user asks how amounts were obtained; left
+    # out of their list, an unmarked plate says nothing (frontend §9.27).
+    default_method = get_logging_prefs(connection, user_id).initial(LoggingField.AMOUNT_METHOD, FractionMethod.EYEBALL)
     plans: dict[int, LeftoverPlan] = {}
     for plan in leftovers:
         if fractions.get(plan.plate_id, 1.0) >= 1.0 or plan.plate_id in plans:
@@ -195,7 +212,7 @@ def confirm_planned_event(
         # can be known after the portions are scaled (study §6.3).
         # How the fraction was obtained, as the user marked it; none for a plate
         # eaten whole (study §6.3).
-        method = methods.get(plate_id, FractionMethod.EYEBALL) if fractions[plate_id] < 1.0 else None
+        method = (methods.get(plate_id) or default_method) if fractions[plate_id] < 1.0 else None
         set_intake_plate_eaten_fraction(connection, user_id, plate_id, fractions[plate_id], method, commit=False)
         if plate_id in plans:
             store_plate_leftovers(
@@ -554,6 +571,7 @@ def resolve_target_event(connection, user_id: int, chosen_event_id: int | None) 
             user_id=user_id,
             state=IntakeEventState.PLANNED,
             meal_type=default_meal_type_now(connection, user_id),
+            eating_out=starting_eating_out(connection, user_id),
         ),
         commit=False,
     )
@@ -717,6 +735,7 @@ def repeat_meal(connection, user_id: int, source_event_id: int) -> int:
             state=IntakeEventState.PLANNED,
             meal_type=default_meal_type_now(connection, user_id),
             name=source.name,
+            eating_out=starting_eating_out(connection, user_id),
         ),
         commit=False,
     )

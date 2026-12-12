@@ -36,9 +36,10 @@ def test_keep_part_is_weighed_only_with_both_weights():
     assert KeepPart(fraction=0.5, rest_weight=120.0).split_method is WEIGHED
 
 
-def test_eaten_is_by_eye_unless_marked_weighed():
-    assert parse_eaten_method(None) is EYEBALL
-    assert parse_eaten_method("") is EYEBALL
+def test_an_unmarked_eaten_method_is_left_to_confirm():
+    # Confirm makes it "by eye" while the user's list asks for it (frontend §9.27).
+    assert parse_eaten_method(None) is None
+    assert parse_eaten_method("") is None
     assert parse_eaten_method("weighed") is WEIGHED
 
 

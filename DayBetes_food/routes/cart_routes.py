@@ -19,6 +19,7 @@ from DayBetes_food.components.ui import render_fragment, render_page
 import math
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import (
+    get_logging_prefs,
     get_rescue_entries_suggestions,
     search_ciqual_foods,
     search_off_products,
@@ -192,6 +193,7 @@ def _load_cart_main(connection):
         rapid_pens=list_open_insulin_pens(connection, int(user_id), InsulinType.RAPID),
         brands=list_insulin_brands(connection, int(user_id)),
         preparation=_preparation_to_confirm(connection, int(user_id), portions_by_event),
+        prefs=get_logging_prefs(connection, int(user_id)),
     )
 
 
@@ -215,7 +217,8 @@ def _events_list_response(connection, user_id: int):
     events, portions_by_event, plates_by_event = _load_events_and_portions(connection, user_id)
     rapid_pens = list_open_insulin_pens(connection, user_id, InsulinType.RAPID)
     preparation = _preparation_to_confirm(connection, user_id, portions_by_event)
-    return render_fragment(cart_events_list(events, portions_by_event, plates_by_event, rapid_pens, preparation))
+    prefs = get_logging_prefs(connection, user_id)
+    return render_fragment(cart_events_list(events, portions_by_event, plates_by_event, rapid_pens, preparation, prefs))
 
 
 def _card_response(request: Request, connection, user_id: int, event_id: int):
@@ -236,7 +239,8 @@ def _card_response(request: Request, connection, user_id: int, event_id: int):
     if event.state is IntakeEventState.CONSUMED:
         injections = list_insulin_injections_for_event(connection, user_id, event_id)
         doses = load_meal_doses(connection, user_id, event_id, event.meal_time, current_timezone())
-    return render_fragment(CartCard(event, portions, plates, rapid_pens, preparation, injections, doses))
+    prefs = get_logging_prefs(connection, user_id)
+    return render_fragment(CartCard(event, portions, plates, rapid_pens, preparation, injections, doses, prefs))
 
 
 def _removal_response(connection, user_id: int):

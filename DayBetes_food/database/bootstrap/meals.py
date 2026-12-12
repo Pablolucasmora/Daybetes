@@ -24,6 +24,7 @@ from DayBetes_food.database.bootstrap.helpers import (
     _create_unique_index_once,
     _drop_column_once,
     _drop_constraint_once,
+    _drop_default_once,
     _ensure_checks,
     _ensure_indexes,
     _has_column,
@@ -194,6 +195,9 @@ def _ensure_intake_event_schema(cursor):
     _add_column_once(cursor, "intake_event", "updated_at", "TIMESTAMPTZ")
     _add_column_once(cursor, "intake_event", "deleted_at", "TIMESTAMPTZ")
     _add_column_once(cursor, "intake_event", "timezone_at_event", "TEXT")
+    # A hidden `Eating out` is saved as not said, never as "no" (frontend §9.27,
+    # code §11.2.21); each INSERT writes its own value. Existing rows keep theirs.
+    _drop_default_once(cursor, "intake_event", "eating_out")
 
     # ---- H7: meal_time TIMESTAMP naive-UTC -> TIMESTAMPTZ (§10.5) ----
     # The DEFAULT is dropped before ALTER TYPE: PostgreSQL cannot automatically

@@ -978,6 +978,7 @@ Los ajustes se agrupan por lo que el usuario está haciendo cuando le importan, 
 
 `/settings/meals`, desde el botón `Meals` de ajustes, con la cabecera de subpágina (§9.10). De arriba abajo:
 
+- **`How much you log`**: el modo (`Quick` / `With meals`) y, con `With meals`, la lista `What I want to log` con sus tres atajos y los grupos plegados (§9.27). Cada toque se guarda al momento (`POST /settings/meals/logging_mode`, `/logging_preset` y `/logging_field`, este último con el estado pedido, no un "cambiar") y responde con el bloque leído de nuevo, con abierto el grupo que se acaba de tocar; un valor que no es del enum da `422`.
 - **`Insulin by default`**: una frase con un número, `Turn insulin on from [10] g of carbs`, y debajo qué hace (`measurement_conventions.md` §8.2, **Valor automático de `insulin_dose`**). Se guarda al cambiar (`POST /settings/meals/insulin_threshold`, `auto_insulin_min_carbs`, entero de 0 a 100) y responde con el bloque leído de nuevo (§6); un valor fuera de rango da `422` por el canal común (`error_conventions.md` §7.1).
 - **`Meal type schedule`**: las franjas de cada tipo de comida, que antes tenían su propia página (`/settings/meal_type_schedule`, que ya no existe); sus filas y sus rutas de guardar y restablecer no cambian.
 
@@ -1052,6 +1053,62 @@ En un día sin anotar, la app propone a qué horas se comió y el usuario lo con
 - **`How? ›`** abre un pop-up con la regla en palabras y sus números. Si se ha ajustado, desde cuándo, con `Go back`.
 - **Todo contestado**: se pliega en `Meals confirmed`, que se abre para corregir.
 - **Sin culpa.** No cuenta días sin anotar, no los marca en rojo, no insiste y no se acumula. El texto pregunta, no reprocha.
+
+### 9.27 Cuánto apuntar: modo y lista de campos (decisiones del usuario del 2026-12-12)
+
+Cada usuario decide cuánto apunta y la interfaz se adapta. Dónde se guarda: `code_conventions.md` §11.2.21.
+
+**El modo** (`logging_mode`):
+
+- **`quick` (Rápido).** Food sin carrito: la comida sin detalle en grande, el rayito con todos sus tipos y una pestaña con sus alimentos. Elegir un alimento lo guarda al momento. No tiene lista de campos: se ve lo que se ve, sin `More detail`.
+- **`meals` (Con comidas).** Food con el carrito, que aparece como comida en curso al añadir el primer alimento. Lo que se ve lo decide la lista de abajo.
+
+**La lista "What I want to log"** (solo en `meals`), en Settings. Cada campo tiene una clave, y cada clave pertenece a un grupo. Lo que no está en ningún grupo (`Always`) se ve siempre y no sale en la lista. Vale para la comida (carrito, detalle del histórico, ficha al registrar, líneas del rayito) y para los formularios de alta y edición de alimento, plato y añadido rápido. Las recetas, por ahora, no la usan.
+
+| Grupo | Clave | Campos que controla |
+|---|---|---|
+| `Always` | — | Alimentos, cantidad y unidad, tipo de comida, día y hora, nombre de la comida, insulina (dosis, boli y zona), lo comido al confirmar; en el formulario: nombre, categoría, nutrientes, ración y `Favorite` |
+| `When you ate` | `end_time` | `Meal ended` y `Plate ended` (§7.16) |
+| | `offset` | Offset de la tanda con `Apply all`, offset e hora exacta del ingrediente |
+| | `plates` | `+ Add plate`, nombre de la tanda, `Move` y el selector de tanda al añadir (§7.7) |
+| `How you measured` | `amount_method` | `From` de la porción, `Amount usually from` del alimento, `how measured?` del añadido rápido y `Weighed` de lo comido (§7.14) |
+| | `cooked_weight` | `Weighed cooked` |
+| | `serving_method` | `Serving is` |
+| `Data quality` | `macros_source` | `Values from` |
+| | `macros_confidence` | `How sure` de la etiqueta |
+| `Context` | `eating_out` | `Eating out` |
+| | `preparation` | Cocción, estado final y conservación, la preparación por confirmar y el estado inicial del alimento |
+| | `ripeness` | `Ripeness` |
+| | `notes` | Notas de la comida y descripción del plato o del añadido rápido |
+| `Extra nutrition` | `caffeine_alcohol` | `Caffeine` y `Alcohol` |
+| | `glycemic_index` | Absorción y su `How sure` |
+| | `nutriscore`, `nova`, `yuka` | Las tres puntuaciones |
+| | `cooking_factor` | `Cooking factor` |
+| `Product` | `brand`, `origin`, `subtype`, `barcode` | Marca, origen, subtipo y código de barras |
+
+Las acciones (cambiar el alimento, `Keep part in fridge`, sobras, guardar como receta, borrar) no son campos: siempre están.
+
+**Atajos.** Tres botones marcan la lista de golpe; tocar una casilla la pasa a `Custom`, salvo que la lista quede igual que la de un atajo, que entonces vuelve a marcarse.
+
+- `Minimum`: ninguna clave, solo `Always`.
+- `Normal`: `offset`, `plates`, `amount_method`, `cooked_weight`, `macros_source`, `eating_out`, `preparation`, `notes`, `brand`, `origin` y `caffeine_alcohol`.
+- `All`: todas, que es la interfaz anterior a esta sección.
+
+El reparto de claves en grupos y atajos vive en un único módulo del dominio (`domain/logging_fields.py`) y la interfaz no lo repite. Lo visible es lo del atajo o la lista, más las claves obligatorias del estudio (`REQUIRED_FIELDS`, vacío hoy), que se ven aunque no estén marcadas.
+
+**Una sola regla para pintar un campo**: se pinta si su clave es visible **o si ya tiene valor**. Lo decide un único helper, nunca cada componente por su cuenta. Así, desmarcar o cambiar de modo no esconde ni borra nada que ya esté apuntado, y al editar algo antiguo se ven sus datos.
+
+**`More detail`.** Cada comida y cada formulario lleva, al final, un `<details>` plegado con los campos ocultos, para una vez suelta. No cambia la lista. Si no queda ningún campo oculto, no aparece.
+
+**Qué se guarda** (§6):
+
+- **Un campo oculto se guarda vacío** (`NULL`, "no dicho"), también los que en visible tienen un valor de partida: la cafeína y el alcohol a `0` (`measurement_conventions.md` §6.6), el estado final desde el estado inicial y el método de la cantidad desde el del alimento (§6.11), `eyeball` en el método de lo comido (`study_conventions.md` §6.3) y `Eating out` en "no". **Un campo visible conserva su valor de partida**, como hasta ahora.
+- **Al crear**, un campo que no llega en el formulario se guarda vacío y no es un error. **Al editar**, un campo que no llega no se toca.
+- **Precargas** (escáner, Open Food Facts, Ciqual, DiaBot): si traen un valor para un campo oculto, el campo se enseña con ese valor, como al editar algo que ya lo tiene. No se guarda nada que el usuario no haya visto.
+- **Las ayudas y DiaBot** solo tocan claves visibles: no proponen, rellenan ni preguntan por un campo oculto. En `quick`, las ayudas sugieren la comida sin detalle o la opción del rayito habitual a esa hora.
+- **Siempre**, en los dos modos, queda cuándo se comió y si hubo hidratos.
+
+History y Menu enseñan lo que haya guardado, sin mirar la lista.
 
 ## 10. Movimiento
 

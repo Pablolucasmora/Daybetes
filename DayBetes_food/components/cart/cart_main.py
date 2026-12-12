@@ -5,10 +5,11 @@ from DayBetes_food.components.cart.cart_leftovers import CartLeftoversModal
 from DayBetes_food.components.injection_zone import asset_busted
 from DayBetes_food.components.insulin_pen import InsulinPenModal
 from DayBetes_food.components.navigation import back_js
+from DayBetes_food.domain.logging_fields import SHOW_ALL
 from DayBetes_food.time_utils import local_today
 
 
-def cart_events_list(events, portions_by_event, plates_by_event=None, rapid_pens=(), preparation=None):
+def cart_events_list(events, portions_by_event, plates_by_event=None, rapid_pens=(), preparation=None, prefs=SHOW_ALL):
     """
     Local container of the event cards (#cart_events_list). It is the target
     of the actions that can reorder the list (e.g. meal_hour, which changes
@@ -24,6 +25,7 @@ def cart_events_list(events, portions_by_event, plates_by_event=None, rapid_pens
                 plates_by_event.get(event.id, []),
                 rapid_pens,
                 preparation,
+                prefs=prefs,
             )
             for event in events
         ],
@@ -44,7 +46,14 @@ def _cart_back_button():
 
 
 def cart_main(
-    events, portions_by_event, plates_by_event=None, oob: bool = False, rapid_pens=(), brands=(), preparation=None
+    events,
+    portions_by_event,
+    plates_by_event=None,
+    oob: bool = False,
+    rapid_pens=(),
+    brands=(),
+    preparation=None,
+    prefs=SHOW_ALL,
 ):
     """
     `oob=True` marks the root Div (#cart_body) as an out-of-band swap
@@ -108,7 +117,7 @@ def cart_main(
             P("Check what you are about to eat, then confirm it.", cls="text-sm text-gray-600"),
             cls="w-full px-1 flex flex-col gap-0.5",
         ),
-        cart_events_list(events, portions_by_event, plates_by_event, rapid_pens, preparation),
+        cart_events_list(events, portions_by_event, plates_by_event, rapid_pens, preparation, prefs),
         # Outside the cards, so repainting one does not remove an open pop-up.
         CartLeftoversModal(),
         # `+ New pen` of a card's pen selector (frontend_conventions.md §9.9).

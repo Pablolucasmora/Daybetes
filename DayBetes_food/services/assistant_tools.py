@@ -24,6 +24,7 @@ from datetime import datetime
 from enum import Enum
 
 from DayBetes_food.database.queries import (
+    get_logging_prefs,
     list_consumed_intake_events_since,
     list_portions_by_events,
     apply_plate_offset_to_portions,
@@ -119,6 +120,7 @@ from DayBetes_food.domain.assistant import (
 from DayBetes_food.domain.catalog import CatalogItemCreate, parse_barcode, parse_catalog_name
 from DayBetes_food.domain.ciqual_food import parse_ciqual_code
 from DayBetes_food.domain.constants import (
+    LoggingField,
     AmountInputUnit,
     AmountMethod,
     MenuSection,
@@ -1107,9 +1109,12 @@ def _add_portion(ctx: ToolContext, entry_type: FoodEntryType, item, tool_input: 
     # The rules of U2 decide it, whatever the food's default (§8.12, study §6.3).
     amount_method = AmountMethod(tool_input.get("amount_method"))
     preparation = _preparation(tool_input)
-    if "final_state" not in preparation and default_final_state(item) is not None:
+    starting_final_state = get_logging_prefs(ctx.connection, ctx.user_id).initial(
+        LoggingField.PREPARATION, default_final_state(item)
+    )
+    if "final_state" not in preparation and starting_final_state is not None:
         # Not said: the food's initial state, like every new portion (measurement §6.11).
-        preparation["final_state"] = default_final_state(item)
+        preparation["final_state"] = starting_final_state
     origin = PortionOrigin(entry_type.value)
     is_cooked_weight = bool(tool_bool(tool_input.get("is_cooked_weight"), "is_cooked_weight"))
     check_cooked_weight(origin, getattr(item, "cooking_factor", None), is_cooked_weight)
@@ -2178,15 +2183,20 @@ def _fridge_content(ctx: ToolContext, row) -> FridgeContent:
     is_cooked_weight = bool(tool_bool(row.get("is_cooked_weight"), "is_cooked_weight"))
     check_cooked_weight(origin, getattr(item, "cooking_factor", None), is_cooked_weight)
     amount_method = row.get("amount_method")
+    prefs = get_logging_prefs(ctx.connection, ctx.user_id)
     return FridgeContent(
         origin=origin,
         origin_id=item.id,
         amount=grams,
         cooking=CookingMethod(row["cooking"]) if row.get("cooking") is not None else None,
         final_state=(
-            FoodPhysicalState(row["final_state"]) if row.get("final_state") is not None else default_final_state(item)
+            FoodPhysicalState(row["final_state"])
+            if row.get("final_state") is not None
+            else prefs.initial(LoggingField.PREPARATION, default_final_state(item))
         ),
-        amount_method=AmountMethod(amount_method) if amount_method is not None else item.default_amount_method,
+        amount_method=AmountMethod(amount_method)
+        if amount_method is not None
+        else prefs.initial(LoggingField.AMOUNT_METHOD, item.default_amount_method),
         is_cooked_weight=is_cooked_weight,
     )
 

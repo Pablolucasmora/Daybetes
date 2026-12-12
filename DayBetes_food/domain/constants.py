@@ -420,6 +420,58 @@ class LabelMode(str, Enum):
 
 
 @unique
+class LoggingMode(str, Enum):
+    """How much the user logs, kept in their account (frontend_conventions.md
+    §9.27): `quick` is Food without cart and no field list; `meals` is Food
+    with the cart and the list of fields. The default is `meals`."""
+
+    QUICK = "quick"
+    MEALS = "meals"
+
+
+@unique
+class LoggingPreset(str, Enum):
+    """Shortcut that ticks the field list at once (frontend §9.27). With a
+    preset only its name is stored; `custom` stores the ticked fields."""
+
+    MINIMUM = "minimum"
+    NORMAL = "normal"
+    ALL = "all"
+    CUSTOM = "custom"
+
+
+@unique
+class LoggingField(str, Enum):
+    """Key of a field the user can show or hide in the `meals` mode (frontend
+    §9.27). Stored in `users.logging_fields`: removing one needs a migration
+    (code_conventions.md §11.2.21). Groups and presets live in
+    domain/logging_fields.py."""
+
+    END_TIME = "end_time"
+    OFFSET = "offset"
+    PLATES = "plates"
+    AMOUNT_METHOD = "amount_method"
+    COOKED_WEIGHT = "cooked_weight"
+    SERVING_METHOD = "serving_method"
+    MACROS_SOURCE = "macros_source"
+    MACROS_CONFIDENCE = "macros_confidence"
+    EATING_OUT = "eating_out"
+    PREPARATION = "preparation"
+    RIPENESS = "ripeness"
+    NOTES = "notes"
+    CAFFEINE_ALCOHOL = "caffeine_alcohol"
+    GLYCEMIC_INDEX = "glycemic_index"
+    NUTRISCORE = "nutriscore"
+    NOVA = "nova"
+    YUKA = "yuka"
+    COOKING_FACTOR = "cooking_factor"
+    BRAND = "brand"
+    ORIGIN = "origin"
+    SUBTYPE = "subtype"
+    BARCODE = "barcode"
+
+
+@unique
 class NutrientEntryMode(str, Enum):
     """How the user typed the nutrients of a manual dish (measurement §5.4).
     Transport only: never persisted."""

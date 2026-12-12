@@ -273,16 +273,19 @@ class PlateEaten:
     plate_id: int
     value: float | None
     unit: AmountInputUnit
-    # Marked by the user next to `Eaten`; by eye unless it says weighed (study §6.3).
-    method: FractionMethod = FractionMethod.EYEBALL
+    # Marked by the user next to `Eaten`; None when unmarked, which confirm turns
+    # into "by eye" while the user asks how amounts were obtained (study §6.3,
+    # frontend §9.27).
+    method: FractionMethod | None = None
 
 
-def parse_eaten_method(raw) -> FractionMethod:
-    """`Weighed` next to `Eaten` (study §6.3): `weighed` when marked, by eye when
-    absent. Anything else is a ValidationError (422)."""
+def parse_eaten_method(raw) -> FractionMethod | None:
+    """`Weighed` next to `Eaten` (study §6.3): `weighed` when marked, None when
+    absent (confirm decides "by eye", frontend §9.27). Anything else is a
+    ValidationError (422)."""
     text = str(raw or "").strip()
     if not text:
-        return FractionMethod.EYEBALL
+        return None
     try:
         return FractionMethod(text)
     except ValueError as exc:

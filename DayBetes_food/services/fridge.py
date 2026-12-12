@@ -247,7 +247,7 @@ def store_plate_leftovers(
     plate_portions: list[PortionDetailRead],
     fraction: float,
     plan: LeftoverPlan,
-    method: FractionMethod,
+    method: FractionMethod | None,
 ) -> None:
     """What was not eaten of a plate, `1 - fraction` of each ingredient, into
     `plan.containers` equal new containers (§4.8.5), split as the user marked what

@@ -374,7 +374,7 @@ def intake_event_read_from_row(row: dict) -> IntakeEventRead:
         name=row.get("name"),
         meal_time=row.get("meal_time"),
         timezone_at_event=row["timezone_at_event"],
-        eating_out=bool(row["eating_out"]),
+        eating_out=row["eating_out"],  # None = not said (frontend §9.27)
         insulin_dose=bool(row["insulin_dose"]),
         injection_zone=injection_zone,
         ingested_amount=row.get("ingested_amount"),

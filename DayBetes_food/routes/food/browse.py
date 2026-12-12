@@ -10,9 +10,11 @@ from DayBetes_food.services.recipe import recipe_preparation_to_confirm
 from DayBetes_food.components.ui import render_fragment, render_page
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.services.fridge import list_fridge_items
-from DayBetes_food.services.intake_event import default_meal_type_now, preparation_suggestions
+from DayBetes_food.services.intake_event import default_meal_type_now, preparation_suggestions, starting_eating_out
 from DayBetes_food.domain.portion_detail import PreparationFood, preparation_to_confirm_fields
+from DayBetes_food.domain.logging_fields import SHOW_ALL
 from DayBetes_food.database.queries import (
+    get_logging_prefs,
     list_recipes,
     get_catalog_item,
     get_manual_intake,
@@ -482,6 +484,7 @@ def setup_browse_routes(rt):
                             user_id,
                             PreparationFood(PortionOrigin.CATALOG, item.id, item.subtype, item.category.value),
                         ),
+                        prefs=get_logging_prefs(connection, int(user_id)) if user_id else SHOW_ALL,
                     ),
                     show_cart=False,
                 )
@@ -520,6 +523,7 @@ def setup_browse_routes(rt):
                             user_id,
                             PreparationFood(PortionOrigin.MANUAL_INTAKE, manual_item.id, manual_item.subtype, None),
                         ),
+                        prefs=get_logging_prefs(connection, int(user_id)),
                     ),
                     show_cart=False,
                 )
@@ -798,6 +802,7 @@ def setup_browse_routes(rt):
                     state=IntakeEventState.PLANNED,
                     name=clean_name or None,
                     meal_type=default_meal_type_now(connection, int(user_id)),
+                    eating_out=starting_eating_out(connection, int(user_id)),
                 ),
             )
 

@@ -5,14 +5,17 @@ from psycopg import sql
 from DayBetes_food.auth.models import USER_EMAIL_MAX_LENGTH, USER_USERNAME_MAX_LENGTH
 from DayBetes_food.auth.security import hash_password, normalize_identifier, sanitize_text
 from DayBetes_food import config
-from DayBetes_food.domain.constants import HistoryChart, LabelMode, sql_in_list
+from DayBetes_food.domain.constants import HistoryChart, LabelMode, LoggingMode, LoggingPreset, sql_in_list
+from DayBetes_food.domain.logging_fields import USERS_LOGGING_FIELDS_CHECK
 from DayBetes_food.domain.insulin import AUTO_INSULIN_MIN_CARBS_DEFAULT, AUTO_INSULIN_MIN_CARBS_RANGE
 from DayBetes_food.database.bootstrap.helpers import (
     _column_data_type,
     _create_index_once,
     _create_unique_index_once,
     _drop_column_once,
+    _add_column_once,
     _drop_constraint_once,
+    _ensure_checks,
     _has_column,
     _set_default_once,
     _set_not_null_once,
@@ -53,6 +56,21 @@ def _ensure_users_schema(cursor):
             f"ALTER TABLE users ADD COLUMN label_mode VARCHAR(10) NOT NULL DEFAULT '{LabelMode.FIELDS.value}' "
             f"CONSTRAINT ck_users_label_mode CHECK (label_mode IN ({sql_in_list(LabelMode)}));"
         )
+
+    # How much the user logs (frontend_conventions.md §9.27, code_conventions.md §11.2.21).
+    # The defaults leave existing users with the interface they had.
+    _add_column_once(cursor, "users", "logging_mode", f"VARCHAR(10) NOT NULL DEFAULT '{LoggingMode.MEALS.value}'")
+    _add_column_once(cursor, "users", "logging_preset", f"VARCHAR(10) NOT NULL DEFAULT '{LoggingPreset.ALL.value}'")
+    _add_column_once(cursor, "users", "logging_fields", "VARCHAR(30)[]")
+    _ensure_checks(
+        cursor,
+        "users",
+        {
+            "ck_users_logging_mode": f"logging_mode IN ({sql_in_list(LoggingMode)})",
+            "ck_users_logging_preset": f"logging_preset IN ({sql_in_list(LoggingPreset)})",
+            "ck_users_logging_fields": USERS_LOGGING_FIELDS_CHECK,
+        },
+    )
 
     if not _has_column(cursor, "users", "auto_insulin_min_carbs"):
         # Carbs from which a planned meal gets insulin by default (measurement_conventions.md §8.2).
