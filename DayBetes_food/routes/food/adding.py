@@ -330,6 +330,7 @@ def setup_adding_routes(rt):
             # comes from the database, never from the form (§7.13).
             portions = []
             recipes = []
+            prefs = get_logging_prefs(connection, int(user_id))
             for kind, origin_id, value, unit, ripeness in lines:
                 if kind is FoodEntryType.RECIPE:
                     # A base recipe, shared out over its ingredients (measurement §4.7).
@@ -355,12 +356,12 @@ def setup_adding_routes(rt):
                     if unit is AmountInputUnit.PORTION and item.default_portion is None:
                         return _rescue_error(f"{item.name} has no serving. Use grams, lb or oz.")
                     return _rescue_error("Each amount must be greater than 0 g and at most 100000 g.")
-                portions.append((origin, origin_id, grams, {**portion_defaults(item, get_logging_prefs(connection, int(user_id))), "ripeness": ripeness}))
+                portions.append((origin, origin_id, grams, {**portion_defaults(item, prefs), "ripeness": ripeness}))
 
             joined = False
             if not eaten_id and meal_type is not MealType.RESCUE:
                 # A rescue is always its own meal: each one treats a low (§9.6).
-                if get_logging_prefs(connection, int(user_id)).mode is LoggingMode.QUICK:
+                if prefs.mode is LoggingMode.QUICK:
                     eaten_id = find_eaten_meal_near(
                         connection, int(user_id), meal_type, meal_time, QUICK_JOIN_MINUTES
                     )

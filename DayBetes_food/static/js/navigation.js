@@ -206,4 +206,43 @@
   }
   document.addEventListener("htmx:afterSettle", formPageToTop);
   document.addEventListener("htmx:historyRestore", formPageToTop);
+
+  // Every new page starts at its top (frontend_conventions.md §5), whichever
+  // button, redirect (HX-Location) or script brought it: reset just before the
+  // swap, so the page lands at the top and what it does on arrival (DiaBot at
+  // its last turn, the cart from DiaBot) still happens after. A day of the
+  // History counts as a page: only the day is swapped, but it is another day.
+  // A refresh of the same day (an import) keeps its place.
+  var dayToTop = false;
+
+  function dayOf(path) {
+    var match = /[?&]day=([^&#]*)/.exec(path || "");
+    return match ? decodeURIComponent(match[1]) : "";
+  }
+
+  function pageToTop(event) {
+    var detail = event.detail || {};
+    var target = detail.target;
+    if (!target || !detail.shouldSwap) return;
+    var config = detail.requestConfig || {};
+    if (String(config.verb || "").toLowerCase() !== "get") return;
+    var isPage = target.id === "main_content";
+    var isDay = target.id === "history_day" && dayOf(config.path) !== dayOf(window.location.search);
+    if (!isPage && !isDay) return;
+    window.scrollTo({ top: 0, behavior: "auto" });
+    dayToTop = isDay;
+  }
+
+  // A day's cards can grow as they arrive (its probable meals): once settled
+  // it is put at the top again.
+  function dayStaysAtTop(event) {
+    var target = event.detail ? event.detail.target : null;
+    if (!dayToTop || !target || target.id !== "history_day") return;
+    dayToTop = false;
+    window.scrollTo({ top: 0, behavior: "auto" });
+    window.requestAnimationFrame(function () { window.scrollTo({ top: 0, behavior: "auto" }); });
+  }
+
+  document.addEventListener("htmx:beforeSwap", pageToTop);
+  document.addEventListener("htmx:afterSettle", dayStaysAtTop);
 })();

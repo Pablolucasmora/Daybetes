@@ -5,9 +5,12 @@ weighed) and a small grey line, that opens a pop-up
 with the chart over 7, 30 or 90 days, or since the first weight.
 
 The charts are drawn here, so the ranges switch with radio buttons and
-CSS (input.css, `.weight_chart`), with no request and no script.
+CSS (input.css, `.weight_chart`), with no request. A finger on a chart shows
+the weight of the nearest day (static/js/weight_chart.js), as in the glucose
+chart.
 """
 
+import json
 from datetime import date, timedelta
 
 from fasthtml.common import *
@@ -53,15 +56,29 @@ def _coords(points, day: date, days: int, width: float, height: float, pad: floa
 
 
 def _smooth(coords) -> str:
-    """A curve through the points (Catmull-Rom as cubic Béziers)."""
+    """A smooth curve through the points that always goes forward in time and
+    never bulges past two weights (monotone cubic, Fritsch-Carlson). A
+    Catmull-Rom curve bent backwards where the days were unevenly spaced, as
+    if time went back."""
     path = f"M{coords[0][0]:.1f},{coords[0][1]:.1f}"
-    for i in range(len(coords) - 1):
-        p0 = coords[i - 1] if i > 0 else coords[i]
-        p1, p2 = coords[i], coords[i + 1]
-        p3 = coords[i + 2] if i + 2 < len(coords) else p2
-        c1 = (p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6)
-        c2 = (p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6)
-        path += f" C{c1[0]:.1f},{c1[1]:.1f} {c2[0]:.1f},{c2[1]:.1f} {p2[0]:.1f},{p2[1]:.1f}"
+    n = len(coords)
+    if n < 2:
+        return path
+    dx = [coords[i + 1][0] - coords[i][0] for i in range(n - 1)]
+    slope = [(coords[i + 1][1] - coords[i][1]) / dx[i] if dx[i] else 0.0 for i in range(n - 1)]
+    tangent = [slope[0]] + [0.0] * (n - 2) + [slope[-1]]
+    for i in range(1, n - 1):
+        # A peak or a valley stays flat there, so the line never overshoots it.
+        if slope[i - 1] * slope[i] > 0:
+            w1, w2 = 2 * dx[i] + dx[i - 1], dx[i] + 2 * dx[i - 1]
+            tangent[i] = (w1 + w2) / (w1 / slope[i - 1] + w2 / slope[i])
+    for i in range(n - 1):
+        (x1, y1), (x2, y2) = coords[i], coords[i + 1]
+        third = dx[i] / 3
+        path += (
+            f" C{x1 + third:.1f},{y1 + tangent[i] * third:.1f} "
+            f"{x2 - third:.1f},{y2 - tangent[i + 1] * third:.1f} {x2:.1f},{y2:.1f}"
+        )
     return path
 
 
@@ -138,6 +155,11 @@ def _chart(points, day: date, today: date, range_days: int | str):
         last = coords[-1]
         area = f"{line} L{last[0]:.1f},{_H} L{coords[0][0]:.1f},{_H} Z"
         low, high = min(kg for _, kg in shown), max(kg for _, kg in shown)
+        # What the finger reads (static/js/weight_chart.js): each weight where it is drawn.
+        scrub = {
+            "w": _W,
+            "points": [[round(x, 1), round(y, 1), f"{kg:.1f} kg · {d:%-d %b}"] for (x, y), (d, kg) in zip(coords, shown)],
+        }
         body = Div(
             NotStr(
                 f'<svg viewBox="0 0 {_W:g} {_H:g}" class="weight_svg" aria-hidden="true">'
@@ -148,6 +170,12 @@ def _chart(points, day: date, today: date, range_days: int | str):
                 f'<path d="{line}" fill="none" stroke="var(--color-ink)" stroke-width="2" stroke-linecap="round"/>'
                 f'<circle cx="{last[0]:.1f}" cy="{last[1]:.1f}" r="7" fill="var(--color-ice-deep)" fill-opacity="0.35"/>'
                 f'<circle cx="{last[0]:.1f}" cy="{last[1]:.1f}" r="3.5" fill="white" stroke="var(--color-ink)" stroke-width="2"/>'
+                '<g class="weight_tip" style="display:none">'
+                f'<line class="weight_tip_line" y1="0" y2="{_H:g}" stroke="var(--color-ink)" stroke-opacity=".25"/>'
+                '<circle class="weight_tip_dot" r="3.5" fill="var(--color-ink)"/>'
+                '<rect class="weight_tip_bg" y="0" height="18" rx="9" fill="var(--color-ink)"/>'
+                '<text class="weight_tip_text" y="12.5" text-anchor="middle"></text></g>'
+                f'<rect class="weight_scrub" x="0" y="0" width="{_W:g}" height="{_H:g}" fill="transparent"/>'
                 "</svg>"
             ),
             Div(
@@ -156,6 +184,7 @@ def _chart(points, day: date, today: date, range_days: int | str):
                 Span("today" if day == today else f"{day:%-d %b}"),
                 cls="flex justify-between text-[11px] text-muted tabular-nums",
             ),
+            data_weight_chart=json.dumps(scrub),
             cls="flex flex-col gap-1",
         )
         delta = _delta_text(shown)

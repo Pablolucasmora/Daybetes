@@ -11,6 +11,7 @@
 //   notice and repaints every card with `data-glucose-refresh`; in the History
 //   the whole day is asked for again so the list shows the doses too.
 // - The import form is left clean after each upload.
+// - Until it is drawn the line is hidden, so it never flashes complete first.
 (function () {
   if (window.__dbGlucoseChartReady) return;
   window.__dbGlucoseChartReady = true;
@@ -209,8 +210,19 @@
     if (form && form.matches && form.matches("[data-glucose-import]")) form.reset();
   });
 
+  // Drawn as soon as the card is in the page: until then the line is hidden
+  // (input.css), so a new day never shows its whole curve for an instant
+  // before the wipe. Again after settling, for what arrives then.
+  document.body.addEventListener("htmx:afterSwap", function () { init(document); });
   document.body.addEventListener("htmx:afterSettle", function (event) {
     init(event.detail && event.detail.elt ? event.detail.elt.parentNode || document : document);
+  });
+  // The swipe preview has no scripts and nothing in it moves (frontend §13):
+  // its chart shows complete.
+  document.addEventListener("db:swipe-preview", function (event) {
+    var root = event.detail && event.detail.root;
+    if (!root) return;
+    root.querySelectorAll("[data-glucose-chart]").forEach(function (box) { box.classList.add("glucose_drawn"); });
   });
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", function () { init(document); });

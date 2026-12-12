@@ -1705,6 +1705,14 @@ html.composer-focused #floating_island * {
     }
     .weight_svg {
       @apply block h-auto w-full;
+      overflow: visible;
+      touch-action: pan-y;
+    }
+    .weight_tip_text {
+      fill: #fff;
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
     }
     .weight_panel {
       display: none;
@@ -2219,7 +2227,8 @@ html.composer-focused #floating_island * {
     /* Glucose chart (frontend §9.24, §10 exception): the markers fade in once
        the line has gone past (static/js/glucose_chart.js); the chevron of a
        time band turns. */
-    .glucose_chart_box:not(.glucose_drawn) .glucose_marker {
+    .glucose_chart_box:not(.glucose_drawn) .glucose_marker,
+    .glucose_chart_box:not(.glucose_drawn) .glucose_line {
         opacity: 0;
     }
     .glucose_drawn .glucose_marker {
