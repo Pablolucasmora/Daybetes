@@ -83,8 +83,6 @@ CONSERVATION_CATEGORIES = frozenset(
 COOKING_ASKED_CATEGORIES = frozenset(
     {FoodCategory.CEREALS.value, FoodCategory.TUBERS.value, FoodCategory.LEGUMES.value}
 )
-# A vegetable this rich in carbs is starchy too: corn, peas.
-STARCHY_VEGETABLE_MIN_CARBS_100G = 10.0
 NO_PREPARATION_CATEGORIES = frozenset(
     {
         FoodCategory.BEVERAGES.value,
@@ -107,17 +105,11 @@ def cooking_applies(origin: PortionOrigin, category: str | None, subtype: str | 
     return (subtype or "").strip().lower() in COOKING_OPTIONAL_SUBTYPES
 
 
-def cooking_asked(origin: PortionOrigin, category: str | None, carbs_100g: float | None) -> bool:
+def cooking_asked(origin: PortionOrigin, category: str | None) -> bool:
     """Whether the preparation to confirm asks for the cooking: dishes, starchy
-    categories, starchy vegetables, and a catalog food with no category, as
-    before the levels."""
-    if origin is not PortionOrigin.CATALOG or category is None or category in COOKING_ASKED_CATEGORIES:
-        return True
-    return (
-        category == FoodCategory.VEGETABLES.value
-        and carbs_100g is not None
-        and float(carbs_100g) >= STARCHY_VEGETABLE_MIN_CARBS_100G
-    )
+    categories, and a catalog food with no category, as before the levels.
+    Sweet corn is a cereal and peas a legume, so no vegetable asks for it."""
+    return origin is not PortionOrigin.CATALOG or category is None or category in COOKING_ASKED_CATEGORIES
 
 
 def conservation_applies(origin: PortionOrigin, category: str | None) -> bool:
@@ -516,7 +508,6 @@ class PreparationFood:
     origin_id: int
     subtype: str | None
     category: str | None
-    carbs_100g: float | None = None  # a starchy vegetable asks for its cooking
 
 
 def preparation_levels(food: PreparationFood) -> list[tuple[str, str]]:
@@ -555,7 +546,7 @@ def missing_preparation_fields(portion) -> tuple[str, ...]:
     (§7.1); none for a quick add, which has no food to suggest from."""
     if portion.destination is not PortionDestination.INTAKE_EVENT or portion.source.is_quick_add:
         return ()
-    fields = preparation_to_confirm_fields(portion.origin, portion.source.category, portion.source.carbs_100g)
+    fields = preparation_to_confirm_fields(portion.origin, portion.source.category)
     return tuple(name for name in fields if getattr(portion, name) is None)
 
 
@@ -564,18 +555,16 @@ def missing_recipe_preparation_fields(portion) -> tuple[str, ...]:
     them too (frontend_conventions.md §9.7)."""
     if portion.destination is not PortionDestination.RECIPE or portion.source.is_quick_add:
         return ()
-    fields = preparation_to_confirm_fields(portion.origin, portion.source.category, portion.source.carbs_100g)
+    fields = preparation_to_confirm_fields(portion.origin, portion.source.category)
     return tuple(name for name in fields if getattr(portion, name) is None)
 
 
-def preparation_to_confirm_fields(
-    origin: PortionOrigin, category: str | None, carbs_100g: float | None = None
-) -> tuple[str, ...]:
+def preparation_to_confirm_fields(origin: PortionOrigin, category: str | None) -> tuple[str, ...]:
     """The fields of the preparation to confirm that a food asks for: cooking
     where it is asked (`cooking_asked`), conservation where it applies
     (`conservation_applies`). A fruit asks for its conservation only."""
     asked = {
-        "cooking": cooking_asked(origin, category, carbs_100g),
+        "cooking": cooking_asked(origin, category),
         "conservation": conservation_applies(origin, category),
     }
     return tuple(name for name in PREPARATION_TO_CONFIRM_FIELDS if asked[name])

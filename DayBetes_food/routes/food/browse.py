@@ -119,7 +119,7 @@ def _detail_preparation(connection, user_id, food: PreparationFood) -> dict[str,
     (frontend_conventions.md §9.4); none without a session."""
     if not user_id:
         return {}
-    fields = preparation_to_confirm_fields(food.origin, food.category, food.carbs_100g)
+    fields = preparation_to_confirm_fields(food.origin, food.category)
     return preparation_suggestions(connection, int(user_id), [food], fields).get(
         (food.origin, food.origin_id), {}
     )
@@ -519,7 +519,7 @@ def setup_browse_routes(rt):
                         preparation=_detail_preparation(
                             connection,
                             user_id,
-                            PreparationFood(PortionOrigin.CATALOG, item.id, item.subtype, item.category.value, item.carbs_100g),
+                            PreparationFood(PortionOrigin.CATALOG, item.id, item.subtype, item.category.value),
                         ),
                         prefs=get_logging_prefs(connection, int(user_id)) if user_id else SHOW_ALL,
                     ),

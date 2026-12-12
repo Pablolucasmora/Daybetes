@@ -40,7 +40,7 @@ def _row(category, destination=PortionDestination.INTAKE_EVENT, origin=PortionOr
         destination=destination,
         cooking=None,
         conservation=None,
-        source=SimpleNamespace(is_quick_add=False, category=category, carbs_100g=None),
+        source=SimpleNamespace(is_quick_add=False, category=category),
     )
 
 

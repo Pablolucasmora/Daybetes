@@ -27,7 +27,7 @@ def _row(portion_id=1, *, cooking=None, conservation=None, quick_add=False, dest
         destination=destination,
         cooking=cooking,
         conservation=conservation,
-        source=SimpleNamespace(is_quick_add=quick_add, subtype="pasta", category="cereals", carbs_100g=70.0),
+        source=SimpleNamespace(is_quick_add=quick_add, subtype="pasta", category="cereals"),
     )
 
 
