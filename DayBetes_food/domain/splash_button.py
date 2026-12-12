@@ -12,7 +12,7 @@ from DayBetes_food.errors import ValidationError
 SPLASH_BUTTONS_MAX = 4
 # The grams of a splash are a serving of that food, so they share its range.
 SPLASH_BUTTON_AMOUNT_RANGE = FOOD_DEFAULT_PORTION_RANGE
-# What the grams field of Settings starts at: "about 10 g" (audit/deuda_pendiente.md).
+# What the grams field of Settings starts at: "about 10 g", as the user first put it.
 SPLASH_BUTTON_DEFAULT_GRAMS = 10
 # A splash is a household measure (U2, study_conventions.md §6.3).
 SPLASH_AMOUNT_METHOD = AmountMethod.HOUSEHOLD
