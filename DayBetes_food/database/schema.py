@@ -102,6 +102,7 @@ from DayBetes_food.domain.meal_type_schedule import AUTO_ASSIGNABLE_MEAL_TYPES
 from DayBetes_food.domain.menu import MENU_ITEM_DESCRIPTION_MAX_LENGTH, MENU_PRICE_MAX
 from DayBetes_food.domain.nutrition import NUTRIENT_LIMITS, NumericRange
 from DayBetes_food.domain.recipe import RECIPE_MEAL_TYPES, RECIPE_SERVINGS_RANGE
+from DayBetes_food.domain.splash_button import SPLASH_BUTTON_AMOUNT_RANGE, SPLASH_BUTTONS_MAX
 
 _PORTION_PREPARATION_LISTS = {
     "cooking": sql_in_list(CookingMethod),
@@ -1073,6 +1074,34 @@ class DBSchema:
             CONSTRAINT fk_linked_tags_manual_intake_id_manual_intake REFERENCES manual_intake(id) ON DELETE CASCADE,
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         CONSTRAINT ck_linked_tags_one_entry CHECK (num_nonnulls(catalog_id, recipe_id, manual_intake_id) = 1)
+    );
+    """
+
+    # Non-archivable preference of its user (code_conventions.md §11.2.22): the
+    # oils and dressings the cart adds to a plate with one tap. Private. A meal
+    # never references it: the portion it adds is an ordinary one.
+    splash_button = f"""
+    CREATE TABLE IF NOT EXISTS splash_button (
+        id SERIAL CONSTRAINT pk_splash_button PRIMARY KEY,
+        users_id INTEGER NOT NULL
+            CONSTRAINT fk_splash_button_users_id_users REFERENCES users(id) ON DELETE CASCADE,
+        catalog_id INTEGER
+            CONSTRAINT fk_splash_button_catalog_id_catalog REFERENCES catalog(id) ON DELETE CASCADE,
+        manual_intake_id INTEGER
+            CONSTRAINT fk_splash_button_manual_intake_id_manual_intake REFERENCES manual_intake(id) ON DELETE CASCADE,
+        amount_g REAL NOT NULL -- grams one tap adds
+            CONSTRAINT ck_splash_button_amount_g
+            CHECK ({_range_check("amount_g", SPLASH_BUTTON_AMOUNT_RANGE)}),
+        position SMALLINT NOT NULL -- order of the buttons, from 1; kept without gaps
+            CONSTRAINT ck_splash_button_position CHECK (position BETWEEN 1 AND {SPLASH_BUTTONS_MAX}),
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT ck_splash_button_one_entry CHECK (num_nonnulls(catalog_id, manual_intake_id) = 1),
+        -- One button per food: adding it again changes its grams.
+        CONSTRAINT uq_splash_button_users_id_catalog_id_manual_intake_id
+            UNIQUE NULLS NOT DISTINCT (users_id, catalog_id, manual_intake_id),
+        -- Checked at the end of each statement: removing one moves the next ones up at once.
+        CONSTRAINT uq_splash_button_users_id_position UNIQUE (users_id, position) DEFERRABLE INITIALLY IMMEDIATE
     );
     """
 

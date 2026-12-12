@@ -153,6 +153,14 @@ from DayBetes_food.database.queries.menu import (
     delete_menu_item,
     delete_menu_place,
 )
+from DayBetes_food.database.queries.splash_button import (
+    create_splash_button,
+    delete_splash_button,
+    get_splash_button,
+    get_splash_button_for_food,
+    list_splash_buttons,
+    update_splash_button_amount,
+)
 from DayBetes_food.database.queries.sensor_brand import (
     create_sensor_brand,
     delete_sensor_brand,
@@ -547,6 +555,12 @@ __all__ = [
     "get_daily_log",
     "get_study_log",
     "get_current_sensor",
+    "create_splash_button",
+    "delete_splash_button",
+    "get_splash_button",
+    "get_splash_button_for_food",
+    "list_splash_buttons",
+    "update_splash_button_amount",
     "create_sensor_brand",
     "delete_sensor_brand",
     "get_sensor_brand",
