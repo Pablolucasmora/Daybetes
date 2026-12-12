@@ -188,6 +188,7 @@ from DayBetes_food.domain.portion_detail import (
     PortionDetailUpdate,
     check_cooked_weight,
     conservation_applies,
+    cooking_applies,
     default_final_state,
     parse_amount_grams,
     portion_carbs,
@@ -1927,7 +1928,11 @@ def _update_food(ctx: ToolContext, tool_input: dict) -> dict:
     if is_cooked_weight is not None and is_cooked_weight != portion.is_cooked_weight:
         update_portion_flag(ctx.connection, ctx.user_id, portion_id, "is_cooked_weight", is_cooked_weight, commit=False)
         changed.append("weighed cooked" if is_cooked_weight else "weighed raw")
-    # Conservation only where it applies (study §2.1): left out for any other food.
+    # A food with no preparation takes neither cooking nor conservation, and
+    # conservation only goes where it applies (study §2.1): left out otherwise.
+    if not cooking_applies(portion.origin, portion.source.category, portion.source.subtype):
+        preparation.pop("cooking", None)
+        preparation.pop("conservation", None)
     if "conservation" in preparation and not conservation_applies(portion.origin, portion.source.category):
         del preparation["conservation"]
     if preparation:
