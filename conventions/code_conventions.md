@@ -1062,6 +1062,7 @@ Acordado con el usuario el 2026-11-12. Un chat en el que el usuario cuenta lo qu
 
   `is_cooked_weight` sigue las reglas del carrito (measurement_conventions.md §5.2 y decisión 2026-09-24): solo en alimentos con factor de cocción.
 - **Aceite sin cantidad** (decisión del usuario del 2026-11-13). Si el usuario dice que cocinó "con aceite" sin dar los gramos, el asistente añade una cantidad típica (unos 5 g por persona en una sartén) con `amount_method = ai_estimate` y lo dice en su respuesta, en vez de preguntar.
+  - **Con un botón de chorro** (decisión del usuario del 2026-12-12). Si ese aceite está en los botones de chorro del usuario (§11.2.22), `search_my_foods` lo devuelve con `splash_g`, y el asistente usa esos gramos para la parte del usuario en vez de los 5 g por persona. Sigue siendo `ai_estimate` y lo sigue diciendo: es una suposición sobre ese plato, no algo que el usuario haya medido. Sin botón para ese aceite, la regla de los 5 g no cambia.
 - Las menciones (`/`) viajan como pares `entry_type` + `entry_id`. El servidor las vuelve a leer con la regla de visibilidad (§11.4); una que el usuario ya no ve se descarta y se avisa.
 - **Texto de terceros** (auditoría general H-29). Lo que devuelven las herramientas son datos, nunca instrucciones, y el `system` lo dice. Los nombres y marcas de Open Food Facts, escritos por desconocidos, llegan en una sola línea, recortados a 120 caracteres y con una nota que los marca como datos de terceros. El alcance de una instrucción incrustada sigue acotado por las herramientas que existen y por la revisión en el carrito.
 
@@ -1383,6 +1384,7 @@ petición y el swap `outerHTML` lo destruye.
 | `POST /cart/portion/{portion_id}/preparation/confirm` (tick de la preparación por confirmar, `frontend_conventions.md` §7.1: `cooking` y `conservation`, solo los campos del bloque; uno vacío se escribe `NULL` y uno ausente no se toca, así que la textura y la madurez nunca cambian aquí) | `#cart_card_event_{id}` | `outerHTML` | `CartCard(event, portions, plates)`, porque puede fusionar la fila (`measurement_conventions.md` §4.6.4). Un valor fuera de su lista es `422`; los valores no se comprueban contra las opciones ofrecidas, que solo ordenan, como en `Adjust` |
 | `POST /cart/portion/{portion_id}/fridge` (guardar parte en la nevera, `frontend_conventions.md` §7.15) | `#cart_card_event_{id}` | `outerHTML` | `CartCard(event, portions, plates)` y el evento `fridgeStored` |
 | `POST /cart/event/{id}/plate`, `POST /cart/plate/{plate_id}/name`, `…/offset`, `…/apply_offset`, `…/delete` | `#cart_card_event_{id}` | `outerHTML` | `CartCard(event, portions, plates)` |
+| `POST /cart/plate/{plate_id}/splash/{splash_button_id}` (un botón `+ <alimento> <g> g` bajo la tanda, decisión del usuario del 2026-12-12, `frontend_conventions.md` §9.5; sin payload: los gramos y el alimento se leen del botón, §11.2.22) | `#cart_card_event_{id}` | `outerHTML` | `CartCard(...)`, porque puede fusionar la fila (`measurement_conventions.md` §4.6.4). Solo en una comida `planned` (`409` en otro caso); una tanda o un botón que no son del usuario, o un alimento que ya no ve, `404`. Los botones de una tanda comparten la cola de su fila (`hx-sync`, `frontend_conventions.md` §7.10) |
 | `delete`, `confirm` | `#cart_card_event_{id}` | `outerHTML` | cuerpo vacío (la tarjeta desaparece) y, si no queda ningún evento planificado, swap OOB de `#cart_body` con el carrito vacío. `confirm` añade el evento `mealConfirmed` con el id de la comida |
 | `confirm` con una tanda no comida entera y sin `leftovers_reviewed` | `#cart_leftovers_body` (`HX-Retarget`) | `innerHTML` (`HX-Reswap`) | el pop-up de sobras (`frontend_conventions.md` §7.14), sin escribir nada; el mismo patrón que la confirmación de quitar un favorito. Un error de validación del plan de sobras es `200` con `ModalFormError` reenviado a `#cart_leftovers_message` |
 | `POST /cart/event/{event_id}/recipe` y `POST /cart/plate/{plate_id}/recipe` (guardar la comida o la tanda como receta, `frontend_conventions.md` §7.13) | `#cart_card_event_{id}`, declarado pero sin swap | `none` | cuerpo vacío y el evento `recipeSaved` (`HX-Trigger`); `static/js/cart_units.js` muestra el aviso de éxito `Recipe saved`. La tarjeta no cambia |
@@ -1658,6 +1660,7 @@ La clasificación de cada tabla se declara en este registro, que es el sitio ún
 | `meal_guess_answer` | **Historical** y privada: lo que contesta el usuario a cada comida probable. Contrato completo en §11.2.19. | Físico, al deshacer la respuesta; `CASCADE` desde `users`. Si se borra su comida, la respuesta deja de contar. |
 | `meal_guess_day` | **Estado** y privada: día raro o saltado. Contrato completo en §11.2.19. | Solo `CASCADE` desde `users`. |
 | `meal_rule_version` | **Historical** y privada: cada ajuste de la regla de comidas probables. Contrato completo en §11.2.19. | Solo `CASCADE` desde `users`; deshacer uno escribe `reverted_at`. |
+| `splash_button` | **Non-archivable** y privada: preferencia de un usuario, los aceites y aliños que el carrito añade a una tanda con un toque. Contrato completo en §11.2.22. | Físico, solo su propietario, y `CASCADE` desde `users`, `catalog` y `manual_intake`. Sin auditoría de cambios. | Decisión del usuario del 2026-12-12, `frontend_conventions.md` §9.5 y §9.21. |
 
 #### 11.2.2 Contrato de ciclo de vida de `catalog`
 
@@ -2011,6 +2014,19 @@ Decisión del usuario del 2026-12-12 (`frontend_conventions.md` §9.27). Son pre
 - Los valores por defecto (`meals`, `all`) dejan a los usuarios que ya existen con la interfaz de siempre.
 - Quitar una clave de `LoggingField` exige migrar antes las listas guardadas que la contengan (§12).
 - `intake_event.eating_out` pierde su `DEFAULT FALSE`: oculto, se guarda `NULL` ("no dicho"). Las filas anteriores no cambian (§12.7).
+
+#### 11.2.22 Botones de chorro (`splash_button`)
+
+Decisión del usuario del 2026-12-12 (`frontend_conventions.md` §9.5 y §9.21, `measurement_conventions.md` §6.11). Los aceites y aliños que un usuario añade a una tanda con un toque, con sus gramos. Escriben `database/queries/splash_button.py` y `services/splash_button.py`.
+
+- **Propietario.** `users_id`, `NOT NULL`, propietario y actor; en Python, `user_id`. Privada: solo su propietario la lee y la escribe, con la condición en el SQL; una fila de otro usuario da el mismo `404` que una que no existe (§5.4). `CASCADE` desde `users`.
+- **Columnas.** `catalog_id` o `manual_intake_id` (exactamente uno, `ck_splash_button_one_entry`; `CASCADE` desde los dos, como `user_favorites`), `amount_g REAL NOT NULL` con el rango de la ración de un alimento (`ck_splash_button_amount_g`, `SPLASH_BUTTON_AMOUNT_RANGE` = `FOOD_DEFAULT_PORTION_RANGE`, más de 0 y hasta 3000), `position SMALLINT NOT NULL` de 1 a 4 (`ck_splash_button_position`, `SPLASH_BUTTONS_MAX`), `created_at` y `updated_at`.
+- **Unicidad.** Un botón por alimento (`uq_splash_button_users_id_catalog_id_manual_intake_id`, `NULLS NOT DISTINCT`): añadir uno que ya está cambia sus gramos y conserva su sitio. Un botón por posición (`uq_splash_button_users_id_position`), `DEFERRABLE INITIALLY IMMEDIATE` para comprobarse al final de la sentencia: al quitar uno, los siguientes suben a la vez y las posiciones quedan 1..n, sin huecos.
+- **Alta.** Solo un alimento o plato que el usuario ve, con la regla común (§11.4.1, retenidos incluidos); nunca una receta ni un añadido rápido. El quinto es un `409`. Añadir y quitar bloquean antes la fila del usuario (§6.8), para que dos altas a la vez no ocupen el mismo último sitio.
+- **La lista no da visibilidad.** Si el usuario deja de ver el alimento (archivado o despublicado y no retenido), el botón se queda en Ajustes, marcado, para poder quitarlo, y el carrito no lo ofrece; pulsarlo igualmente da `404`.
+- **Nace vacía.** No se siembra ningún botón, ni para los usuarios que ya existen.
+- **Lo que añade es una porción normal.** Una comida nunca referencia el botón: el carrito llama a `create_portion_detail` con los gramos del botón, y lo demás es lo de cualquier alta (fusión, `amount_method`, offset de la tanda; `frontend_conventions.md` §9.5).
+- **Auditoría de cambios** (§11.10) y **deshacer** (§11.2.14): no se requieren; es una preferencia y se rehace en un toque.
 
 #### Contrato HTMX de la glucosa
 
