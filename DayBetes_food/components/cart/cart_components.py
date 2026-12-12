@@ -62,6 +62,7 @@ from DayBetes_food.domain.portion_detail import (
     source_has_no_macros,
 )
 from DayBetes_food.domain.recipe import RECIPE_NAME_MAX_LENGTH
+from DayBetes_food.domain.splash_button import splash_label
 from DayBetes_food.domain.intake_event import (
     INTAKE_EVENT_NAME_MAX_LENGTH,
     INTAKE_EVENT_NOTES_MAX_LENGTH,
@@ -1116,11 +1117,54 @@ def PlateOffsetRow(event, plate, card_target, label: str = "Offset"):
     )
 
 
+def SplashRow(event, plate, splashes, card_target):
+    """`Add a splash` under a plate's rows (frontend §9.5): one button per splash
+    button of the user, `+ Olive oil 10 g`, that adds it to this plate
+    (code_conventions.md §11.2.22). Nothing without buttons, and not on an eaten
+    meal: what was eaten is added from the history, like the fridge (§9.14).
+
+    The buttons share the row's queue (§7.10): a second tap before the answer
+    replaces the first request, and the card it brings has both splashes."""
+    shown = [button for button in splashes if button.available]
+    if not shown or is_eaten(event):
+        return None
+    row_id = f"splash_row_{plate.id}"
+    return Div(
+        Span("Add a splash", cls="text-[13px] text-muted"),
+        *[
+            Button(
+                f"+ {splash_label(button)}",
+                type="button",
+                aria_label=f"Add {splash_label(button)} to this plate",
+                cls=f"{_SOFT_BUTTON_CLS} h-7 px-2.5 text-xs font-semibold rounded-lg",
+                hx_post=f"/cart/plate/{plate.id}/splash/{button.id}",
+                hx_target=card_target,
+                hx_swap="outerHTML",
+                hx_sync=f"#{row_id}:replace",
+            )
+            for button in shown
+        ],
+        id=row_id,
+        cls="flex flex-wrap items-center gap-2",
+    )
+
+
 def PlateBlock(
-    event, plate, plate_portions, plates, plate_labels, preparation=None, *, number=1, end=None, prefs=SHOW_ALL
+    event,
+    plate,
+    plate_portions,
+    plates,
+    plate_labels,
+    preparation=None,
+    *,
+    number=1,
+    end=None,
+    prefs=SHOW_ALL,
+    splashes=(),
 ):
     """A plate inside the event card: its number on a rail that runs down its
-    rows, its header, its rows and, at the bottom, `end` (frontend §9.5).
+    rows, its header, its rows, the splash buttons (`splashes`,
+    list_splash_buttons) and, at the bottom, `end` (frontend §9.5).
 
     The header is always drawn, also for a single unnamed plate (§7.2,
     decision 2026-10-10): the plate's offset and `Apply all` live there. The
@@ -1173,6 +1217,7 @@ def PlateBlock(
                 with_offset=prefs.shows(LoggingField.OFFSET, plate.offset_minutes),
             ),
             *_plate_rows(event, plate, grouped, plates, plate_labels, preparation, _differences, prefs),
+            SplashRow(event, plate, splashes, card_target),
             end,
             cls="min-w-0 flex flex-col gap-2 pb-4",
         ),
@@ -2403,14 +2448,26 @@ def AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections=
     )
 
 
-def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, injections=(), doses=(), prefs=SHOW_ALL):
+def CartCard(
+    event,
+    portions,
+    plates=(),
+    rapid_pens=(),
+    preparation=None,
+    injections=(),
+    doses=(),
+    prefs=SHOW_ALL,
+    splashes=(),
+):
     """One planned meal, read from top to bottom in the order it is used:
     what it is, what it has, the details that matter before eating, and the
     confirmation (frontend_conventions.md §7.1). An eaten meal, opened from the
     history, ends with what happened after it instead (§9.14).
 
     `prefs` is the user's field list (frontend §9.27): a field left out of it
-    and without a value is drawn under the card's `More detail`, folded."""
+    and without a value is drawn under the card's `More detail`, folded.
+    `splashes` are the user's splash buttons (list_splash_buttons), drawn on
+    every plate."""
     plates = list(plates)
     portions_by_plate = _portions_by_plate(portions)
     # The visible names are resolved once: each plate needs them for its
@@ -2549,6 +2606,7 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
                     number=index + 1,
                     end=shown_end(index, plate),
                     prefs=prefs,
+                    splashes=splashes,
                 )
                 for index, plate in enumerate(plates)
             ],

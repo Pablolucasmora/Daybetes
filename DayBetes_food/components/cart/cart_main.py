@@ -9,12 +9,15 @@ from DayBetes_food.domain.logging_fields import SHOW_ALL
 from DayBetes_food.time_utils import local_today
 
 
-def cart_events_list(events, portions_by_event, plates_by_event=None, rapid_pens=(), preparation=None, prefs=SHOW_ALL):
+def cart_events_list(
+    events, portions_by_event, plates_by_event=None, rapid_pens=(), preparation=None, prefs=SHOW_ALL, splashes=()
+):
     """
     Local container of the event cards (#cart_events_list). It is the target
     of the actions that can reorder the list (e.g. meal_hour, which changes
     the `meal_time DESC` order) without reloading the rest of the page
-    (decision 2026-09-10, local cart refresh).
+    (decision 2026-09-10, local cart refresh). `splashes`: the user's splash
+    buttons (list_splash_buttons), the same on every card.
     """
     plates_by_event = plates_by_event or {}
     return Div(
@@ -26,6 +29,7 @@ def cart_events_list(events, portions_by_event, plates_by_event=None, rapid_pens
                 rapid_pens,
                 preparation,
                 prefs=prefs,
+                splashes=splashes,
             )
             for event in events
         ],
@@ -54,6 +58,7 @@ def cart_main(
     brands=(),
     preparation=None,
     prefs=SHOW_ALL,
+    splashes=(),
 ):
     """
     `oob=True` marks the root Div (#cart_body) as an out-of-band swap
@@ -117,7 +122,7 @@ def cart_main(
             P("Check what you are about to eat, then confirm it.", cls="text-sm text-gray-600"),
             cls="w-full px-1 flex flex-col gap-0.5",
         ),
-        cart_events_list(events, portions_by_event, plates_by_event, rapid_pens, preparation, prefs),
+        cart_events_list(events, portions_by_event, plates_by_event, rapid_pens, preparation, prefs, splashes),
         # Outside the cards, so repainting one does not remove an open pop-up.
         CartLeftoversModal(),
         # `+ New pen` of a card's pen selector (frontend_conventions.md §9.9).
