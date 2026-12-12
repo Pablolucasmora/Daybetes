@@ -10,10 +10,19 @@ from DayBetes_food.services.recipe import recipe_preparation_to_confirm
 from DayBetes_food.components.ui import render_fragment, render_page
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.services.fridge import list_fridge_items
-from DayBetes_food.services.intake_event import default_meal_type_now, preparation_suggestions, starting_eating_out
+from DayBetes_food.services.intake_event import (
+    default_meal_type_now,
+    meal_type_for_time,
+    preparation_suggestions,
+    starting_eating_out,
+)
+from DayBetes_food.components.food.food_quick import QuickFoodPage
+from DayBetes_food.components.food.rescue import RescueBody
 from DayBetes_food.domain.portion_detail import PreparationFood, preparation_to_confirm_fields
 from DayBetes_food.domain.logging_fields import SHOW_ALL
 from DayBetes_food.database.queries import (
+    get_rescue_entries_suggestions,
+    has_planned_intake_events,
     get_logging_prefs,
     list_recipes,
     get_catalog_item,
@@ -66,12 +75,12 @@ from DayBetes_food.components.food.food_list import (
 )
 from DayBetes_food.components.food.food_detail import FoodDetailPage
 from DayBetes_food.database.connection import get_connection
-from DayBetes_food.domain.constants import IntakeEventState
+from DayBetes_food.domain.constants import IntakeEventState, LoggingMode
 from DayBetes_food.domain.tag import parse_tag_name
 from DayBetes_food.domain.intake_event import INTAKE_EVENT_NAME_MAX_LENGTH, IntakeEventCreate
 from DayBetes_food.domain.intake_plate import derive_plate_name
 from DayBetes_food.domain.recipe import parse_recipe_meal_types
-from DayBetes_food.time_utils import utc_now
+from DayBetes_food.time_utils import local_now, utc_now
 from DayBetes_food.errors import AuthenticationError, ConflictError, NotFoundError, ValidationError
 from DayBetes_food.routes.navigation import hx_location
 from DayBetes_food.services.eaten_meal import EATEN_MEAL_COOKIE, EATEN_MEAL_COOKIE_SECONDS, eaten_meal_from_cookie
@@ -236,6 +245,23 @@ def _food_list_content(connection, view: FoodView, recipe_meal_types, *, search:
     return tuple(nodes + off_nodes)
 
 
+def _quick_food_page(user_id: int):
+    """The Food page of the quick mode (frontend §9.27), or None in `meals`. It
+    opens on the meal without detail, with `My foods` behind it."""
+    with get_connection() as connection:
+        if get_logging_prefs(connection, user_id).mode is not LoggingMode.QUICK:
+            return None
+        now = local_now()
+        rows = get_rescue_entries_suggestions(connection, user_id, None, search="", limit=30)
+        my_meal_type = meal_type_for_time(connection, user_id, now.time())
+        hide_cart = not has_planned_intake_events(connection, user_id)
+    body = RescueBody(
+        now.strftime("%Y-%m-%d"), now.strftime("%H:%M"), rows, None, rough=True,
+        quick=True, inline=True, my_meal_type=my_meal_type,
+    )
+    return QuickFoodPage(body, hide_cart)
+
+
 def setup_browse_routes(rt):
     @rt("/food")
     def get(
@@ -247,13 +273,24 @@ def setup_browse_routes(rt):
         recipes_mode: str = "",
         meal_type: str = "",
         eaten_meal: str = "",
+        library: str = "",
     ):
         """The page opened on the view of its URL (frontend §5): `filter=fridge` is the
         From fridge button of the home page (§9.2), the rest is what Back comes back
         to. An unknown value is a 422 (code_conventions §7.7). `eaten_meal` opens the
-        history mode on that eaten meal (§9.14)."""
+        history mode on that eaten meal (§9.14).
+
+        In the quick mode it is the quick log page instead (§9.27), unless it
+        opens the history mode or the library (`library=true`, to manage foods)."""
         view = _food_view(filter, search_mode, food_mode, favs_mode, recipes_mode, meal_type)
         user_id = get_current_user_id()
+        # A view in the URL is the library too: food_view.js asks for the page
+        # again with its state, which has no `library`.
+        in_library = library == "true" or any((filter, search_mode, food_mode, favs_mode, recipes_mode, meal_type))
+        if user_id and not eaten_meal and not in_library:
+            quick_page = _quick_food_page(int(user_id))
+            if quick_page is not None:
+                return render_page(request, quick_page)
         events, plate_options, last_used_plate, review_count, list_content = [], [], None, 0, ()
         eaten = None
         if user_id:

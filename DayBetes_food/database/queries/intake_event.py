@@ -23,7 +23,7 @@ from DayBetes_food.database.queries.crud import (
 )
 from DayBetes_food.database.queries.insulin_injections import create_insulin_injection
 from DayBetes_food.database.queries.insulin_pen import DEFAULT_RAPID_PEN_SQL
-from DayBetes_food.domain.constants import IntakeEventState, InsulinType, InjectionZone
+from DayBetes_food.domain.constants import IntakeEventState, InsulinType, InjectionZone, MealType
 from DayBetes_food.domain.intake_event import IntakeEventCreate, IntakeEventRead, IntakeEventUpdate, RoughMealCreate
 from DayBetes_food.domain.insulin import InsulinInjectionCreate, validate_insulin_dose
 from DayBetes_food.errors import ConflictError, InfrastructureError, NotFoundError, ValidationError
@@ -602,6 +602,54 @@ def list_planned_intake_events(connection, user_id: int) -> list[IntakeEventRead
         commit=False,
     )
     return [intake_event_read_from_row(row) for row in rows]
+
+
+def has_planned_intake_events(connection, user_id: int) -> bool:
+    """Whether the user has any meal in the cart (frontend §9.27: the cart
+    button of the quick mode)."""
+    query = """
+        SELECT EXISTS (
+            SELECT 1 FROM intake_event
+            WHERE users_id = %(user_id)s AND state = %(state)s AND deleted_at IS NULL
+        ) AS has_planned;
+    """
+    row = _execute_query(
+        connection, query, {"user_id": user_id, "state": IntakeEventState.PLANNED.value}, commit=False
+    )
+    return bool(row and row.get("has_planned"))
+
+
+def find_eaten_meal_near(
+    connection, user_id: int, meal_type: MealType, meal_time: datetime, minutes: int
+) -> int | None:
+    """The latest eaten meal with detail of that type logged up to `minutes`
+    before or after `meal_time`, or None (frontend §9.27: what the quick mode
+    logs within that time joins the same meal)."""
+    query = """
+        SELECT id FROM intake_event
+        WHERE users_id = %(user_id)s
+          AND state = %(state)s
+          AND deleted_at IS NULL
+          AND NOT is_rough
+          AND meal_type = %(meal_type)s
+          AND meal_time BETWEEN %(meal_time)s - make_interval(mins => %(minutes)s)
+                            AND %(meal_time)s + make_interval(mins => %(minutes)s)
+        ORDER BY meal_time DESC, id DESC
+        LIMIT 1;
+    """
+    row = _execute_query(
+        connection,
+        query,
+        {
+            "user_id": user_id,
+            "state": IntakeEventState.CONSUMED.value,
+            "meal_type": meal_type.value,
+            "meal_time": meal_time,
+            "minutes": minutes,
+        },
+        commit=False,
+    )
+    return int(row["id"]) if row else None
 
 
 def list_consumed_intake_events_for_day(

@@ -1060,7 +1060,12 @@ Cada usuario decide cuánto apunta y la interfaz se adapta. Dónde se guarda: `c
 
 **El modo** (`logging_mode`):
 
-- **`quick` (Rápido).** Food sin carrito: la comida sin detalle en grande, el rayito con todos sus tipos y una pestaña con sus alimentos. Elegir un alimento lo guarda al momento. No tiene lista de campos: se ve lo que se ve, sin `More detail`.
+- **`quick` (Rápido).** Food sin carrito: la comida sin detalle en grande, el rayito con todos sus tipos y una pestaña con sus alimentos. Elegir un alimento lo guarda al momento. No tiene lista de campos: se ve lo que se ve, sin `More detail`. Cómo es (decisiones del usuario del 2026-12-12):
+  - **La página.** `/food` enseña el cuerpo del pop-up del rayito (§9.6) en la propia página, no en un pop-up: las pestañas son `Rough` (primera y abierta al entrar), las de cada etiqueta de sistema y `My foods` (la última). `My foods` ofrece lo que el usuario ha comido en cualquier tipo de comida, lo más reciente primero, y al buscar, todos los alimentos que ve, con el tipo de comida que toca a esa hora. Sin `×` ni `Cancel`: `Clear` vacía las líneas. Al guardar, el cuerpo vuelve vacío en la misma pestaña y sale el aviso de siempre.
+  - **Un alimento** se elige como en el rayito: añade su línea con la cantidad y se guarda con `Log meal` (o `Log rescue`), varios a la vez si se quiere.
+  - **Lo que se guarda en los 30 minutos siguientes o anteriores a otra comida comida del mismo tipo, con detalle, se añade a esa comida** (a su última tanda), para que History no se llene de comidas de un alimento. Un rescate es siempre su propia comida: cada uno trata una baja. Solo en `quick`.
+  - **La biblioteca** (`Manage my foods`, `/food?library=true`) es la página de Food de siempre, para crear y editar alimentos. Una URL con una vista de Food (`filter`, `search_mode`…) también la abre.
+  - **El carrito** solo se ve mientras quede alguna comida planificada, para poder confirmarla o borrarla. Cada página lo pregunta al cargarse (`GET /cart/visibility`) y de nuevo al cambiar de modo en Settings.
 - **`meals` (Con comidas).** Food con el carrito, que aparece como comida en curso al añadir el primer alimento. Lo que se ve lo decide la lista de abajo.
 
 **La lista "What I want to log"** (solo en `meals`), en Settings. Cada campo tiene una clave, y cada clave pertenece a un grupo. Lo que no está en ningún grupo (`Always`) se ve siempre y no sale en la lista. Vale para la comida (carrito, detalle del histórico, ficha al registrar, líneas del rayito) y para los formularios de alta y edición de alimento, plato y añadido rápido. Las recetas, por ahora, no la usan.
@@ -1098,14 +1103,16 @@ El reparto de claves en grupos y atajos vive en un único módulo del dominio (`
 
 **Una sola regla para pintar un campo**: se pinta si su clave es visible **o si ya tiene valor**. Lo decide un único helper, nunca cada componente por su cuenta. Así, desmarcar o cambiar de modo no esconde ni borra nada que ya esté apuntado, y al editar algo antiguo se ven sus datos.
 
-**`More detail`.** Cada comida y cada formulario lleva, al final, un `<details>` plegado con los campos ocultos, para una vez suelta. No cambia la lista. Si no queda ningún campo oculto, no aparece.
+**`More detail`.** Cada comida y cada formulario lleva, al final, un `<details>` plegado con los campos ocultos, para una vez suelta. No cambia la lista. Si no queda ningún campo oculto, no aparece. En `quick` no hay `More detail`: los campos ocultos de un formulario siguen en la página, fuera de la vista, para que se envíen y editar no borre nada.
+
+**El selector de tanda** al añadir solo aparece con `plates` visible o si la comida ya tiene más de una tanda. Sin él, el alimento va a la misma tanda que el selector habría elegido (§7.7).
 
 **Qué se guarda** (§6):
 
 - **Un campo oculto se guarda vacío** (`NULL`, "no dicho"), también los que en visible tienen un valor de partida: la cafeína y el alcohol a `0` (`measurement_conventions.md` §6.6), el estado final desde el estado inicial y el método de la cantidad desde el del alimento (§6.11), `eyeball` en el método de lo comido (`study_conventions.md` §6.3) y `Eating out` en "no". **Un campo visible conserva su valor de partida**, como hasta ahora.
 - **Al crear**, un campo que no llega en el formulario se guarda vacío y no es un error. **Al editar**, un campo que no llega no se toca.
 - **Precargas** (escáner, Open Food Facts, Ciqual, DiaBot): si traen un valor para un campo oculto, el campo se enseña con ese valor, como al editar algo que ya lo tiene. No se guarda nada que el usuario no haya visto.
-- **Las ayudas y DiaBot** solo tocan claves visibles: no proponen, rellenan ni preguntan por un campo oculto. En `quick`, las ayudas sugieren la comida sin detalle o la opción del rayito habitual a esa hora.
+- **Las ayudas y DiaBot** solo tocan claves visibles: no proponen, rellenan ni preguntan por un campo oculto. A DiaBot se le dice en el bloque de contexto qué no apunta el usuario, y el servidor quita esas claves de sus herramientas antes de ejecutarlas (`code_conventions.md` §8.12). La estimación de un plato entero (`add_estimate`) guarda `ai_estimate` igual: no es un valor de partida, sino cómo salió la cantidad. En `quick`, las ayudas sugieren la comida sin detalle o la opción del rayito habitual a esa hora.
 - **Siempre**, en los dos modos, queda cuándo se comió y si hubo hidratos.
 
 History y Menu enseñan lo que haya guardado, sin mirar la lista.

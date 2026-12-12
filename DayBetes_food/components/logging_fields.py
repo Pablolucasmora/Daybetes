@@ -57,14 +57,22 @@ FIELD_LABELS = {
 ALWAYS_TEXT = "Always: foods, amounts, meal type, time and insulin."
 
 
-def MoreDetail(*content, summary: str = "Fields you usually skip", open_: bool = False, cls: str = "", id=None):
+def MoreDetail(
+    *content, summary: str = "Fields you usually skip", open_: bool = False, cls: str = "", id=None, fold: bool = True
+):
     """`More detail` (frontend §9.27): the hidden fields of one meal or one
     form, for a one-off. Folded; it does not change the list. Nothing to fold,
     nothing drawn. With an `id`, static/js/modal.js keeps it open across a
-    swap of the card it is in."""
+    swap of the card it is in.
+
+    `fold=False` is the `quick` mode (`LoggingPrefs.folds`): no `More detail`.
+    The fields are still in the page, out of sight, so a form still sends them
+    and an edit never clears one."""
     content = [piece for piece in content if piece is not None]
     if not content:
         return None
+    if not fold:
+        return Div(*content, hidden=True, data_more_detail_hidden="true")
     return Details(
         Summary(
             Div(

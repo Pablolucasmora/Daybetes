@@ -1560,7 +1560,11 @@ def IngredientSettingsModal(
             "Preparation",
             Form(
                 Div(*shown_selects, cls="grid grid-cols-2 gap-2") if shown_selects else None,
-                MoreDetail(Div(*folded_selects, cls="grid grid-cols-2 gap-2"), summary="Preparation you usually skip")
+                MoreDetail(
+                    Div(*folded_selects, cls="grid grid-cols-2 gap-2"),
+                    summary="Preparation you usually skip",
+                    fold=prefs.folds,
+                )
                 if folded_selects
                 else None,
                 modal_confirm_button(
@@ -1603,6 +1607,7 @@ def IngredientSettingsModal(
             None if show_weighing else weighing,
             None if show_timing else timing,
             cls="pt-3 border-t border-line-soft",
+            fold=prefs.folds,
         ),
         modal_secondary_button("Done", cls="w-full py-2.5", onclick=close_modal_js(modal_id)),
         modal_id=modal_id,
@@ -2512,7 +2517,9 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
     ]
     if without_food and not show_meal_end:
         folded.append(meal_end)
-    more_detail = MoreDetail(*folded, cls="pt-3 border-t border-line-soft", id=f"more_detail_event_{event.id}")
+    more_detail = MoreDetail(
+        *folded, cls="pt-3 border-t border-line-soft", id=f"more_detail_event_{event.id}", fold=prefs.folds
+    )
 
     return Div(
         EventHeader(event, save_meal),

@@ -1107,7 +1107,9 @@ def _add_portion(ctx: ToolContext, entry_type: FoodEntryType, item, tool_input: 
     preparation come from the tool input (§8.12)."""
     grams, servings = _portion_grams(item, tool_input)
     # The rules of U2 decide it, whatever the food's default (§8.12, study §6.3).
-    amount_method = AmountMethod(tool_input.get("amount_method"))
+    # Absent only when the user does not log it (TOOL_KEY_FIELDS): left empty.
+    raw_method = tool_input.get("amount_method")
+    amount_method = AmountMethod(raw_method) if raw_method is not None else None
     preparation = _preparation(tool_input)
     starting_final_state = get_logging_prefs(ctx.connection, ctx.user_id).initial(
         LoggingField.PREPARATION, default_final_state(item)
@@ -1146,7 +1148,7 @@ def _add_portion(ctx: ToolContext, entry_type: FoodEntryType, item, tool_input: 
                 "name": item.name,
                 "grams": _round(grams),
                 "carbs_g": _round(carbs),
-                "amount_method": amount_method.value,
+                "amount_method": amount_method.value if amount_method is not None else None,
                 "preparation": _preparation_text(preparation, is_cooked_weight) or None,
                 # The +1 buttons repeat this add (§8.12): its row and how many units it was.
                 "food_id": portion_id,
@@ -2316,6 +2318,56 @@ def _propose_removal(ctx: ToolContext, tool_input: dict) -> dict:
     }
 
 
+# The tool keys each field of the user's list covers (frontend §9.27): DiaBot
+# only touches visible ones, so a hidden key is dropped before the tool runs
+# and the server leaves it empty, as the cart would.
+TOOL_KEY_FIELDS = {
+    "amount_method": LoggingField.AMOUNT_METHOD,
+    "is_cooked_weight": LoggingField.COOKED_WEIGHT,
+    "cooking": LoggingField.PREPARATION,
+    "final_state": LoggingField.PREPARATION,
+    "conservation": LoggingField.PREPARATION,
+    "cooking_options": LoggingField.PREPARATION,
+    "final_state_options": LoggingField.PREPARATION,
+    "conservation_options": LoggingField.PREPARATION,
+    "ripeness": LoggingField.RIPENESS,
+    "offset_minutes": LoggingField.OFFSET,
+    "eaten_time": LoggingField.OFFSET,
+    "notes": LoggingField.NOTES,
+    "eating_out": LoggingField.EATING_OUT,
+}
+# The tools that log the meal. Drafts are prefills the user sees in a form,
+# and a recipe's notes are its procedure: the list does not apply to them.
+_MEAL_TOOLS = frozenset(
+    {
+        "add_food",
+        "add_recipe",
+        "add_estimate",
+        "add_plate",
+        "update_meal",
+        "update_plate",
+        "update_food",
+        "add_new_food",
+        "add_new_dish",
+        "store_in_fridge",
+        "take_from_fridge",
+    }
+)
+
+
+def without_hidden(prefs, value):
+    """`value` without the keys of fields the user does not log, at any depth."""
+    if isinstance(value, dict):
+        return {
+            key: without_hidden(prefs, item)
+            for key, item in value.items()
+            if key not in TOOL_KEY_FIELDS or TOOL_KEY_FIELDS[key] in prefs.visible
+        }
+    if isinstance(value, list):
+        return [without_hidden(prefs, item) for item in value]
+    return value
+
+
 _HANDLERS = {
     "search_my_foods": _search_my_foods,
     "search_reference_foods": _search_reference_foods,
@@ -2358,6 +2410,11 @@ def run_tool(ctx: ToolContext, name: str, tool_input) -> tuple[str, bool]:
     if not isinstance(tool_input, dict):
         return "The input must be an object.", True
     event_before, created_before = ctx.event_id, ctx.meal_created
+    if name in _MEAL_TOOLS:
+        prefs = get_logging_prefs(ctx.connection, ctx.user_id)
+        if name == "add_plate" and LoggingField.PLATES not in prefs.visible:
+            return "The user does not log plates: put everything in the meal's plate (plate_id null).", True
+        tool_input = without_hidden(prefs, tool_input)
     try:
         with ctx.connection.transaction():
             result = handler(ctx, tool_input)

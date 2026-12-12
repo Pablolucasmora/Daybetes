@@ -301,3 +301,108 @@ def test_the_food_page_does_not_prefill_a_hidden_final_state(app_config):
     assert 'name="final_state"' in fold and 'name="amount_method"' in fold
     assert 'value="solid"' not in fold
     assert 'selected value="kitchen_scale"' not in fold and 'value="kitchen_scale" selected' not in fold
+
+
+# --- quick mode, the rescue lines and DiaBot -------------------------------
+
+QUICK = prefs_for_preset(LoggingMode.QUICK, LoggingPreset.ALL)
+
+
+def test_quick_mode_has_no_more_detail_but_still_sends_the_fields(app_config):
+    from fasthtml.common import to_xml
+
+    from DayBetes_food.components.food.food_forms import EditCatalogPage
+
+    html = to_xml(EditCatalogPage({"id": 1, "name": "Cola"}, prefs=QUICK))
+    assert "data-more-detail=" not in html
+    assert 'data-more-detail-hidden="true"' in html and 'name="barcode"' in html
+
+
+def test_a_fruit_line_folds_its_ripeness_when_it_is_not_asked(app_config):
+    from fasthtml.common import to_xml
+
+    from DayBetes_food.components.food.rescue import RescueLine
+
+    shown = to_xml(RescueLine("catalog", 1, "Banana", 120.0, is_fruit=True, prefs=SHOW_ALL))
+    assert 'name="ripeness"' in shown and "data-more-detail" not in shown
+    folded = to_xml(RescueLine("catalog", 1, "Banana", 120.0, is_fruit=True, prefs=NORMAL))
+    assert folded.index("data-more-detail") < folded.index('name="ripeness"')
+    # Not a fruit: one empty ripeness keeps the form's lists aligned.
+    assert 'type="hidden" name="ripeness"' in to_xml(RescueLine("catalog", 2, "Bread", 40.0, prefs=NORMAL))
+
+
+def test_diabot_drops_the_keys_of_hidden_fields_at_any_depth():
+    from DayBetes_food.services.assistant_tools import without_hidden
+
+    tool_input = {
+        "grams": 80,
+        "amount_method": "kitchen_scale",
+        "cooking": "boiled",
+        "foods": [{"food_id": 3, "ripeness": "ripe", "notes": "x"}],
+    }
+    assert without_hidden(SHOW_ALL, tool_input) == tool_input
+    assert without_hidden(MINIMUM, tool_input) == {"grams": 80, "foods": [{"food_id": 3}]}
+    assert without_hidden(NORMAL, tool_input)["foods"] == [{"food_id": 3, "notes": "x"}]
+
+
+def test_diabot_is_told_what_the_user_does_not_log():
+    from DayBetes_food.services.assistant import not_logged_line
+
+    assert not_logged_line(SHOW_ALL) is None
+    line = not_logged_line(NORMAL)
+    assert "ripeness" in line and "eaten_time" not in line and "plates" not in line
+    assert "plates" in not_logged_line(MINIMUM) and "amount_method" in not_logged_line(MINIMUM)
+
+
+# --- the Food page of the quick mode ---------------------------------------
+
+
+def _quick_body(**kwargs):
+    from DayBetes_food.components.food.rescue import RescueBody
+
+    return RescueBody("2026-01-01", "12:00", [], None, rough=True, my_meal_type=MealType.LUNCH, **kwargs)
+
+
+def test_the_quick_page_opens_on_the_rough_meal_with_my_foods_last(app_config):
+    from fasthtml.common import to_xml
+
+    from DayBetes_food.components.food.food_quick import QuickFoodPage
+
+    html = to_xml(QuickFoodPage(_quick_body(quick=True, inline=True), hide_cart=True))
+    tabs = re.findall(r'data-rescue-tab="(\w+)"', html)
+    assert tabs[0] == "rough" and tabs[-1] == "mine"
+    assert re.search(r'aria-selected="true"[^>]*data-rescue-tab="rough"', html)
+    assert 'data-rescue-inline="true"' in html and 'id="rescue_modal_body"' in html
+    # On the page there is nothing to close or cancel.
+    assert 'aria-label="Close"' not in html and ">Cancel<" not in html
+    assert 'data-hide-cart="true"' in html
+    assert 'data-hide-cart="true"' not in to_xml(QuickFoodPage(_quick_body(quick=True, inline=True), hide_cart=False))
+
+
+def test_my_foods_logs_with_the_meal_type_of_the_time(app_config):
+    from fasthtml.common import to_xml
+
+    html = to_xml(_quick_body(quick=True, inline=True))
+    assert 'name="kind" value="mine"' in html
+    assert re.search(r'<option value="lunch" selected', html)
+
+
+def test_the_pop_up_keeps_its_tabs_outside_the_quick_mode(app_config):
+    from fasthtml.common import to_xml
+
+    from DayBetes_food.components.food.rescue import RescueBody
+
+    html = to_xml(RescueBody("2026-01-01", "12:00", []))
+    assert re.findall(r'data-rescue-tab="(\w+)"', html) == ["rescue", "exercise", "drinks", "rough"]
+    assert 'aria-label="Close"' in html
+
+
+def test_the_food_tab_of_a_request():
+    from DayBetes_food.domain.constants import SystemTag
+    from DayBetes_food.routes.food.adding import _rescue_tab
+
+    assert _rescue_tab("mine") is None
+    assert _rescue_tab("") is SystemTag.RESCUE
+    assert _rescue_tab("drinks") is SystemTag.DRINKS
+    with pytest.raises(ValidationError):
+        _rescue_tab("nonsense")

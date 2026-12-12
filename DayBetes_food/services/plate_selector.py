@@ -2,7 +2,8 @@
 (frontend_conventions.md §7.7). The routes call it and pass the result to the
 components, which never read the database (code_conventions.md §1.4)."""
 
-from DayBetes_food.database.queries import list_intake_plates, list_portions_by_event
+from DayBetes_food.database.queries import get_logging_prefs, list_intake_plates, list_portions_by_event
+from DayBetes_food.domain.constants import LoggingField
 from DayBetes_food.domain.intake_plate import plate_label
 
 
@@ -18,9 +19,15 @@ def plate_selector_options(connection, user_id: int, event_id: int) -> tuple[lis
     criterion `ensure_default_plate` applies when the request carries no
     `plate_id`, so that what the selector shows is what would really happen
     (frontend_conventions.md §6).
+
+    With `plates` out of the user's list and a meal of one plate there are no
+    options, so no selector is drawn and the food goes where it would anyway;
+    a meal that already has several plates keeps it (frontend §9.27).
     """
     plates = list_intake_plates(connection, user_id, event_id)
     if not plates:
+        return [], None
+    if not get_logging_prefs(connection, user_id).shows(LoggingField.PLATES, len(plates) > 1 or None):
         return [], None
 
     portions_by_plate = {}

@@ -1409,6 +1409,7 @@ def FoodDetailPage(
                     Div(*folded_inputs, cls="grid grid-cols-2 md:grid-cols-3 gap-2") if folded_inputs else None,
                     None if show_cooked_weight else cooked_weight,
                     None if show_amount_method else _amount_method_field(root_id, None, boxed=False),
+                    fold=prefs.folds,
                 ),
                 P("Grams are those of the ingredients as written.", cls="text-xs text-gray-600")
                 if recipe_mode

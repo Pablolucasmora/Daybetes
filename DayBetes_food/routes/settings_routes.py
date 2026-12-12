@@ -300,7 +300,11 @@ def setup_settings_routes(rt):
                 raise ValidationError("Choose a mode.", fields={"mode": "required"})
             return LoggingPrefs(mode=chosen, preset=prefs.preset, fields=prefs.fields)
 
-        return _save_logging(req, change)
+        response = _save_logging(req, change)
+        if response.status_code == 200:
+            # The cart button follows the mode on every page (frontend §9.27).
+            response.headers["HX-Trigger"] = "loggingModeChanged"
+        return response
 
     @rt("/settings/meals/logging_preset")
     def post(req: Request, preset: str = ""):

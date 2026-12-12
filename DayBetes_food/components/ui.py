@@ -198,6 +198,15 @@ def render_page(request, content, show_cart=True):
         ),
         FloatingIsland(),
         Cart(display=show_cart),
+        # Asks once per page load whether the cart button shows at all (the
+        # quick mode, frontend §9.27); again when the mode changes.
+        Div(
+            hx_get="/cart/visibility",
+            hx_trigger="load, loggingModeChanged from:body",
+            hx_swap="none",
+            data_skip_page_loading="true",
+            hidden=True,
+        ),
         PageLoadingOverlay(),
         AppToast(),
         UndoBar(),

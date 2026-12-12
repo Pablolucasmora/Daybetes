@@ -27,6 +27,7 @@ from DayBetes_food.services.intake_event import (
     resolve_target_event,
 )
 from DayBetes_food.database.queries import (
+    find_eaten_meal_near,
     get_logging_prefs,
     create_portion_detail,
     get_catalog_item,
@@ -68,6 +69,7 @@ from DayBetes_food.components.food.fridge import FridgeListOob
 from DayBetes_food.components.modal import ModalFormError
 from DayBetes_food.components.food.food_list import eaten_meal_label
 from DayBetes_food.components.food.rescue import (
+    MY_FOODS_TAB,
     ROUGH_TAB,
     EatenTarget,
     RescueBody,
@@ -76,7 +78,7 @@ from DayBetes_food.components.food.rescue import (
     RoughForm,
 )
 from DayBetes_food.database.connection import get_connection
-from DayBetes_food.domain.constants import IntakeEventState, LoggingField, MealType, SystemTag
+from DayBetes_food.domain.constants import IntakeEventState, LoggingField, LoggingMode, MealType, SystemTag
 from DayBetes_food.domain.intake_event import ROUGH_CARBS_MAX_G, IntakeEventCreate, IntakeEventUpdate, RoughMealCreate
 from DayBetes_food.domain.intake_plate import IntakePlateCreate
 from DayBetes_food.domain.recipe import recipe_total_grams
@@ -158,11 +160,29 @@ def _create_rescue_meal(connection, user_id: int, meal_type: MealType, meal_time
     )
 
 
+def _rescue_tab(kind: str, rough: bool = False) -> SystemTag | None:
+    """The food tab of the pop-up: a system tag, Rescue by default, or None for
+    `My foods` of the quick mode (frontend §9.27).
+
+    Raises:
+        ValidationError: a value outside the closed set.
+    """
+    if kind == MY_FOODS_TAB:
+        return None
+    return (None if rough else parse_enum(SystemTag, kind, field="kind")) or SystemTag.RESCUE
+
+
+# What the quick mode logs this close to an eaten meal of the same type joins it,
+# so History does not fill up with one-food meals (frontend §9.27).
+QUICK_JOIN_MINUTES = 30
+
+
 def setup_adding_routes(rt):
 
     @rt("/food/rescue/form")
-    def get(request: Request, kind: str = "", eaten_event_id: str = "", plate_id: str = ""):
-        """`eaten_event_id` is the meal of the history mode: what is logged goes to it (§9.14)."""
+    def get(request: Request, kind: str = "", eaten_event_id: str = "", plate_id: str = "", inline: str = ""):
+        """`eaten_event_id` is the meal of the history mode: what is logged goes to it (§9.14).
+        `inline` is the body for the Food page of the quick mode (frontend §9.27)."""
         if request.headers.get("HX-Request") != "true":
             return HTMLResponse(status_code=403)
         user_id = get_current_user_id()
@@ -172,22 +192,25 @@ def setup_adding_routes(rt):
         # starts on Rescue (§9.6).
         rough = kind == ROUGH_TAB
         try:
-            tab = (None if rough else parse_enum(SystemTag, kind, field="kind")) or SystemTag.RESCUE
+            tab = _rescue_tab(kind, rough)
             eaten_id = parse_optional_id(eaten_event_id, "meal")
         except ValidationError as error:
             return app_error_response(request, error, str(error))
+        now = local_now()
         # The initial food list travels with the form: a single response,
         # so the pop-up opens complete instead of growing twice (§9.6).
         with get_connection() as connection:
             rows = get_rescue_entries_suggestions(connection, int(user_id), tab, search="", limit=30)
             event = get_eaten_meal(connection, int(user_id), eaten_id)
+            quick = get_logging_prefs(connection, int(user_id)).mode is LoggingMode.QUICK
+            my_meal_type = meal_type_for_time(connection, int(user_id), now.time()) if quick else None
         if eaten_id and event is None:
             return app_error_response(request, NotFoundError, "That meal is not in your history.")
-        now = local_now()
         return render_fragment(
             RescueBody(
                 now.strftime("%Y-%m-%d"), now.strftime("%H:%M"), rows, tab, rough=rough,
                 target=_eaten_target(event, plate_id) if event else None,
+                quick=quick, inline=inline == "true", my_meal_type=my_meal_type,
             )
         )
 
@@ -199,7 +222,7 @@ def setup_adding_routes(rt):
         if not user_id:
             return app_error_response(request, AuthenticationError, "Your session has expired.")
         try:
-            tab = parse_enum(SystemTag, kind, field="kind") or SystemTag.RESCUE
+            tab = _rescue_tab(kind)
         except ValidationError as error:
             return app_error_response(request, error, str(error))
         search = (q or "").strip()
@@ -227,10 +250,11 @@ def setup_adding_routes(rt):
                     return app_error_response(request, NotFoundError, "Food not found.")
                 return render_fragment(RescueLine(kind.value, base.id, base.name, base.serving_g))
             item = _get_rescue_food(connection, int(user_id), PortionOrigin(kind.value), entry_id)
+            prefs = get_logging_prefs(connection, int(user_id))
         if item is None:
             return app_error_response(request, NotFoundError, "Food not found.")
         return render_fragment(
-            RescueLine(kind.value, int(item.id), item.name, item.default_portion, is_fruit=_is_fruit(item))
+            RescueLine(kind.value, int(item.id), item.name, item.default_portion, is_fruit=_is_fruit(item), prefs=prefs)
         )
 
     @rt("/food/rescue/log")
@@ -333,6 +357,14 @@ def setup_adding_routes(rt):
                     return _rescue_error("Each amount must be greater than 0 g and at most 100000 g.")
                 portions.append((origin, origin_id, grams, {**portion_defaults(item, get_logging_prefs(connection, int(user_id))), "ripeness": ripeness}))
 
+            joined = False
+            if not eaten_id and meal_type is not MealType.RESCUE:
+                # A rescue is always its own meal: each one treats a low (§9.6).
+                if get_logging_prefs(connection, int(user_id)).mode is LoggingMode.QUICK:
+                    eaten_id = find_eaten_meal_near(
+                        connection, int(user_id), meal_type, meal_time, QUICK_JOIN_MINUTES
+                    )
+                    joined = eaten_id is not None
             try:
                 with connection.transaction():
                     if eaten_id:
@@ -378,6 +410,8 @@ def setup_adding_routes(rt):
             except ValidationError:
                 return _rescue_error("The total amount must be at most 100000 g.")
         detail = {"eaten": True} if eaten_id else {"meal_type": meal_type.value}
+        if joined:
+            detail["meal_type"] = meal_type.value
         return HTMLResponse("", headers={"HX-Trigger": json.dumps({"rescueRegistered": detail})})
 
     @rt("/food/rescue/rough")

@@ -133,6 +133,12 @@ class LoggingPrefs:
         is visible, None ("not said") when it is hidden (frontend §9.27)."""
         return default if field in self.visible else None
 
+    @property
+    def folds(self) -> bool:
+        """Whether hidden fields go into `More detail`: only in `meals`. In
+        `quick` what is drawn is all there is (frontend §9.27)."""
+        return self.mode is LoggingMode.MEALS
+
     def hidden(self, fields) -> tuple[LoggingField, ...]:
         """The given fields that are not visible, in their order: what goes in
         `More detail`."""

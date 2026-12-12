@@ -197,9 +197,9 @@ def _group(title: str, *rows):
     return DetailGroup(title, *rows) if rows else None
 
 
-def _form_more_detail(extra: list):
+def _form_more_detail(extra: list, prefs: LoggingPrefs):
     """`More detail` at the end of a form (frontend §9.27)."""
-    return MoreDetail(*extra, cls="web_container relative w-full p-4")
+    return MoreDetail(*extra, cls="web_container relative w-full p-4", fold=prefs.folds)
 
 
 def _values_from_footer(
@@ -710,7 +710,7 @@ def CreateCatalogPage(
         _catalog_label(data, label_mode, prefs=prefs, extra=extra),
         *([P(alcohol_source_note, cls="text-xs text-gray-600 px-1 -mt-2")] if alcohol_source_note else []),
         _catalog_details(data, initial_barcode, details_open, prefs, extra),
-        _form_more_detail(extra),
+        _form_more_detail(extra, prefs),
         _favorite_row(data.get("favorite", True) is not False),
         _form_submit("Create food"),
         hx_post="/food/create/catalog",
@@ -768,7 +768,7 @@ def CreateManualPage(
         Div(P(note, cls="text-xs text-gray-700"), cls="web_container w-full px-4 py-3") if note else None,
         _manual_label(data, label_mode, prefs=prefs, extra=extra),
         _manual_details(data, details_open, "manual_description", prefs, extra),
-        _form_more_detail(extra),
+        _form_more_detail(extra, prefs),
         _favorite_row(data.get("favorite", True) is not False),
         _form_submit("Create dish"),
         Script(src=asset_busted("/js/manual_intake_form.js"), defer="defer"),
@@ -842,7 +842,7 @@ def QuickAddPage(
                 extras=_caffeine_alcohol(prefs=prefs, extra=extra),
             ),
             _optional_section("Notes", "Anything worth remembering, optional", notes_here),
-            _form_more_detail(extra),
+            _form_more_detail(extra, prefs),
             _form_submit("Add to meal", **{"hx-disabled-elt": "this"}),
             cls="order-3 w-full flex flex-col gap-4",
         ),
@@ -1232,7 +1232,7 @@ def EditCatalogPage(
         _edit_return_input(return_to),
         _catalog_label(entry, label_mode, named=True, prefs=prefs, extra=extra),
         _catalog_details(entry, _text(entry, "barcode"), details_open, prefs, extra),
-        _form_more_detail(extra),
+        _form_more_detail(extra, prefs),
         _edit_actions(back_path),
         hx_post=f"/food/edit/catalog/{entry['id']}",
         hx_target=f"#{result_id}",
@@ -1277,7 +1277,7 @@ def EditManualPage(
             entry, label_mode, named=True, mode_id=f"edit_manual_{entry['id']}_nutrient_mode", prefs=prefs, extra=extra
         ),
         _manual_details(entry, details_open, "edit_manual_description", prefs, extra),
-        _form_more_detail(extra),
+        _form_more_detail(extra, prefs),
         _edit_actions(back_path),
         Script(src=asset_busted("/js/manual_intake_form.js"), defer="defer"),
         hx_post=f"/food/edit/manual_intake/{entry['id']}",

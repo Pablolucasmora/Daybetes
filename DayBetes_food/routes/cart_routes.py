@@ -20,6 +20,7 @@ import math
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import (
     get_logging_prefs,
+    has_planned_intake_events,
     get_rescue_entries_suggestions,
     search_ciqual_foods,
     search_off_products,
@@ -57,6 +58,7 @@ from DayBetes_food.database.queries import (
 )
 from DayBetes_food.domain.constants import (
     CLEAR,
+    LoggingMode,
     PathId,
     PortionDestination,
     PortionOrigin,
@@ -465,6 +467,21 @@ def setup_cart_routes(rt):
         with get_connection() as connection:
             content = _load_cart_main(connection)
         return render_page(req, content, show_cart=False)
+
+    @rt("/cart/visibility")
+    def get(request: Request):
+        """Whether the cart button shows on every page (frontend §9.27): in the
+        quick mode only while a meal is left in the cart. No body: the answer
+        travels in HX-Trigger (static/js/cart_button.js)."""
+        if request.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        user_id = get_current_user_id()
+        if not user_id:
+            return HTMLResponse(status_code=401)
+        with get_connection() as connection:
+            quick = get_logging_prefs(connection, int(user_id)).mode is LoggingMode.QUICK
+            hidden = quick and not has_planned_intake_events(connection, int(user_id))
+        return HTMLResponse("", headers={"HX-Trigger": json.dumps({"cartVisibility": {"hidden": hidden}})})
 
     @rt("/cart/event/{event_id}/meal_hour")
     def post(request: Request, event_id: PathId, meal_hour: str = "", meal_date: str = ""):
