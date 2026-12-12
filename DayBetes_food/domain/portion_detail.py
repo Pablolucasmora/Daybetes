@@ -75,6 +75,51 @@ CONSERVATION_CATEGORIES = frozenset(
 )
 
 
+# What each food asks for (study_conventions.md §2.1, "Qué se pide en cada
+# alimento", decision of the user of 2026-12-12; call with Serafín Murillo of
+# 2026-12-02): cooking only changes the glucose in starchy foods, so only they
+# ask for it. Foods with no preparation never carry cooking or conservation;
+# the rest (protein foods, vegetables, fruit, oils) may have one set by hand.
+COOKING_ASKED_CATEGORIES = frozenset(
+    {FoodCategory.CEREALS.value, FoodCategory.TUBERS.value, FoodCategory.LEGUMES.value}
+)
+# A vegetable this rich in carbs is starchy too: corn, peas.
+STARCHY_VEGETABLE_MIN_CARBS_100G = 10.0
+NO_PREPARATION_CATEGORIES = frozenset(
+    {
+        FoodCategory.BEVERAGES.value,
+        FoodCategory.CONDIMENTS.value,
+        FoodCategory.SAUCES.value,
+        FoodCategory.SUPPLEMENTS.value,
+        FoodCategory.SWEETS.value,
+    }
+)
+# Oil is a condiment, but frying with it may be worth marking: optional.
+COOKING_OPTIONAL_SUBTYPES = frozenset({"oil"})
+
+
+def cooking_applies(origin: PortionOrigin, category: str | None, subtype: str | None) -> bool:
+    """Whether a portion of this food can carry a cooking or a conservation at
+    all: not a catalog food with no preparation (a coffee, soy sauce), unless it
+    is an oil."""
+    if origin is not PortionOrigin.CATALOG or category not in NO_PREPARATION_CATEGORIES:
+        return True
+    return (subtype or "").strip().lower() in COOKING_OPTIONAL_SUBTYPES
+
+
+def cooking_asked(origin: PortionOrigin, category: str | None, carbs_100g: float | None) -> bool:
+    """Whether the preparation to confirm asks for the cooking: dishes, starchy
+    categories, starchy vegetables, and a catalog food with no category, as
+    before the levels."""
+    if origin is not PortionOrigin.CATALOG or category is None or category in COOKING_ASKED_CATEGORIES:
+        return True
+    return (
+        category == FoodCategory.VEGETABLES.value
+        and carbs_100g is not None
+        and float(carbs_100g) >= STARCHY_VEGETABLE_MIN_CARBS_100G
+    )
+
+
 def conservation_applies(origin: PortionOrigin, category: str | None) -> bool:
     """Whether a portion of this food carries a conservation: any dish, or a
     catalog food of a starchy category or fruit."""
@@ -471,6 +516,7 @@ class PreparationFood:
     origin_id: int
     subtype: str | None
     category: str | None
+    carbs_100g: float | None = None  # a starchy vegetable asks for its cooking
 
 
 def preparation_levels(food: PreparationFood) -> list[tuple[str, str]]:
@@ -509,7 +555,8 @@ def missing_preparation_fields(portion) -> tuple[str, ...]:
     (§7.1); none for a quick add, which has no food to suggest from."""
     if portion.destination is not PortionDestination.INTAKE_EVENT or portion.source.is_quick_add:
         return ()
-    return tuple(name for name in preparation_to_confirm_fields(portion.origin, portion.source.category) if getattr(portion, name) is None)
+    fields = preparation_to_confirm_fields(portion.origin, portion.source.category, portion.source.carbs_100g)
+    return tuple(name for name in fields if getattr(portion, name) is None)
 
 
 def missing_recipe_preparation_fields(portion) -> tuple[str, ...]:
@@ -517,12 +564,18 @@ def missing_recipe_preparation_fields(portion) -> tuple[str, ...]:
     them too (frontend_conventions.md §9.7)."""
     if portion.destination is not PortionDestination.RECIPE or portion.source.is_quick_add:
         return ()
-    return tuple(name for name in preparation_to_confirm_fields(portion.origin, portion.source.category) if getattr(portion, name) is None)
+    fields = preparation_to_confirm_fields(portion.origin, portion.source.category, portion.source.carbs_100g)
+    return tuple(name for name in fields if getattr(portion, name) is None)
 
 
-def preparation_to_confirm_fields(origin: PortionOrigin, category: str | None) -> tuple[str, ...]:
+def preparation_to_confirm_fields(
+    origin: PortionOrigin, category: str | None, carbs_100g: float | None = None
+) -> tuple[str, ...]:
     """The fields of the preparation to confirm that a food asks for: cooking
-    always, conservation only where it applies (`conservation_applies`)."""
-    return tuple(
-        name for name in PREPARATION_TO_CONFIRM_FIELDS if name != "conservation" or conservation_applies(origin, category)
-    )
+    where it is asked (`cooking_asked`), conservation where it applies
+    (`conservation_applies`). A fruit asks for its conservation only."""
+    asked = {
+        "cooking": cooking_asked(origin, category, carbs_100g),
+        "conservation": conservation_applies(origin, category),
+    }
+    return tuple(name for name in PREPARATION_TO_CONFIRM_FIELDS if asked[name])
