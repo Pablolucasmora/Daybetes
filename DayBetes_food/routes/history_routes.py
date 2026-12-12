@@ -24,6 +24,7 @@ from DayBetes_food.components.modal import open_modal_js
 from DayBetes_food.components.ui import render_fragment, render_page
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import (
+    get_logging_prefs,
     archive_intake_event,
     update_rough_intake_event,
     get_history_chart,
@@ -176,6 +177,7 @@ def setup_history_routes(rt):
                 preparation=cart_preparation_to_confirm(connection, int(user_id), portions),
                 injections=list_insulin_injections_for_event(connection, int(user_id), event_id),
                 doses=doses,
+                prefs=get_logging_prefs(connection, int(user_id)),
             )
         return render_page(request, history_meal_page(card, event_day(event), plate_id, event_id, event.is_rough))
 

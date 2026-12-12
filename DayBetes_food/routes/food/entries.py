@@ -11,6 +11,7 @@ from DayBetes_food.http_errors import app_error_response, request_id
 from DayBetes_food.config import ASSISTANT_ENABLED
 from DayBetes_food.domain.assistant import DRAFT_MACROS_SOURCE
 from DayBetes_food.domain.food_entry import EDIT_RETURN_REVIEW, edit_return_path, parse_edit_return
+from DayBetes_food.domain.logging_fields import SHOW_ALL
 from DayBetes_food.services.eaten_meal import after_eaten_add, resolve_add_target
 from DayBetes_food.services.intake_event import add_quick_add_to_meal
 from DayBetes_food.database.queries import (
@@ -38,6 +39,7 @@ from DayBetes_food.database.queries import (
     get_subtype_suggestions,
     get_manual_origin_suggestions,
     get_label_mode,
+    get_logging_prefs,
     set_label_mode,
     list_planned_intake_events,
 )
@@ -194,6 +196,7 @@ def setup_entries_routes(rt):
             brands = get_food_brand_suggestions(connection, search="", limit=500)
             subtypes = get_subtype_suggestions(connection, search="", limit=500)
             label_mode = get_label_mode(connection, int(user_id)) if user_id else LabelMode.FIELDS
+            logging_prefs = get_logging_prefs(connection, int(user_id)) if user_id else SHOW_ALL
         if valid_barcode and prefill is None and off_notice is None and not existing_item_id:
             off_notice = "Product not found. You can fill the form by hand."
         prefill_view = _prefill_view(prefill, valid_barcode, prefill_source_id) if prefill else {"barcode": clean}
@@ -237,6 +240,7 @@ def setup_entries_routes(rt):
                 # typed in another create form (frontend §9.11).
                 draft_key=f"assistant_{draft_message_id}_{assistant_tool}" if food_draft else None,
                 label_mode=label_mode,
+                prefs=logging_prefs,
                 replace_portion=replaced_portion_id,
             ),
             show_cart=False,
@@ -259,6 +263,7 @@ def setup_entries_routes(rt):
             subtypes = get_subtype_suggestions(connection, search="", limit=500)
             origins = get_manual_origin_suggestions(connection, int(user_id), limit=500)
             label_mode = get_label_mode(connection, int(user_id))
+            logging_prefs = get_logging_prefs(connection, int(user_id))
         if prefill and prefill.get("subtype"):
             prefill["subtype"] = _closest_option(prefill["subtype"], subtypes)
             prefill["subtype_is_new"] = prefill["subtype"] not in subtypes
@@ -271,6 +276,7 @@ def setup_entries_routes(rt):
                 return_to_assistant=conversation_id,
                 draft_key=f"assistant_{draft_message_id}_{assistant_tool}" if prefill else None,
                 label_mode=label_mode,
+                prefs=logging_prefs,
             ),
             show_cart=False,
         )
@@ -476,6 +482,7 @@ def setup_entries_routes(rt):
                         subtype_options=subtypes,
                         return_to=parse_edit_return(return_to),
                         label_mode=get_label_mode(connection, int(user_id)),
+                        prefs=get_logging_prefs(connection, int(user_id)),
                     ),
                     show_cart=False,
                 )
@@ -498,6 +505,7 @@ def setup_entries_routes(rt):
                         origin_options=origins,
                         return_to=parse_edit_return(return_to),
                         label_mode=get_label_mode(connection, int(user_id)),
+                        prefs=get_logging_prefs(connection, int(user_id)),
                     ),
                     show_cart=False,
                 )
@@ -1034,9 +1042,10 @@ def setup_entries_routes(rt):
             )
             origins = get_manual_origin_suggestions(connection, int(user_id), limit=500)
             label_mode = get_label_mode(connection, int(user_id))
+            logging_prefs = get_logging_prefs(connection, int(user_id))
         return render_page(
             request,
-            QuickAddPage(events, plate_options, selected_plate_id, origins, label_mode=label_mode),
+            QuickAddPage(events, plate_options, selected_plate_id, origins, label_mode=label_mode, prefs=logging_prefs),
             show_cart=False,
         )
 

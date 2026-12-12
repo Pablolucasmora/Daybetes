@@ -19,6 +19,8 @@ from DayBetes_food.components.ui import render_fragment, render_page
 import math
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import (
+    get_logging_prefs,
+    has_planned_intake_events,
     get_rescue_entries_suggestions,
     search_ciqual_foods,
     search_off_products,
@@ -56,6 +58,7 @@ from DayBetes_food.database.queries import (
 )
 from DayBetes_food.domain.constants import (
     CLEAR,
+    LoggingMode,
     PathId,
     PortionDestination,
     PortionOrigin,
@@ -192,6 +195,7 @@ def _load_cart_main(connection):
         rapid_pens=list_open_insulin_pens(connection, int(user_id), InsulinType.RAPID),
         brands=list_insulin_brands(connection, int(user_id)),
         preparation=_preparation_to_confirm(connection, int(user_id), portions_by_event),
+        prefs=get_logging_prefs(connection, int(user_id)),
     )
 
 
@@ -215,7 +219,8 @@ def _events_list_response(connection, user_id: int):
     events, portions_by_event, plates_by_event = _load_events_and_portions(connection, user_id)
     rapid_pens = list_open_insulin_pens(connection, user_id, InsulinType.RAPID)
     preparation = _preparation_to_confirm(connection, user_id, portions_by_event)
-    return render_fragment(cart_events_list(events, portions_by_event, plates_by_event, rapid_pens, preparation))
+    prefs = get_logging_prefs(connection, user_id)
+    return render_fragment(cart_events_list(events, portions_by_event, plates_by_event, rapid_pens, preparation, prefs))
 
 
 def _card_response(request: Request, connection, user_id: int, event_id: int):
@@ -236,7 +241,8 @@ def _card_response(request: Request, connection, user_id: int, event_id: int):
     if event.state is IntakeEventState.CONSUMED:
         injections = list_insulin_injections_for_event(connection, user_id, event_id)
         doses = load_meal_doses(connection, user_id, event_id, event.meal_time, current_timezone())
-    return render_fragment(CartCard(event, portions, plates, rapid_pens, preparation, injections, doses))
+    prefs = get_logging_prefs(connection, user_id)
+    return render_fragment(CartCard(event, portions, plates, rapid_pens, preparation, injections, doses, prefs))
 
 
 def _removal_response(connection, user_id: int):
@@ -461,6 +467,21 @@ def setup_cart_routes(rt):
         with get_connection() as connection:
             content = _load_cart_main(connection)
         return render_page(req, content, show_cart=False)
+
+    @rt("/cart/visibility")
+    def get(request: Request):
+        """Whether the cart button shows on every page (frontend §9.27): in the
+        quick mode only while a meal is left in the cart. No body: the answer
+        travels in HX-Trigger (static/js/cart_button.js)."""
+        if request.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        user_id = get_current_user_id()
+        if not user_id:
+            return HTMLResponse(status_code=401)
+        with get_connection() as connection:
+            quick = get_logging_prefs(connection, int(user_id)).mode is LoggingMode.QUICK
+            hidden = quick and not has_planned_intake_events(connection, int(user_id))
+        return HTMLResponse("", headers={"HX-Trigger": json.dumps({"cartVisibility": {"hidden": hidden}})})
 
     @rt("/cart/event/{event_id}/meal_hour")
     def post(request: Request, event_id: PathId, meal_hour: str = "", meal_date: str = ""):

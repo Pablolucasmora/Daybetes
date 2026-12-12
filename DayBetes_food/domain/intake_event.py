@@ -83,7 +83,7 @@ class IntakeEventRead:
     name: str | None
     meal_time: datetime | None
     timezone_at_event: str
-    eating_out: bool
+    eating_out: bool | None  # None = not said: hidden when the meal was made (frontend §9.27)
     insulin_dose: bool
     injection_zone: InjectionZone | None
     ingested_amount: float | None
@@ -117,6 +117,9 @@ class IntakeEventCreate:
     meal_type: MealType | None = None
     name: str | None = None
     meal_time: datetime | None = None
+    # `Eating out` starts at "no" when the user shows it and at None ("not
+    # said") when it is hidden: LoggingPrefs.initial (frontend §9.27).
+    eating_out: bool | None = False
 
 
 @dataclass(frozen=True)

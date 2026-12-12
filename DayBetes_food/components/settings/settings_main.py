@@ -2,6 +2,7 @@ from fasthtml.common import *
 from DayBetes_food.components.data_sources import ciqual_attribution, off_attribution
 from DayBetes_food.components.navigation import back_js
 from DayBetes_food.components.settings.subpage import SUBPAGE_CLS, SubpageHeader
+from DayBetes_food.components.settings.logging_settings import logging_settings_block
 from DayBetes_food.components.injection_zone import (
     INJECTION_ZONE_IMAGE_BY_ZONE,
     injection_zone_image,
@@ -246,10 +247,11 @@ def insulin_threshold_block(min_carbs: int):
     )
 
 
-def meals_settings_page(min_carbs: int, overrides: dict):
+def meals_settings_page(min_carbs: int, overrides: dict, logging_prefs):
     """Settings > Meals (frontend_conventions.md §9.21): what decides how a meal is
-    born and filled. `overrides` are the user's own meal type slots
-    (get_meal_type_schedule), the rest take the default."""
+    born and filled, starting with how much the user logs (§9.27). `overrides`
+    are the user's own meal type slots (get_meal_type_schedule), the rest take
+    the default."""
     rows = [
         meal_type_schedule_row(
             meal_type,
@@ -260,6 +262,7 @@ def meals_settings_page(min_carbs: int, overrides: dict):
     ]
     return Div(
         SubpageHeader("Meals"),
+        logging_settings_block(logging_prefs),
         insulin_threshold_block(min_carbs),
         Div(
             P("Meal type schedule", cls="web_section_label"),

@@ -25,6 +25,12 @@
     return document.getElementById(id);
   }
 
+  // The same body on the Food page of the quick mode (frontend §9.27).
+  function isInline() {
+    var body = byId("rescue_modal_body");
+    return !!(body && body.hasAttribute("data-rescue-inline"));
+  }
+
   function lineCount() {
     var lines = byId("rescue_lines");
     return lines ? lines.querySelectorAll("[data-rescue-line]").length : 0;
@@ -292,6 +298,17 @@
       stepAmount(step);
       return;
     }
+    // Clear, on the Food page of the quick mode (frontend §9.27): no lines left.
+    if (target.closest("[data-rescue-clear]")) {
+      var all = byId("rescue_lines");
+      if (all) all.innerHTML = "";
+      var error = byId("rescue_form_error");
+      if (error) error.innerHTML = "";
+      clearSearch();
+      showPicker();
+      refresh();
+      return;
+    }
     if (target.closest("#rescue_add_another")) {
       animateCardHeight(function () {
         byId("rescue_add_another").classList.add("hidden");
@@ -330,8 +347,9 @@
     } else if (target.id === "rescue_modal_body") {
       // The form arrived complete (with its food list): only now does the
       // pop-up open, in one animation instead of growing as parts arrive.
+      // On the Food page of the quick mode it is not a pop-up (§9.27).
       refresh();
-      if (window.dbOpenModal) window.dbOpenModal(MODAL_ID);
+      if (!isInline() && window.dbOpenModal) window.dbOpenModal(MODAL_ID);
     }
   });
 
@@ -358,7 +376,20 @@
     var detail = event && event.detail ? event.detail : null;
     var isRescue = !detail || !detail.meal_type || detail.meal_type === "rescue";
     var notice = detail && detail.eaten ? "Added to the meal" : detail && detail.rough ? "Rough meal registered" : isRescue ? "Rescue registered" : "Meal registered";
-    if (window.dbCloseModal) window.dbCloseModal(MODAL_ID);
+    if (isInline()) {
+      // On the page it stays open, empty again, on the tab it was on.
+      var body = byId("rescue_modal_body");
+      var kind = byId("rescue_kind_input");
+      var tab = detail && detail.rough ? "rough" : kind ? kind.value : "";
+      if (window.htmx) {
+        window.htmx.ajax("GET", "/food/rescue/form?inline=true&kind=" + encodeURIComponent(tab), {
+          target: body,
+          swap: "innerHTML",
+        });
+      }
+    } else if (window.dbCloseModal) {
+      window.dbCloseModal(MODAL_ID);
+    }
     if (window.dbShowAppNotice) window.dbShowAppNotice(notice);
   });
 })();

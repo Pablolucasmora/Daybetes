@@ -75,9 +75,11 @@ def get_subtype_label(connection, subtype: str) -> str | None:
 
 
 def get_rescue_entries_suggestions(
-    connection, user_id: int, kind: SystemTag = SystemTag.RESCUE, search: str = "", limit: int = 50
+    connection, user_id: int, kind: SystemTag | None = SystemTag.RESCUE, search: str = "", limit: int = 50
 ) -> list[dict]:
     """Foods offered by a tab of the quick log pop-up (frontend_conventions.md §9.6).
+    `kind=None` is `My foods` of the quick mode (frontend §9.27): no tag, and
+    what the user ate in a meal of any type.
 
     A food is suggested in the tab of `kind` if this user put that system tag
     on it or already ate it in a meal of the tab's type (rescue or exercise).
@@ -92,8 +94,8 @@ def get_rescue_entries_suggestions(
     term = normalize_search_text(search)
     params = {
         "visibility_user_id": user_id,
-        "system_key": kind.value,
-        "meal_type": SYSTEM_TAG_MEAL_TYPE[kind].value,
+        "system_key": kind.value if kind is not None else None,
+        "meal_type": SYSTEM_TAG_MEAL_TYPE[kind].value if kind is not None else None,
         "q": term,
         "q_like": f"%{_escape_like(term)}%",
         "limit": max(1, min(int(limit or 50), 200)),
@@ -107,7 +109,7 @@ def get_rescue_entries_suggestions(
             FROM portion_detail pd
             INNER JOIN intake_event ie ON ie.id = pd.intake_event_id
             WHERE ie.users_id = %(visibility_user_id)s
-              AND ie.meal_type = %(meal_type)s
+              AND (%(meal_type)s::text IS NULL OR ie.meal_type = %(meal_type)s)
               AND ie.deleted_at IS NULL
               -- What went in as a base recipe was the recipe, not each ingredient.
               AND pd.recipe_group IS NULL
@@ -118,7 +120,7 @@ def get_rescue_entries_suggestions(
             FROM portion_detail pd
             INNER JOIN intake_event ie ON ie.id = pd.intake_event_id
             WHERE ie.users_id = %(visibility_user_id)s
-              AND ie.meal_type = %(meal_type)s
+              AND (%(meal_type)s::text IS NULL OR ie.meal_type = %(meal_type)s)
               AND ie.deleted_at IS NULL
               AND pd.recipe_group IS NOT NULL
             GROUP BY pd.recipe_group

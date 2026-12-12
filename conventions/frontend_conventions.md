@@ -49,6 +49,8 @@ Los inputs cuyo control visual lo dibuja el navegador (`type="time"`, `type="dat
   ```
 
   Se usa `behavior: 'auto'` (salto inmediato, sin animación): el scroll se reposiciona antes de que llegue el contenido nuevo, y una animación suave aquí solo se percibe como un rebote.
+- **Red común** (decisión del usuario del 2026-12-12, tras ver páginas que llegaban desplazadas): además del reset del botón, `static/js/navigation.js` pone el scroll arriba justo antes de pintar cualquier página nueva en `#main_content` (`htmx:beforeSwap` de un `GET`), venga de un botón, de un `HX-Location`, de `dbBack` o de un script. Así ninguna navegación depende de que su botón lleve el reset. Lo que la página hace al llegar va después y se respeta (DiaBot en su último turno, el carrito desde DiaBot). Las copias que restaura Atrás del navegador no pasan por ahí.
+- **Cambiar de día en History cuenta como cambiar de página** (misma decisión): aunque solo se cambia el bloque del día (§9.14), el día nuevo empieza arriba, y otra vez cuando termina de asentarse, por si sus tarjetas crecen al llegar (las comidas probables). Un refresco del mismo día, como el de una importación, no mueve el scroll.
 - **Formularios de crear y editar** (decisión del usuario del 2026-11-28). Además del reset del botón, una página de formulario (`_form_page_shell`, que lleva `data-form-page`) se pone arriba en cuanto está en `#main_content`, sea cual sea el camino por el que se llegó: un botón sin su reset, una redirección, DiaBot o Atrás (`static/js/navigation.js`, tras `htmx:afterSettle` y `htmx:historyRestore`). Un refresco parcial dentro del formulario, como el mensaje de un error, no la mueve.
 - La regla también cubre los botones de vuelta ("Back", "Back to recipe", "Cancel"), no solo los de ida: volver a una página es cambiar de página.
 - **Qué hace un botón de vuelta** (decisión 2026-10-10). "Back" significa "la página de la que vengo", así que **retrocede en el historial** y nunca abre la página como una entrada nueva. Abrir el detalle como entrada nueva desde la edición hacía que las dos páginas se devolvieran la una a la otra (editar → Back → detalle → Back → editar).
@@ -868,7 +870,7 @@ Para repasar un día ya comido y corregir lo que haga falta sin que la página p
 - **Elegir la gráfica** (decisión del usuario del 2026-11-28). Arriba a la derecha de la tarjeta, tres píldoras pequeñas, la elegida en tinta (§9.11): `Bars` (la de arriba, por defecto), `Ring` y `Stacked`. Tocar una la guarda al momento en la cuenta (`users.history_chart`, `bars`, `ring` o `stacked`) y repinta solo la tarjeta del día abierto; la elegida se queda en todos los días y en todos los dispositivos hasta que se cambie. Las tres usan los mismos datos, colores y media:
   - `Ring`: un anillo con el porcentaje de energía de cada macro y las kcal en el centro; al lado, cada macro con sus gramos y, debajo en gris, su media (`avg 180 g`).
   - `Stacked`: las kcal grandes con la media al lado (`avg 1,920`), una sola barra partida por el porcentaje de energía y, debajo, los gramos de cada macro con su media.
-- **Peso** (decisiones del usuario del 2026-12-03). Entre la cabecera y la gráfica del día, todos los días, una fila con el mismo contenedor que la gráfica (`web_container`, `components/history/weight_trend.py`): `WEIGHT`, el peso de ese día, una línea pequeña en gris de los 30 días hasta él y `›`. Si ese día no hubo peso, el que le corresponde en la línea con `≈` delante (`≈ 73.6 kg`): la interpolación lineal entre el peso anterior y el siguiente o, en los extremos, el más cercano. Sin ningún peso, `—`. Tocarla abre un pop-up (`ModalLayer`, §8) con la gráfica de los pesos hasta ese día: una línea suave en tinta sobre un degradado `ice`, con el último punto marcado, la fecha de inicio, el mínimo y el máximo, y arriba el cambio del rango (`−0.3 kg in 30 days`). Debajo, cuatro píldoras `7D`, `30D` (por defecto), `90D` y `All` (decisión del usuario del 2026-12-10: desde el primer peso, incluidos los importados de Apple Salud; `+4.0 kg since 3 Feb 2025`). Un día con un peso apuntado en la app y otro importado enseña el de la app. Cada punto es el último peso de su día local, colocado por su fecha, así que los huecos se ven. Las tres gráficas llegan con la página y se cambian con CSS, sin petición.
+- **Peso** (decisiones del usuario del 2026-12-03). Entre la cabecera y la gráfica del día, todos los días, una fila con el mismo contenedor que la gráfica (`web_container`, `components/history/weight_trend.py`): `WEIGHT`, el peso de ese día, una línea pequeña en gris de los 30 días hasta él y `›`. Si ese día no hubo peso, el que le corresponde en la línea con `≈` delante (`≈ 73.6 kg`): la interpolación lineal entre el peso anterior y el siguiente o, en los extremos, el más cercano. Sin ningún peso, `—`. Tocarla abre un pop-up (`ModalLayer`, §8) con la gráfica de los pesos hasta ese día: una línea suave en tinta sobre un degradado `ice`, con el último punto marcado, la fecha de inicio, el mínimo y el máximo, y arriba el cambio del rango (`−0.3 kg in 30 days`). Debajo, cuatro píldoras `7D`, `30D` (por defecto), `90D` y `All` (decisión del usuario del 2026-12-10: desde el primer peso, incluidos los importados de Apple Salud; `+4.0 kg since 3 Feb 2025`). Un día con un peso apuntado en la app y otro importado enseña el de la app. Cada punto es el último peso de su día local, colocado por su fecha, así que los huecos se ven. Las tres gráficas llegan con la página y se cambian con CSS, sin petición. **La línea siempre avanza en el tiempo y no se pasa de los pesos** (decisión del usuario del 2026-12-12): es una cúbica monótona (Fritsch-Carlson), porque la curva anterior (Catmull-Rom) se doblaba hacia atrás cuando los días estaban desigualmente separados. **Al tocarla o pasar el dedo** sale, como en la de glucosa, el peso más cercano con su día (`73.4 kg · 3 Dec`) y su punto (`static/js/weight_chart.js`).
 - **`More`.** Debajo de la gráfica, un `<details>` plegado (§9.1) con el resto de lo que se guarda del día, en filas de nombre y valor agrupadas: *Nutrients* (azúcares, saturadas, fibra, cafeína en mg y alcohol en g), *Insulin* (rápida: unidades y número de bolos; basal: unidades) y *Log* (rescates: cuántos y sus hidratos; y la parte de lo comido que se pesó con báscula, la media de `amount_confidence` de las comidas ponderada por `ingested_amount`). Un valor sin datos se muestra como `—`, nunca como `0` (§6). Una inyección sin unidades cuenta como bolo pero no suma.
 - **Lo del día** (decisión del usuario del 2026-12-09, que sustituye a la lista de solo comidas). Una sola lista en orden de hora con todo lo del día: comidas, inyecciones (§9.24, con las unidades del boli si las hay), lecturas del glucómetro, cambios de sensor y entrenos (§9.25). Va partida por franjas: *Morning* de 06:00 a 13:59, *Afternoon* de 14:00 a 20:59 y *Night* de 21:00 a 05:59, por la hora local de cada cosa. Cada franja es un `<details>` (§9.1) con su etiqueta y un resumen (`2 meals · 3 doses · 1 reading · sensor`); al entrar está abierta solo la de la hora actual, para que no se vea todo seguido. Una franja sin nada no sale. Una inyección del boli dudosa lleva `?`; una posible comprobación (`study_conventions.md` §4.2) lleva la píldora `Real dose?` con `Yes` y `No`, que se responden ahí mismo. Por ahora las filas de inyección, lectura y sensor son solo de lectura; editarlas desde aquí está pendiente (`audit/deuda_pendiente.md`).
 - **Comidas por confirmar** (decisión del usuario del 2026-12-10). Justo encima de esa lista, en un día sin comidas anotadas, la tarjeta de §9.26. No sale en la pestaña `Fitness`.
@@ -978,6 +980,7 @@ Los ajustes se agrupan por lo que el usuario está haciendo cuando le importan, 
 
 `/settings/meals`, desde el botón `Meals` de ajustes, con la cabecera de subpágina (§9.10). De arriba abajo:
 
+- **`How much you log`**: el modo (`Quick` / `With meals`) y, con `With meals`, la lista `What I want to log` con sus tres atajos y los grupos plegados (§9.27). Cada toque se guarda al momento (`POST /settings/meals/logging_mode`, `/logging_preset` y `/logging_field`, este último con el estado pedido, no un "cambiar") y responde con el bloque leído de nuevo, con abierto el grupo que se acaba de tocar; un valor que no es del enum da `422`.
 - **`Insulin by default`**: una frase con un número, `Turn insulin on from [10] g of carbs`, y debajo qué hace (`measurement_conventions.md` §8.2, **Valor automático de `insulin_dose`**). Se guarda al cambiar (`POST /settings/meals/insulin_threshold`, `auto_insulin_min_carbs`, entero de 0 a 100) y responde con el bloque leído de nuevo (§6); un valor fuera de rango da `422` por el canal común (`error_conventions.md` §7.1).
 - **`Meal type schedule`**: las franjas de cada tipo de comida, que antes tenían su propia página (`/settings/meal_type_schedule`, que ya no existe); sus filas y sus rutas de guardar y restablecer no cambian.
 
@@ -1052,6 +1055,69 @@ En un día sin anotar, la app propone a qué horas se comió y el usuario lo con
 - **`How? ›`** abre un pop-up con la regla en palabras y sus números. Si se ha ajustado, desde cuándo, con `Go back`.
 - **Todo contestado**: se pliega en `Meals confirmed`, que se abre para corregir.
 - **Sin culpa.** No cuenta días sin anotar, no los marca en rojo, no insiste y no se acumula. El texto pregunta, no reprocha.
+
+### 9.27 Cuánto apuntar: modo y lista de campos (decisiones del usuario del 2026-12-12)
+
+Cada usuario decide cuánto apunta y la interfaz se adapta. Dónde se guarda: `code_conventions.md` §11.2.21.
+
+**El modo** (`logging_mode`):
+
+- **`quick` (Rápido).** Food sin carrito: la comida sin detalle en grande, el rayito con todos sus tipos y una pestaña con sus alimentos. Elegir un alimento lo guarda al momento. No tiene lista de campos: se ve lo que se ve, sin `More detail`. Cómo es (decisiones del usuario del 2026-12-12):
+  - **La página.** `/food` enseña el cuerpo del pop-up del rayito (§9.6) en la propia página, no en un pop-up: las pestañas son `Rough` (primera y abierta al entrar), las de cada etiqueta de sistema y `My foods` (la última). `My foods` ofrece lo que el usuario ha comido en cualquier tipo de comida, lo más reciente primero, y al buscar, todos los alimentos que ve, con el tipo de comida que toca a esa hora. Sin `×` ni `Cancel`: `Clear` vacía las líneas. Al guardar, el cuerpo vuelve vacío en la misma pestaña y sale el aviso de siempre.
+  - **Un alimento** se elige como en el rayito: añade su línea con la cantidad y se guarda con `Log meal` (o `Log rescue`), varios a la vez si se quiere.
+  - **Lo que se guarda en los 30 minutos siguientes o anteriores a otra comida comida del mismo tipo, con detalle, se añade a esa comida** (a su última tanda), para que History no se llene de comidas de un alimento. Un rescate es siempre su propia comida: cada uno trata una baja. Solo en `quick`.
+  - **La biblioteca** (`Manage my foods`, `/food?library=true`) es la página de Food de siempre, para crear y editar alimentos. Una URL con una vista de Food (`filter`, `search_mode`…) también la abre.
+  - **El carrito** solo se ve mientras quede alguna comida planificada, para poder confirmarla o borrarla. Cada página lo pregunta al cargarse (`GET /cart/visibility`) y de nuevo al cambiar de modo en Settings.
+- **`meals` (Con comidas).** Food con el carrito, que aparece como comida en curso al añadir el primer alimento. Lo que se ve lo decide la lista de abajo.
+
+**La lista "What I want to log"** (solo en `meals`), en Settings. Cada campo tiene una clave, y cada clave pertenece a un grupo. Lo que no está en ningún grupo (`Always`) se ve siempre y no sale en la lista. Vale para la comida (carrito, detalle del histórico, ficha al registrar, líneas del rayito) y para los formularios de alta y edición de alimento, plato y añadido rápido. Las recetas, por ahora, no la usan.
+
+| Grupo | Clave | Campos que controla |
+|---|---|---|
+| `Always` | — | Alimentos, cantidad y unidad, tipo de comida, día y hora, nombre de la comida, insulina (dosis, boli y zona), lo comido al confirmar; en el formulario: nombre, categoría, nutrientes, ración y `Favorite` |
+| `When you ate` | `end_time` | `Meal ended` y `Plate ended` (§7.16) |
+| | `offset` | Offset de la tanda con `Apply all`, offset e hora exacta del ingrediente |
+| | `plates` | `+ Add plate`, nombre de la tanda, `Move` y el selector de tanda al añadir (§7.7) |
+| `How you measured` | `amount_method` | `From` de la porción, `Amount usually from` del alimento, `how measured?` del añadido rápido y `Weighed` de lo comido (§7.14) |
+| | `cooked_weight` | `Weighed cooked` |
+| | `serving_method` | `Serving is` |
+| `Data quality` | `macros_source` | `Values from` |
+| | `macros_confidence` | `How sure` de la etiqueta |
+| `Context` | `eating_out` | `Eating out` |
+| | `preparation` | Cocción, estado final y conservación, la preparación por confirmar y el estado inicial del alimento |
+| | `ripeness` | `Ripeness` |
+| | `notes` | Notas de la comida y descripción del plato o del añadido rápido |
+| `Extra nutrition` | `caffeine_alcohol` | `Caffeine` y `Alcohol` |
+| | `glycemic_index` | Absorción y su `How sure` |
+| | `nutriscore`, `nova`, `yuka` | Las tres puntuaciones |
+| | `cooking_factor` | `Cooking factor` |
+| `Product` | `brand`, `origin`, `subtype`, `barcode` | Marca, origen, subtipo y código de barras |
+
+Las acciones (cambiar el alimento, `Keep part in fridge`, sobras, guardar como receta, borrar) no son campos: siempre están.
+
+**Atajos.** Tres botones marcan la lista de golpe; tocar una casilla la pasa a `Custom`, salvo que la lista quede igual que la de un atajo, que entonces vuelve a marcarse.
+
+- `Minimum`: ninguna clave, solo `Always`.
+- `Normal`: `offset`, `plates`, `amount_method`, `cooked_weight`, `macros_source`, `eating_out`, `preparation`, `notes`, `brand`, `origin` y `caffeine_alcohol`.
+- `All`: todas, que es la interfaz anterior a esta sección.
+
+El reparto de claves en grupos y atajos vive en un único módulo del dominio (`domain/logging_fields.py`) y la interfaz no lo repite. Lo visible es lo del atajo o la lista, más las claves obligatorias del estudio (`REQUIRED_FIELDS`, vacío hoy), que se ven aunque no estén marcadas.
+
+**Una sola regla para pintar un campo**: se pinta si su clave es visible **o si ya tiene valor**. Lo decide un único helper, nunca cada componente por su cuenta. Así, desmarcar o cambiar de modo no esconde ni borra nada que ya esté apuntado, y al editar algo antiguo se ven sus datos. El valor con el que nace una fila no cuenta como valor: el offset `0` de cada tanda y porción es "con la comida" (`measurement_conventions.md` §4.6.1), no algo que el usuario haya dicho.
+
+**`More detail`.** Cada comida y cada formulario lleva, al final, un `<details>` plegado con los campos ocultos, para una vez suelta. No cambia la lista. Si no queda ningún campo oculto, no aparece. En `quick` no hay `More detail`: los campos ocultos de un formulario siguen en la página, fuera de la vista, para que se envíen y editar no borre nada.
+
+**El selector de tanda** al añadir solo aparece con `plates` visible o si la comida ya tiene más de una tanda. Sin él, el alimento va a la misma tanda que el selector habría elegido (§7.7). Sin `plates` en la lista, ni ese selector ni `Move` ofrecen `+ New plate`: solo se elige entre las tandas que la comida ya tiene (y `Move` no se dibuja si solo hay una). El servidor tampoco crea una tanda nueva para ese usuario aunque una página antigua la pida: el alimento va a la última tanda.
+
+**Qué se guarda** (§6):
+
+- **Un campo oculto se guarda vacío** (`NULL`, "no dicho"), también los que en visible tienen un valor de partida: la cafeína y el alcohol a `0` (`measurement_conventions.md` §6.6), el estado final desde el estado inicial y el método de la cantidad desde el del alimento (§6.11), `eyeball` en el método de lo comido (`study_conventions.md` §6.3) y `Eating out` en "no". **Un campo visible conserva su valor de partida**, como hasta ahora.
+- **Al crear**, un campo que no llega en el formulario se guarda vacío y no es un error. **Al editar**, un campo que no llega no se toca.
+- **Precargas** (escáner, Open Food Facts, Ciqual, DiaBot): si traen un valor para un campo oculto, el campo se enseña con ese valor, como al editar algo que ya lo tiene. No se guarda nada que el usuario no haya visto.
+- **Las ayudas y DiaBot** solo tocan claves visibles: no proponen, rellenan ni preguntan por un campo oculto. A DiaBot se le dice en el bloque de contexto qué no apunta el usuario, y el servidor quita esas claves de sus herramientas antes de ejecutarlas (`code_conventions.md` §8.12). La estimación de un plato entero (`add_estimate`) guarda `ai_estimate` igual: no es un valor de partida, sino cómo salió la cantidad. En `quick`, las ayudas sugieren la comida sin detalle o la opción del rayito habitual a esa hora.
+- **Siempre**, en los dos modos, queda cuándo se comió y si hubo hidratos.
+
+History y Menu enseñan lo que haya guardado, sin mirar la lista.
 
 ## 10. Movimiento
 

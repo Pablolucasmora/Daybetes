@@ -14,6 +14,7 @@ from DayBetes_food.components.settings.settings_main import (
 from DayBetes_food.components.food.tags import system_tag_for_label
 from DayBetes_food.components.guide import GuideModalBody, GuidePage
 from DayBetes_food.domain.guide import guide_topics_for
+from DayBetes_food.components.settings.logging_settings import logging_settings_block
 from DayBetes_food.components.settings.tags_settings import tag_settings_row, tags_settings_list, tags_settings_page
 from DayBetes_food.components.ui import render_page, render_fragment
 from DayBetes_food.database.connection import get_connection
@@ -32,7 +33,9 @@ from DayBetes_food.database.queries import (
     list_insulin_pens_by_ids,
     list_open_insulin_pens,
     get_auto_insulin_min_carbs,
+    get_logging_prefs,
     get_meal_type_schedule,
+    set_logging_prefs,
     set_auto_insulin_min_carbs,
     upsert_meal_type_window,
     delete_meal_type_window,
@@ -44,6 +47,8 @@ from DayBetes_food.domain.insulin import (
     parse_insulin_units,
     parse_shot_local,
 )
+from DayBetes_food.domain.constants import LoggingField, LoggingMode, LoggingPreset
+from DayBetes_food.domain.logging_fields import FIELD_GROUP, LoggingPrefs, prefs_for_preset, prefs_with_field
 from DayBetes_food.domain.meal_type_schedule import (
     AUTO_ASSIGNABLE_MEAL_TYPES,
     resolve_meal_type_window,
@@ -264,7 +269,72 @@ def setup_settings_routes(rt):
         with get_connection() as connection:
             min_carbs = get_auto_insulin_min_carbs(connection, int(user_id))
             overrides = get_meal_type_schedule(connection, int(user_id))
-        return render_page(req, meals_settings_page(min_carbs, overrides), show_cart=False)
+            logging_prefs = get_logging_prefs(connection, int(user_id))
+        return render_page(req, meals_settings_page(min_carbs, overrides, logging_prefs), show_cart=False)
+
+    def _save_logging(req: Request, change, open_group=None):
+        """Shared by the three logging routes (frontend §9.27): `change` turns
+        the stored prefs into the new ones, or raises ValidationError. The
+        answer is the block read again (§6)."""
+        if req.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(req, AuthenticationError, _NO_SESSION)
+        with get_connection() as connection:
+            try:
+                prefs = change(get_logging_prefs(connection, int(user_id)))
+            except ValidationError as error:
+                return app_error_response(req, ValidationError, str(error))
+            set_logging_prefs(connection, int(user_id), prefs)
+            stored = get_logging_prefs(connection, int(user_id))
+        return render_fragment(logging_settings_block(stored, open_group))
+
+    @rt("/settings/meals/logging_mode")
+    def post(req: Request, mode: str = ""):
+        """Quick or with meals (frontend §9.27). The list is kept as it was."""
+
+        def change(prefs: LoggingPrefs) -> LoggingPrefs:
+            chosen = parse_enum(LoggingMode, mode, field="mode")
+            if chosen is None:
+                raise ValidationError("Choose a mode.", fields={"mode": "required"})
+            return LoggingPrefs(mode=chosen, preset=prefs.preset, fields=prefs.fields)
+
+        response = _save_logging(req, change)
+        if response.status_code == 200:
+            # The cart button follows the mode on every page (frontend §9.27).
+            response.headers["HX-Trigger"] = "loggingModeChanged"
+        return response
+
+    @rt("/settings/meals/logging_preset")
+    def post(req: Request, preset: str = ""):
+        """A shortcut ticks the list at once; only its name is kept (code §11.2.21)."""
+
+        def change(prefs: LoggingPrefs) -> LoggingPrefs:
+            chosen = parse_enum(LoggingPreset, preset, field="preset")
+            if chosen is None:
+                raise ValidationError("Choose a shortcut.", fields={"preset": "required"})
+            return prefs_for_preset(prefs.mode, chosen)
+
+        return _save_logging(req, change)
+
+    @rt("/settings/meals/logging_field")
+    def post(req: Request, field: str = "", ticked: str = ""):
+        """Tick or untick one field. `ticked` is the state asked for, so a
+        repeated request is a no-op (frontend §9.3.2)."""
+        try:
+            chosen = parse_enum(LoggingField, field, field="field")
+        except ValidationError:
+            chosen = None
+
+        def change(prefs: LoggingPrefs) -> LoggingPrefs:
+            if chosen is None:
+                raise ValidationError("Invalid field.", fields={"field": "invalid"})
+            if ticked not in ("true", "false"):
+                raise ValidationError("Invalid ticked.", fields={"ticked": "invalid"})
+            return prefs_with_field(prefs, chosen, ticked == "true")
+
+        return _save_logging(req, change, FIELD_GROUP.get(chosen) if chosen else None)
 
     @rt("/settings/meals/insulin_threshold")
     def post(req: Request, auto_insulin_min_carbs: str = ""):

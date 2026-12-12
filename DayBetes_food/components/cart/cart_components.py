@@ -28,6 +28,7 @@ from DayBetes_food.components.food.food_shared import (
 )
 from DayBetes_food.components.glucose_chart import DoseLine
 from DayBetes_food.components.guide import GuideHelpButton
+from DayBetes_food.components.logging_fields import MoreDetail
 from DayBetes_food.components.preparation import PreparationToConfirm
 from DayBetes_food.components.insulin_pen import PenSelect, pen_label, units_text
 from DayBetes_food.components.injection_zone import (
@@ -47,6 +48,7 @@ from DayBetes_food.domain.constants import (
     InsulinType,
     IntakeEventState,
     KeepPartMode,
+    LoggingField,
     MealType,
     PortionOrigin,
     Ripeness,
@@ -81,6 +83,7 @@ from DayBetes_food.components.modal import (
     open_modal_js,
 )
 from DayBetes_food.domain.history import event_day as event_local_day
+from DayBetes_food.domain.logging_fields import SHOW_ALL
 from DayBetes_food.time_utils import local_now, to_local
 
 
@@ -929,13 +932,16 @@ def _ApplyAllButton(plate, offset_input_id, card_target):
     )
 
 
-def _MoveIngredientSelect(plate, plates, plate_labels, portion_id, item_key, ingredient_name, card_target):
+def _MoveIngredientSelect(
+    plate, plates, plate_labels, portion_id, item_key, ingredient_name, card_target, new_plate=True
+):
     """`Move` selector: change the portion's plate (§7.5), as an icon beside the
     row's delete.
 
     The `+ New plate` option (value 0) creates the plate on the spot and
-    moves the row into it. The current plate is left out of the list: moving
-    to itself is not an action.
+    moves the row into it; without plates in the user's list (`new_plate`
+    False, frontend §9.27) it is not offered. The current plate is left out of
+    the list: moving to itself is not an action.
 
     The labels arrive already resolved (`plate_labels`) because the name of a
     plate without its own name is derived from **its** ingredients (§4.6.3),
@@ -947,7 +953,8 @@ def _MoveIngredientSelect(plate, plates, plate_labels, portion_id, item_key, ing
         if other.id == plate.id:
             continue
         options.append(Option(plate_labels.get(other.id, ""), value=str(other.id)))
-    options.append(Option("+ New plate", value="0"))
+    if new_plate:
+        options.append(Option("+ New plate", value="0"))
 
     return MovePlateIcon(
         Select(
@@ -1007,17 +1014,19 @@ def _SaveRecipeButton(modal_id, label, aria_label, default_name, post_path, card
     )
 
 
-def PlateHeader(event, plate, display_name, card_target, has_portions=False):
+def PlateHeader(event, plate, display_name, card_target, has_portions=False, with_offset=True):
     """Header of a plate (§7.3): its name, edited where it is, with save as recipe
     and delete beside it; under it, the offset with `Time` and `Apply all`, kept
     on the left, away from save and delete (frontend §9.5).
+
+    Without `with_offset` (left out of the user's list, frontend §9.27) the
+    offset row goes to the card's `More detail` (`PlateOffsetRow`).
 
     Clearing the name returns the plate to its derived name, which is what is
     shown as the placeholder. `Save as recipe` only appears when the plate has
     ingredients: an empty plate has nothing to save (§7.13).
     """
     name_input_id = f"plate_name_{plate.id}"
-    offset_input_id = f"plate_offset_{plate.id}"
     confirm_id = f"delete_plate_confirm_{plate.id}"
 
     return Div(
@@ -1067,21 +1076,7 @@ def PlateHeader(event, plate, display_name, card_target, has_portions=False):
             _trash_button("Delete plate", open_modal_js(confirm_id)),
             cls="flex items-center gap-0.5 min-h-[30px]",
         ),
-        Div(
-            Label("Offset", cls="text-[13px] text-muted", **{"for": f"{offset_input_id}_minutes"}),
-            OffsetControl(
-                event,
-                offset_input_id,
-                plate.offset_minutes,
-                plate.eaten_at,
-                f"/cart/plate/{plate.id}/offset",
-                card_target,
-                "Plate",
-                f"{_QUIET_NUMBER_CLS} w-11 text-[15px] text-right",
-            ),
-            _ApplyAllButton(plate, offset_input_id, card_target),
-            cls="flex items-center gap-2 flex-wrap",
-        ),
+        PlateOffsetRow(event, plate, card_target) if with_offset else None,
         ConfirmActionModal(
             modal_id=confirm_id,
             title="Delete plate",
@@ -1101,7 +1096,29 @@ def PlateHeader(event, plate, display_name, card_target, has_portions=False):
     )
 
 
-def PlateBlock(event, plate, plate_portions, plates, plate_labels, preparation=None, *, number=1, end=None):
+def PlateOffsetRow(event, plate, card_target, label: str = "Offset"):
+    """The plate's offset with `Apply all` (frontend §9.5)."""
+    offset_input_id = f"plate_offset_{plate.id}"
+    return Div(
+        Label(label, cls="text-[13px] text-muted", **{"for": f"{offset_input_id}_minutes"}),
+        OffsetControl(
+            event,
+            offset_input_id,
+            plate.offset_minutes,
+            plate.eaten_at,
+            f"/cart/plate/{plate.id}/offset",
+            card_target,
+            "Plate",
+            f"{_QUIET_NUMBER_CLS} w-11 text-[15px] text-right",
+        ),
+        _ApplyAllButton(plate, offset_input_id, card_target),
+        cls="flex items-center gap-2 flex-wrap",
+    )
+
+
+def PlateBlock(
+    event, plate, plate_portions, plates, plate_labels, preparation=None, *, number=1, end=None, prefs=SHOW_ALL
+):
     """A plate inside the event card: its number on a rail that runs down its
     rows, its header, its rows and, at the bottom, `end` (frontend §9.5).
 
@@ -1147,8 +1164,15 @@ def PlateBlock(event, plate, plate_portions, plates, plate_labels, preparation=N
             aria_hidden="true",
         ),
         Div(
-            PlateHeader(event, plate, plate_labels[plate.id], card_target, has_portions=bool(plate_portions)),
-            *_plate_rows(event, plate, grouped, plates, plate_labels, preparation, _differences),
+            PlateHeader(
+                event,
+                plate,
+                plate_labels[plate.id],
+                card_target,
+                has_portions=bool(plate_portions),
+                with_offset=prefs.shows(LoggingField.OFFSET, plate.offset_minutes),
+            ),
+            *_plate_rows(event, plate, grouped, plates, plate_labels, preparation, _differences, prefs),
             end,
             cls="min-w-0 flex flex-col gap-2 pb-4",
         ),
@@ -1158,7 +1182,7 @@ def PlateBlock(event, plate, plate_portions, plates, plate_labels, preparation=N
     )
 
 
-def _plate_rows(event, plate, grouped, plates, plate_labels, preparation, differences_of):
+def _plate_rows(event, plate, grouped, plates, plate_labels, preparation, differences_of, prefs=SHOW_ALL):
     """The rows of a plate in their order. The ingredients of a base recipe are one
     row, where the first of them is (frontend §9.5, measurement §4.7)."""
     groups: dict[str, list] = {}
@@ -1180,11 +1204,12 @@ def _plate_rows(event, plate, grouped, plates, plate_labels, preparation, differ
                     plate_labels=plate_labels,
                     differences=differences_of(item),
                     to_confirm=(preparation or {}).get(int(item["sample"].id)),
+                    prefs=prefs,
                 )
             )
         elif name not in drawn:
             drawn.add(name)
-            rows.append(RecipeGroupRow(event, plate, name, groups[name], plate_labels, preparation))
+            rows.append(RecipeGroupRow(event, plate, name, groups[name], plate_labels, preparation, prefs))
     return rows
 
 
@@ -1439,13 +1464,19 @@ def _change_food_section(portion_id: int, item_key: str):
     )
 
 
-def IngredientSettingsModal(event, plate, sample, item_key, ingredient_name, plates, plate_labels, card_target):
+def IngredientSettingsModal(
+    event, plate, sample, item_key, ingredient_name, plates, plate_labels, card_target, prefs=SHOW_ALL
+):
     """Everything about an ingredient that is not its amount, in a pop-up:
     how it was prepared, how it was weighed, when it was eaten and its plate.
 
     It keeps the row short, and it is where a wrong or forgotten preparation
     is corrected from the cart. The ingredient's own offset is here; the
     plate's, with `Apply all`, is in the plate header (§7.4).
+
+    A field the user leaves out of their list (frontend §9.27) and that has no
+    value goes under `More detail` at the end; the preparation selects stay in
+    their form, folded, so saving it still sends all of them.
     """
     portion_id = int(sample.id)
     modal_id = f"ingredient_settings_{item_key}"
@@ -1453,42 +1484,30 @@ def IngredientSettingsModal(event, plate, sample, item_key, ingredient_name, pla
     shows_cooked_weight = sample.origin is PortionOrigin.CATALOG and (
         sample.source.cooking_factor is not None or sample.is_cooked_weight
     )
-    return ModalLayer(
-        Div(
-            P(ingredient_name, cls="text-lg font-semibold leading-snug"),
-            P("Fix anything that was set wrong.", cls="text-sm text-gray-600"),
-            cls="flex flex-col gap-0.5",
-        ),
-        _change_food_section(portion_id, item_key),
-        _settings_group(
-            "Preparation",
-            Form(
-                Div(
-                    _preparation_select("Cooking", "cooking", CookingMethod, sample.cooking, item_key),
-                    _preparation_select("Final state", "final_state", FoodPhysicalState, sample.final_state, item_key),
-                    # Starchy foods, fruit and dishes only (study §2.1); an older value stays visible to clear it.
-                    _preparation_select("Conservation", "conservation", ConservationMethod, sample.conservation, item_key)
-                    if sample.conservation is not None or conservation_applies(sample.origin, sample.source.category)
-                    else None,
-                    # Fruits of a meal only (study §6.3); saved with the rest of the preparation.
-                    _preparation_select("Ripeness", "ripeness", Ripeness, sample.ripeness, item_key)
-                    if ripeness_applies(sample.destination, sample.source.category)
-                    else None,
-                    cls="grid grid-cols-2 gap-2",
-                ),
-                modal_confirm_button(
-                    "Save preparation",
-                    cls="w-full py-2.5",
-                    hx_post=f"/cart/portion/{portion_id}/preparation",
-                    hx_include="closest form",
-                    hx_target=card_target,
-                    hx_swap="outerHTML",
-                    onclick=close_modal_js(modal_id),
-                ),
-                cls="flex flex-col gap-2",
-            ),
-            guide_topic="preparation",
-        ),
+    show_preparation = prefs.shows(
+        LoggingField.PREPARATION, sample.cooking or sample.final_state or sample.conservation
+    )
+    show_ripeness = prefs.shows(LoggingField.RIPENESS, sample.ripeness)
+    preparation_selects = [
+        _preparation_select("Cooking", "cooking", CookingMethod, sample.cooking, item_key),
+        _preparation_select("Final state", "final_state", FoodPhysicalState, sample.final_state, item_key),
+        # Starchy foods, fruit and dishes only (study §2.1); an older value stays visible to clear it.
+        _preparation_select("Conservation", "conservation", ConservationMethod, sample.conservation, item_key)
+        if sample.conservation is not None or conservation_applies(sample.origin, sample.source.category)
+        else None,
+    ]
+    # Fruits of a meal only (study §6.3); saved with the rest of the preparation.
+    ripeness_select = (
+        _preparation_select("Ripeness", "ripeness", Ripeness, sample.ripeness, item_key)
+        if ripeness_applies(sample.destination, sample.source.category)
+        else None
+    )
+    shown_selects = (preparation_selects if show_preparation else []) + ([ripeness_select] if show_ripeness else [])
+    folded_selects = (preparation_selects if not show_preparation else []) + (
+        [ripeness_select] if not show_ripeness else []
+    )
+    folded_selects = [select for select in folded_selects if select is not None]
+    weighing = (
         _settings_group(
             "Weighing",
             # Catalog origins with a known factor, plus an inherited TRUE portion whose
@@ -1509,7 +1528,65 @@ def IngredientSettingsModal(event, plate, sample, item_key, ingredient_name, pla
                 cls="flex items-center justify-between gap-2",
             ),
             guide_topic="cooked_weight",
-        ) if shows_cooked_weight else None,
+        )
+        if shows_cooked_weight
+        else None
+    )
+    # FALSE is the column's default, not something the user said (frontend §9.27).
+    show_weighing = prefs.shows(LoggingField.COOKED_WEIGHT, sample.is_cooked_weight or None)
+    timing = _settings_group(
+        "Timing",
+        Div(
+            Label("Offset", cls="text-xs text-gray-600 w-24 shrink-0", **{"for": f"{offset_input_id}_minutes"}),
+            OffsetControl(
+                event,
+                offset_input_id,
+                sample.offset_minutes,
+                sample.eaten_at,
+                f"/cart/portion/{portion_id}/offset",
+                card_target,
+                ingredient_name,
+                f"{_FIELD_CLS} w-20",
+            ),
+            cls="flex items-center gap-2 flex-wrap",
+        ),
+    )
+    show_timing = prefs.shows(LoggingField.OFFSET, sample.offset_minutes)
+    show_amount_method = prefs.shows(LoggingField.AMOUNT_METHOD, sample.amount_method)
+    return ModalLayer(
+        Div(
+            P(ingredient_name, cls="text-lg font-semibold leading-snug"),
+            P("Fix anything that was set wrong.", cls="text-sm text-gray-600"),
+            cls="flex flex-col gap-0.5",
+        ),
+        _change_food_section(portion_id, item_key),
+        _settings_group(
+            "Preparation",
+            Form(
+                Div(*shown_selects, cls="grid grid-cols-2 gap-2") if shown_selects else None,
+                MoreDetail(
+                    Div(*folded_selects, cls="grid grid-cols-2 gap-2"),
+                    summary="Preparation you usually skip",
+                    fold=prefs.folds,
+                )
+                if folded_selects
+                else None,
+                modal_confirm_button(
+                    "Save preparation",
+                    cls="w-full py-2.5",
+                    hx_post=f"/cart/portion/{portion_id}/preparation",
+                    hx_include="closest form",
+                    hx_target=card_target,
+                    hx_swap="outerHTML",
+                    onclick=close_modal_js(modal_id),
+                ),
+                cls="flex flex-col gap-2",
+            ),
+            guide_topic="preparation",
+        )
+        if shown_selects or folded_selects
+        else None,
+        weighing if show_weighing else None,
         # Folded: it is needed only after cooking, and open it fills the pop-up.
         # Not on an eaten meal: what it took was eaten (frontend §9.14).
         None if is_eaten(event) else Details(
@@ -1528,22 +1605,13 @@ def IngredientSettingsModal(event, plate, sample, item_key, ingredient_name, pla
             ),
             cls="group pt-3 border-t border-line-soft",
         ),
-        _settings_group(
-            "Timing",
-            Div(
-                Label("Offset", cls="text-xs text-gray-600 w-24 shrink-0", **{"for": f"{offset_input_id}_minutes"}),
-                OffsetControl(
-                    event,
-                    offset_input_id,
-                    sample.offset_minutes,
-                    sample.eaten_at,
-                    f"/cart/portion/{portion_id}/offset",
-                    card_target,
-                    ingredient_name,
-                    f"{_FIELD_CLS} w-20",
-                ),
-                cls="flex items-center gap-2 flex-wrap",
-            ),
+        timing if show_timing else None,
+        MoreDetail(
+            None if show_amount_method else _amount_method_row(event, sample, ingredient_name),
+            None if show_weighing else weighing,
+            None if show_timing else timing,
+            cls="pt-3 border-t border-line-soft",
+            fold=prefs.folds,
         ),
         modal_secondary_button("Done", cls="w-full py-2.5", onclick=close_modal_js(modal_id)),
         modal_id=modal_id,
@@ -1551,15 +1619,36 @@ def IngredientSettingsModal(event, plate, sample, item_key, ingredient_name, pla
     )
 
 
+def _amount_method_row(event, sample, ingredient_name):
+    """`From` of a row: how its amount was obtained (U2)."""
+    return Div(
+        Label("From", cls="text-[12.5px] text-muted shrink-0", **{"for": amount_method_select_id(int(sample.id))}),
+        GuideHelpButton("amount_method", "Amount from"),
+        PortionAmountMethodSelect(event.id, sample, ingredient_name),
+        cls="flex items-center gap-1.5 pt-1.5 border-t border-line-soft min-w-0",
+    )
+
+
 def IngredientRow(
-    event, plate, grouped_item, plates=(), plate_labels=None, differences=(), to_confirm=None, *, movable=True
+    event,
+    plate,
+    grouped_item,
+    plates=(),
+    plate_labels=None,
+    differences=(),
+    to_confirm=None,
+    *,
+    movable=True,
+    prefs=SHOW_ALL,
 ):
     """Row of an ingredient inside a plate, as a white card (frontend §9.5): its
     name with delete, how it was prepared, its amount with the unit and the grams
     it makes, and `From` (how the amount was obtained, U2) with `Adjust`. The rest
     lives in `IngredientSettingsModal`, behind `Adjust` (§7.1). `to_confirm`
     holds the values offered for each missing preparation field; with it, the
-    row shows the preparation to confirm.
+    row shows the preparation to confirm. `prefs`: the user's field list
+    (frontend §9.27); a field left out of it and without a value moves into
+    `Adjust`.
     """
     sample = grouped_item["sample"]
     portion_id = int(sample.id)
@@ -1586,6 +1675,14 @@ def IngredientRow(
     unit_text = "serving" if unit_g is not None else unit_label
     # A food without macros (water) keeps only its amount (frontend §9.15).
     plain = source_has_no_macros(sample.source)
+    asks_preparation = prefs.shows(LoggingField.PREPARATION)
+    if not asks_preparation and not summary:
+        summary_line = None
+    else:
+        summary_line = Span(
+            summary or "Preparation not set",
+            cls=f"text-[12.5px] {'text-muted' if summary else 'text-gray-400'}",
+        )
 
     return Div(
         Div(
@@ -1595,19 +1692,15 @@ def IngredientRow(
                     " · ".join(f"{label}: {value or '—'}" for label, value in differences),
                     cls="text-[11px] text-amber-700",
                 ) if differences else None,
-                None
-                if plain
-                else Span(
-                    summary or "Preparation not set",
-                    cls=f"text-[12.5px] {'text-muted' if summary else 'text-gray-400'}",
-                ),
+                None if plain else summary_line,
                 cls="flex flex-col min-w-0 flex-1",
             ),
             # An ingredient of a base recipe stays with it (frontend §9.5).
             _MoveIngredientSelect(
-                plate, plates, plate_labels or {}, portion_id, item_key, ingredient_name, card_target
+                plate, plates, plate_labels or {}, portion_id, item_key, ingredient_name, card_target,
+                new_plate=LoggingField.PLATES in prefs.visible,
             )
-            if movable
+            if movable and (LoggingField.PLATES in prefs.visible or len(plates) > 1)
             else None,
             _trash_button("Delete food", open_modal_js(confirm_id)),
             cls="flex items-start gap-0.5",
@@ -1667,16 +1760,11 @@ def IngredientRow(
             hx_target=card_target,
             dismiss_key=f"prep_dismissed_{portion_id}",
         )
-        if to_confirm and not plain
+        if to_confirm and not plain and asks_preparation
         else None,
         None
-        if plain
-        else Div(
-            Label("From", cls="text-[12.5px] text-muted shrink-0", **{"for": amount_method_select_id(portion_id)}),
-            GuideHelpButton("amount_method", "Amount from"),
-            PortionAmountMethodSelect(event.id, sample, ingredient_name),
-            cls="flex items-center gap-1.5 pt-1.5 border-t border-line-soft min-w-0",
-        ),
+        if plain or not prefs.shows(LoggingField.AMOUNT_METHOD, sample.amount_method)
+        else _amount_method_row(event, sample, ingredient_name),
         ConfirmActionModal(
             modal_id=confirm_id,
             title="Delete food",
@@ -1693,7 +1781,7 @@ def IngredientRow(
         None
         if plain
         else IngredientSettingsModal(
-            event, plate, sample, item_key, ingredient_name, plates, plate_labels, card_target
+            event, plate, sample, item_key, ingredient_name, plates, plate_labels, card_target, prefs
         ),
         cls="bg-surface border border-line-soft rounded-2xl pl-3 pr-1.5 pt-3 pb-1.5 flex flex-col gap-2.5",
     )
@@ -1706,7 +1794,9 @@ def _group_amount_method(items):
     return methods.pop() if len(methods) == 1 else None
 
 
-def RecipeGroupModal(event, plate, name: str, items, plate_labels, preparation, anchor_id: int, modal_id: str):
+def RecipeGroupModal(
+    event, plate, name: str, items, plate_labels, preparation, anchor_id: int, modal_id: str, prefs=SHOW_ALL
+):
     """`Adjust` of a base recipe (frontend §9.5): each ingredient folded in a line
     and, open, the same row it would have loose in the cart (without moving it);
     then what applies to the whole recipe: its offset and Keep part in fridge.
@@ -1734,6 +1824,7 @@ def RecipeGroupModal(event, plate, name: str, items, plate_labels, preparation, 
                         plate_labels=plate_labels,
                         to_confirm=(preparation or {}).get(int(sample.id)),
                         movable=False,
+                        prefs=prefs,
                     ),
                     cls="pt-2",
                 ),
@@ -1749,7 +1840,9 @@ def RecipeGroupModal(event, plate, name: str, items, plate_labels, preparation, 
             cls="flex flex-col gap-0.5",
         ),
         Div(*lines, cls="flex flex-col gap-2"),
-        _settings_group(
+        None
+        if not prefs.shows(LoggingField.OFFSET, first.offset_minutes)
+        else _settings_group(
             "Timing",
             Div(
                 Label("Offset", cls="text-xs text-gray-600 w-24 shrink-0", **{"for": f"{offset_input_id}_minutes"}),
@@ -1789,7 +1882,7 @@ def RecipeGroupModal(event, plate, name: str, items, plate_labels, preparation, 
     )
 
 
-def RecipeGroupRow(event, plate, name: str, items, plate_labels, preparation):
+def RecipeGroupRow(event, plate, name: str, items, plate_labels, preparation, prefs=SHOW_ALL):
     """A base recipe in a plate as one row (frontend §9.5): its name, how many
     ingredients, its grams (changing them scales every ingredient), its carbs,
     `From` for all of them and `Adjust`. Its preparation to confirm is inside
@@ -1843,7 +1936,9 @@ def RecipeGroupRow(event, plate, name: str, items, plate_labels, preparation):
             onsubmit="return false;",
             cls="flex items-baseline gap-1.5 pr-1",
         ),
-        Div(
+        None
+        if not prefs.shows(LoggingField.AMOUNT_METHOD, method)
+        else Div(
             Label("From", cls="text-[12.5px] text-muted shrink-0", **{"for": method_id}),
             GuideHelpButton("amount_method", "Amount from"),
             _pick(
@@ -1881,7 +1976,7 @@ def RecipeGroupRow(event, plate, name: str, items, plate_labels, preparation):
                 onclick=close_modal_js(confirm_id),
             ),
         ),
-        RecipeGroupModal(event, plate, name, items, plate_labels, preparation, anchor_id, modal_id),
+        RecipeGroupModal(event, plate, name, items, plate_labels, preparation, anchor_id, modal_id, prefs),
         cls="bg-surface border border-line-soft rounded-2xl pl-3 pr-1.5 pt-3 pb-1.5 flex flex-col gap-2.5",
     )
 
@@ -1924,11 +2019,13 @@ def eaten_draft_key(event_id: int) -> str:
     return f"cart_eaten_{event_id}"
 
 
-def _EatenRow(plate_id: int, label: str, with_help: bool = False):
+def _EatenRow(plate_id: int, label: str, with_help: bool = False, weighed: bool = True):
     """How much of one plate was eaten: empty is all of it, in % by default
     (measurement_conventions.md §4.4, decision 2026-11-07). The value and the unit
     (a pair of radios) are named after the plate: a draft is kept by field name
-    (static/js/form_drafts.js), so each plate needs its own."""
+    (static/js/form_drafts.js), so each plate needs its own. Without `weighed`
+    (amounts left out of the user's list, frontend §9.27) there is no
+    `Weighed` pill and nothing is said about how it was obtained."""
     value_id = f"ingested_value_{plate_id}"
     return Div(
         Input(type="hidden", name="plate_id", value=str(plate_id)),
@@ -1958,7 +2055,9 @@ def _EatenRow(plate_id: int, label: str, with_help: bool = False):
             cls="flex items-center gap-1 shrink-0",
         ),
         # How the part eaten was obtained: by eye unless marked (study §6.3).
-        Label(
+        None
+        if not weighed
+        else Label(
             Input(
                 type="checkbox",
                 name=f"eaten_method_{plate_id}",
@@ -1974,7 +2073,7 @@ def _EatenRow(plate_id: int, label: str, with_help: bool = False):
     )
 
 
-def ConfirmSection(event, eaten_plates: list[tuple[int, str]]):
+def ConfirmSection(event, eaten_plates: list[tuple[int, str]], prefs=SHOW_ALL):
     """What was eaten of each plate with ingredients, `(plate_id, shown name)`, and
     the button. With one plate it reads just `Eaten`. A plate not eaten whole opens
     the leftovers pop-up before confirming (frontend_conventions.md §7.14). What is
@@ -1982,7 +2081,12 @@ def ConfirmSection(event, eaten_plates: list[tuple[int, str]]):
     single = len(eaten_plates) == 1
     return Form(
         *[
-            _EatenRow(plate_id, "Eaten" if single else f"Eaten · {label}", with_help=index == 0)
+            _EatenRow(
+                plate_id,
+                "Eaten" if single else f"Eaten · {label}",
+                with_help=index == 0,
+                weighed=prefs.shows(LoggingField.AMOUNT_METHOD),
+            )
             for index, (plate_id, label) in enumerate(eaten_plates)
         ],
         Button(
@@ -2245,7 +2349,7 @@ def RoughSummary(event):
     )
 
 
-def AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections=(), doses=()):
+def AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections=(), doses=(), *, show_notes=True):
     """The end of an eaten meal's card (frontend_conventions.md §9.14): what
     was eaten of each plate, read only, its injections, `Eating out` and notes.
     `doses`: the rapid ones joined to it (study §4.7); `injections`, the ones
@@ -2294,16 +2398,19 @@ def AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections=
             cls="flex flex-col gap-1",
         ),
         eating_out_toggle,
-        NotesSection(event),
+        NotesSection(event) if show_notes else None,
         cls="flex flex-col gap-3 pt-4 border-t border-line-soft",
     )
 
 
-def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, injections=(), doses=()):
+def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, injections=(), doses=(), prefs=SHOW_ALL):
     """One planned meal, read from top to bottom in the order it is used:
     what it is, what it has, the details that matter before eating, and the
     confirmation (frontend_conventions.md §7.1). An eaten meal, opened from the
-    history, ends with what happened after it instead (§9.14)."""
+    history, ends with what happened after it instead (§9.14).
+
+    `prefs` is the user's field list (frontend §9.27): a field left out of it
+    and without a value is drawn under the card's `More detail`, folded."""
     plates = list(plates)
     portions_by_plate = _portions_by_plate(portions)
     # The visible names are resolved once: each plate needs them for its
@@ -2320,7 +2427,8 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
     without_food = eaten and event.is_rough
     eating_out_toggle = _toggle_row(
         "Eating out",
-        "Restaurant or someone else's kitchen",
+        # NULL is "not said", never shown as an unticked "no" (frontend §6).
+        "Not said yet" if event.eating_out is None else "Restaurant or someone else's kitchen",
         _checkbox(
             name="eating_out",
             checked=event.eating_out,
@@ -2331,6 +2439,8 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
             hx_swap="outerHTML",
         ),
     )
+    show_eating_out = prefs.shows(LoggingField.EATING_OUT, event.eating_out)
+    show_notes = prefs.shows(LoggingField.NOTES, event.notes)
     plates_with_food = [p for p in plates if portions_by_plate.get(p.id)]
     # Always, with food: the whole meal as a recipe, also with one plate (§7.13,
     # decision of the user of 2026-11-29).
@@ -2370,6 +2480,52 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
             "Plate",
         )
 
+    def shown_end(index, plate):
+        ended_at = event.ended_at if index == len(plates) - 1 else plate.ended_at
+        return plate_end(index, plate) if prefs.shows(LoggingField.END_TIME, ended_at) else None
+
+    show_meal_end = prefs.shows(LoggingField.END_TIME, event.ended_at)
+    # A second plate is drawn once there is one: it exists (frontend §9.27).
+    show_add_plate = prefs.shows(LoggingField.PLATES) or len(plates) > 1
+    add_plate = Button(
+        "+ Add plate",
+        type="button",
+        aria_label="Add plate to this meal",
+        cls="w-[calc(100%-2.5rem)] ml-10 px-2 py-2.5 rounded-2xl border-[1.5px] border-dashed border-line bg-transparent text-sm font-semibold text-gray-700 cursor-pointer hover:bg-control",
+        hx_post=f"/cart/event/{event.id}/plate",
+        hx_target=card_target,
+        hx_swap="outerHTML",
+    )
+    folded = [
+        None if show_eating_out else eating_out_toggle,
+        None if show_notes else NotesSection(event),
+        *[
+            PlateOffsetRow(event, plate, card_target, f"Offset · {plate_labels[plate.id]}")
+            for plate in plates
+            if not prefs.shows(LoggingField.OFFSET, plate.offset_minutes)
+        ],
+        *[
+            plate_end(index, plate)
+            for index, plate in enumerate(plates)
+            if shown_end(index, plate) is None
+        ],
+        None if plates or show_meal_end or without_food else meal_end,
+        None if show_add_plate or without_food else Button(
+            "+ Add plate",
+            type="button",
+            aria_label="Add plate to this meal",
+            cls="web_button px-3 py-1.5 text-sm self-start",
+            hx_post=f"/cart/event/{event.id}/plate",
+            hx_target=card_target,
+            hx_swap="outerHTML",
+        ),
+    ]
+    if without_food and not show_meal_end:
+        folded.append(meal_end)
+    more_detail = MoreDetail(
+        *folded, cls="pt-3 border-t border-line-soft", id=f"more_detail_event_{event.id}", fold=prefs.folds
+    )
+
     return Div(
         EventHeader(event, save_meal),
         DeleteMealModal(event),
@@ -2378,7 +2534,7 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
             id=f"macros_summary_event_{event.id}",
         ),
         # Without food there are no plates: the first one brings its own (§9.14).
-        Div(meal_end, cls="pt-4 border-t-2 border-ink")
+        (Div(meal_end, cls="pt-4 border-t-2 border-ink") if show_meal_end else None)
         if without_food
         else Div(
             P("Plates", cls="web_section_label"),
@@ -2391,30 +2547,31 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
                     plate_labels,
                     preparation,
                     number=index + 1,
-                    end=plate_end(index, plate),
+                    end=shown_end(index, plate),
+                    prefs=prefs,
                 )
                 for index, plate in enumerate(plates)
             ],
             # A meal without plates still has its end.
-            None if plates else meal_end,
-            Button(
-                "+ Add plate",
-                type="button",
-                aria_label="Add plate to this meal",
-                cls="w-[calc(100%-2.5rem)] ml-10 px-2 py-2.5 rounded-2xl border-[1.5px] border-dashed border-line bg-transparent text-sm font-semibold text-gray-700 cursor-pointer hover:bg-control",
-                hx_post=f"/cart/event/{event.id}/plate",
-                hx_target=card_target,
-                hx_swap="outerHTML",
-            ),
+            None if plates or not show_meal_end else meal_end,
+            add_plate if show_add_plate else None,
             # A line between the meal's head (name, time, macros) and its plates
             # (frontend §9.5, decision of the user of 2026-11-29).
             cls="flex flex-col gap-2 pt-4 border-t-2 border-ink",
         ),
-        AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections, doses)
+        AfterMealSection(
+            event,
+            plates,
+            plate_labels,
+            eating_out_toggle if show_eating_out else None,
+            injections,
+            doses,
+            show_notes=show_notes,
+        )
         if eaten
         else Div(
             P("Before you confirm", cls="web_section_label"),
-            eating_out_toggle,
+            eating_out_toggle if show_eating_out else None,
             _toggle_row(
                 "Insulin",
                 "You injected for this meal",
@@ -2429,14 +2586,15 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
                 ),
             ),
             _bolus_row(event, rapid_pens, zone_label, card_target) if event.insulin_dose else "",
-            NotesSection(event),
+            NotesSection(event) if show_notes else None,
             cls="flex flex-col gap-3",
         ),
+        more_detail,
         None if eaten else InjectionZoneModal(event),
         None
         if eaten
         else Div(
-            ConfirmSection(event, [(plate.id, plate_labels[plate.id]) for plate in plates_with_food]),
+            ConfirmSection(event, [(plate.id, plate_labels[plate.id]) for plate in plates_with_food], prefs),
             cls="pt-3 border-t-[5px] border-ink",
         ),
         id=f"cart_card_event_{event.id}",

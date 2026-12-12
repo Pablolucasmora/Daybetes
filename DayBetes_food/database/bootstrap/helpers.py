@@ -98,6 +98,11 @@ def _set_default_once(cursor, table: str, column: str, expression: str) -> None:
         cursor.execute(f"ALTER TABLE {table} ALTER COLUMN {column} SET DEFAULT {expression};")
 
 
+def _drop_default_once(cursor, table: str, column: str) -> None:
+    if _column_default(cursor, table, column) is not None:
+        cursor.execute(f"ALTER TABLE {table} ALTER COLUMN {column} DROP DEFAULT;")
+
+
 def _set_not_null_once(cursor, table: str, column: str) -> None:
     if _column_is_nullable(cursor, table, column):
         cursor.execute(

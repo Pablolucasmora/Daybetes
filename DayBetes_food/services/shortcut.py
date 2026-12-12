@@ -5,6 +5,7 @@ a meal of its own, already eaten and left to review; then review it in Food."""
 from DayBetes_food.auth.security import generate_token, hash_token
 from DayBetes_food.config import SHORTCUT_LOG_MAX_PER_HOUR
 from DayBetes_food.database.queries import (
+    get_logging_prefs,
     accept_shortcut_event,
     count_recent_shortcut_logs,
     create_intake_event,
@@ -32,7 +33,12 @@ from DayBetes_food.domain.shortcut import SHORTCUT_GRAMS_WITHOUT_SERVING, Shortc
 from DayBetes_food.domain.tag import SYSTEM_TAG_MEAL_TYPE
 from DayBetes_food.errors import ConflictError, NotFoundError, RateLimitError, ValidationError
 from DayBetes_food.services.change_food import change_portion_food
-from DayBetes_food.services.intake_event import confirm_planned_event, delete_meal_portion, resync_consumed_snapshot
+from DayBetes_food.services.intake_event import (
+    confirm_planned_event,
+    delete_meal_portion,
+    resync_consumed_snapshot,
+    starting_eating_out,
+)
 from DayBetes_food.services.recipe import BaseRecipeFood, add_base_recipe_portions, base_recipe_food
 from DayBetes_food.services.recipe_group import set_group_amount
 
@@ -80,7 +86,8 @@ def _add_food(connection, user_id: int, food, entry_type: FoodEntryType, event_i
             amount=food.default_portion or SHORTCUT_GRAMS_WITHOUT_SERVING,
             offset_minutes=0,
             plate_id=plate_id,
-            **portion_defaults(food),
+            # Quick mode has no field list: born empty (frontend §9.27).
+            **portion_defaults(food, get_logging_prefs(connection, user_id)),
         ),
         commit=False,
     )
@@ -111,6 +118,7 @@ def log_shortcut_tap(connection, user_id: int, log: ShortcutLog) -> tuple[int, b
                 state=IntakeEventState.PLANNED,
                 meal_type=SYSTEM_TAG_MEAL_TYPE[log.tag],
                 meal_time=log.tapped_at,
+                eating_out=starting_eating_out(connection, user_id),
             ),
             commit=False,
         )

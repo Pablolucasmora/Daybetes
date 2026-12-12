@@ -33,15 +33,23 @@
     var cart = document.getElementById("cart_button");
     if (!cart) return;
     var content = root && root.querySelector ? root : document.getElementById("main_content");
-    var hide = !!(content && content.querySelector("[data-hide-cart='true']"));
+    var hide = quickHidden || !!(content && content.querySelector("[data-hide-cart='true']"));
     setVisible(cart, !hide);
   }
 
   window.dbSyncCartButton = sync;
 
+  // The quick mode with no meal in the cart hides it on every page
+  // (frontend §9.27): GET /cart/visibility answers in this event.
+  var quickHidden = false;
+
   function bind() {
     sync();
     document.body.addEventListener("htmx:afterSwap", function () { sync(); });
+    document.body.addEventListener("cartVisibility", function (event) {
+      quickHidden = !!(event.detail && event.detail.hidden);
+      sync();
+    });
     document.body.addEventListener("htmx:historyRestore", function () { sync(); });
   }
 

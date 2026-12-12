@@ -252,7 +252,6 @@ def PlateSelector(plate_options: list, selected_id: int = None):
     options = []
     for plate_id, label in plate_options:
         options.append(Option(label, value=str(plate_id), selected=(plate_id == selected_id)))
-    options.append(Option("+ New plate", value="0", selected=(selected_id == 0)))
 
     return Div(
         Select(

@@ -8,6 +8,7 @@ from DayBetes_food.components.cart.cart_shared import CHECKBOX_CLS, MOVE_PLATE_S
 from DayBetes_food.components.cart.cart_components import ContainersField, PillRadio
 from DayBetes_food.components.injection_zone import asset_busted
 from DayBetes_food.components.navigation import back_js
+from DayBetes_food.components.logging_fields import MoreDetail
 from DayBetes_food.components.preparation import PreparationToConfirm
 from DayBetes_food.components.guide import GuideHelpButton
 from DayBetes_food.components.food.food_actions import COPY_LABEL, COPY_QUESTION, EDIT_LABELS
@@ -32,10 +33,12 @@ from DayBetes_food.domain.constants import (
     CookingMethod,
     FoodEntryType,
     FoodPhysicalState,
+    LoggingField,
     PortionOrigin,
     Ripeness,
     StorageLocation,
 )
+from DayBetes_food.domain.logging_fields import SHOW_ALL, LoggingPrefs
 from DayBetes_food.domain.portion_detail import (
     CONSERVATION_CATEGORIES,
     RIPENESS_CATEGORY,
@@ -813,7 +816,7 @@ def RecipeNotesSection(notes: str | None):
     )
 
 
-def _amount_method_field(root_id: str, value: str | None):
+def _amount_method_field(root_id: str, value: str | None, *, boxed: bool = True):
     """`Amount from` of the food page, set before adding the food (U2, study
     §6.3). It starts on the food's `default_amount_method` and is what the new
     portion is born with (measurement_conventions.md §6.11). The empty option
@@ -839,7 +842,7 @@ def _amount_method_field(root_id: str, value: str | None):
             name="amount_method",
             cls=f"{INLINE_FIELD_CLS} max-w-[55%]",
         ),
-        cls="web_container w-full px-4 py-3 flex items-center gap-3",
+        cls=("web_container w-full px-4 py-3 " if boxed else "w-full ") + "flex items-center gap-3",
     )
 
 
@@ -910,7 +913,11 @@ def FoodDetailPage(
     cooking_factor: float | None = None,
     preparation: dict | None = None,
     recipe_preparation: dict | None = None,
+    prefs: LoggingPrefs = SHOW_ALL,
 ):
+    """`prefs`: the user's field list (frontend §9.27). A field of the Log area
+    left out of it goes, empty and without its starting value, to `More
+    detail` inside the Log form, so it is still posted."""
     can_archive = can_edit if can_archive is None else can_archive
     # catalog and manual_intake are archived (§11.2.2, §11.2.3) under can_archive;
     # recipe keeps can_delete.
@@ -996,6 +1003,95 @@ def FoodDetailPage(
     persist_key = f"food_detail_amount_{entry_type}_{entry['id']}"
 
     recipe_mode = entry_type == "recipe"
+    show_preparation = prefs.shows(LoggingField.PREPARATION)
+    show_ripeness = prefs.shows(LoggingField.RIPENESS)
+    show_cooked_weight = prefs.shows(LoggingField.COOKED_WEIGHT)
+    show_amount_method = prefs.shows(LoggingField.AMOUNT_METHOD)
+    cooked_weight = (
+        Div(
+            Label(
+                "Cooked weight",
+                cls="text-xs text-gray-600",
+                **{"for": f"is_cooked_weight_{root_id}"},
+            ),
+            GuideHelpButton("cooked_weight", "Cooked weight"),
+            Input(
+                type="checkbox",
+                name="is_cooked_weight",
+                id=f"is_cooked_weight_{root_id}",
+                value="true",
+                cls=CHECKBOX_CLS,
+                onchange=f"dbFoodDetailPlateRefresh('{root_id}')",
+            ),
+            cls="flex items-center gap-2",
+        )
+        if entry_type == "catalog" and cooking_factor is not None
+        else None
+    )
+    preparation_inputs = [
+        Div(
+            _searchable_compact_input(
+                name="cooking",
+                options=[state.value for state in CookingMethod],
+                value="",
+                placeholder="Cooking",
+                allow_add=False,
+            ),
+            cls="flex flex-col gap-1",
+        ),
+        Div(
+            # Starts at the food's initial state (measurement §6.11), only while
+            # the user asks for the preparation (frontend §9.27).
+            _searchable_compact_input(
+                name="final_state",
+                options=[state.value for state in FoodPhysicalState],
+                value=prefs.initial(LoggingField.PREPARATION, entry.get("initial_state") or "") or ""
+                if entry_type == "catalog"
+                else "",
+                placeholder="Final state",
+                allow_add=False,
+            ),
+            cls="flex flex-col gap-1",
+        ),
+        # Starchy foods, fruit and dishes only (study §2.1).
+        Div(
+            _searchable_compact_input(
+                name="conservation",
+                options=[state.value for state in ConservationMethod],
+                value="",
+                placeholder="Conservation",
+                allow_add=False,
+            ),
+            cls="flex flex-col gap-1",
+        )
+        if entry_type != "catalog" or entry.get("category") in CONSERVATION_CATEGORIES
+        else None,
+    ]
+    # A fruit only (study §6.3): kept when logging it to a meal, not in a container.
+    ripeness_input = (
+        Div(
+            _searchable_compact_input(
+                name="ripeness",
+                options=[r.value for r in Ripeness],
+                value="",
+                placeholder="Ripeness",
+                allow_add=False,
+            ),
+            cls="flex flex-col gap-1",
+        )
+        if entry_type == "catalog" and entry.get("category") == RIPENESS_CATEGORY.value
+        else None
+    )
+    shown_inputs = [
+        piece
+        for piece in (preparation_inputs if show_preparation else []) + ([ripeness_input] if show_ripeness else [])
+        if piece is not None
+    ]
+    folded_inputs = [
+        piece
+        for piece in (preparation_inputs if not show_preparation else []) + ([ripeness_input] if not show_ripeness else [])
+        if piece is not None
+    ]
     recipe_id = int(entry["id"]) if recipe_mode else 0
     # A recipe with several plates creates its own: it cannot go into a chosen one (§7.7).
     used_plates = {p.recipe_plate_id for p in recipe_portions or []}
@@ -1256,29 +1352,9 @@ def FoodDetailPage(
                     cls="flex items-center justify-between gap-2 flex-wrap",
                     style="display:none;",
                 ),
-                (
-                    Div(
-                        Label(
-                            "Cooked weight",
-                            cls="text-xs text-gray-600",
-                            **{"for": f"is_cooked_weight_{root_id}"},
-                        ),
-                        GuideHelpButton("cooked_weight", "Cooked weight"),
-                        Input(
-                            type="checkbox",
-                            name="is_cooked_weight",
-                            id=f"is_cooked_weight_{root_id}",
-                            value="true",
-                            cls=CHECKBOX_CLS,
-                            onchange=f"dbFoodDetailPlateRefresh('{root_id}')",
-                        ),
-                        cls="flex items-center gap-2",
-                    )
-                    if entry_type == "catalog" and cooking_factor is not None
-                    else ""
-                ),
+                cooked_weight if show_cooked_weight else None,
                 None
-                if plain_food or recipe_mode
+                if plain_food or recipe_mode or not shown_inputs
                 else Div(
                     Button(
                         "Preparation",
@@ -1307,56 +1383,10 @@ def FoodDetailPage(
                     cls="flex items-center justify-end gap-1.5",
                 ),
                 None
-                if plain_food or recipe_mode
+                if plain_food or recipe_mode or not shown_inputs
                 else Div(
                     Div(
-                        Div(
-                            _searchable_compact_input(
-                                name="cooking",
-                                options=[s.value for s in CookingMethod],
-                                value="",
-                                placeholder="Cooking",
-                                allow_add=False,
-                            ),
-                            cls="flex flex-col gap-1",
-                        ),
-                        Div(
-                            # Starts at the food's initial state (measurement §6.11).
-                            _searchable_compact_input(
-                                name="final_state",
-                                options=[s.value for s in FoodPhysicalState],
-                                value=(entry.get("initial_state") or "") if entry_type == "catalog" else "",
-                                placeholder="Final state",
-                                allow_add=False,
-                            ),
-                            cls="flex flex-col gap-1",
-                        ),
-                        # Starchy foods, fruit and dishes only (study §2.1).
-                        Div(
-                            _searchable_compact_input(
-                                name="conservation",
-                                options=[s.value for s in ConservationMethod],
-                                value="",
-                                placeholder="Conservation",
-                                allow_add=False,
-                            ),
-                            cls="flex flex-col gap-1",
-                        )
-                        if entry_type != "catalog" or entry.get("category") in CONSERVATION_CATEGORIES
-                        else None,
-                        # A fruit only (study §6.3): kept when logging it to a meal, not in a container.
-                        Div(
-                            _searchable_compact_input(
-                                name="ripeness",
-                                options=[r.value for r in Ripeness],
-                                value="",
-                                placeholder="Ripeness",
-                                allow_add=False,
-                            ),
-                            cls="flex flex-col gap-1",
-                        )
-                        if entry_type == "catalog" and entry.get("category") == RIPENESS_CATEGORY.value
-                        else None,
+                        *shown_inputs,
                         id=advanced_inner_id,
                         cls="grid grid-cols-2 md:grid-cols-3 gap-2",
                     ),
@@ -1368,11 +1398,19 @@ def FoodDetailPage(
                 # In view, not inside Preparation: its tick fills Preparation's fields
                 # and leaves the summary line below (§9.4).
                 PreparationToConfirm(preparation, entry.get("name") or "this food", scope_id=form_id)
-                if preparation and not plain_food and not recipe_mode
+                if preparation and not plain_food and not recipe_mode and show_preparation
                 else None,
                 P(data_prep_summary=form_id, hidden=True, cls="text-xs text-gray-600")
-                if preparation and not plain_food and not recipe_mode
+                if preparation and not plain_food and not recipe_mode and show_preparation
                 else None,
+                None
+                if plain_food or recipe_mode
+                else MoreDetail(
+                    Div(*folded_inputs, cls="grid grid-cols-2 md:grid-cols-3 gap-2") if folded_inputs else None,
+                    None if show_cooked_weight else cooked_weight,
+                    None if show_amount_method else _amount_method_field(root_id, None, boxed=False),
+                    fold=prefs.folds,
+                ),
                 P("Grams are those of the ingredients as written.", cls="text-xs text-gray-600")
                 if recipe_mode
                 else None,
@@ -1381,7 +1419,9 @@ def FoodDetailPage(
             ),
             cls="w-full",
         ),
-        _amount_method_field(root_id, entry.get("default_amount_method")) if not (recipe_mode or plain_food) else "",
+        _amount_method_field(root_id, entry.get("default_amount_method"))
+        if not (recipe_mode or plain_food) and show_amount_method
+        else "",
         (
             RecipeMacrosGrid(recipe_id, summary)
             if recipe_mode

@@ -2000,6 +2000,18 @@ Decisión del usuario del 2026-12-10 (`study_conventions.md` §4.6, `frontend_co
 
 Decisión del usuario del 2026-12-10 (`study_conventions.md` §4.7). **No se guarda**: se calcula en cada lectura (`services/meal_doses.py`, con la regla en `domain/meal_doses.py`), así que una importación, una comida nueva o una corrección la cambian solas. `insulin_injection.intake_event_id` dice con qué comida la apuntó el usuario, y manda sobre la regla; `NULL` en una rápida es que dijo que no era de ninguna, o sea, una corrección. No hace falta otra columna para distinguirlo de "no se sabe": una comida borrada se archiva y conserva el enlace. Se elige al apuntar la inyección y al editarla (`frontend_conventions.md` §9.9); el servidor comprueba que sea una comida consumida y sin archivar del usuario (`check_dose_meal`). Con `+ New meal` (`intake_event_id` = `new`), `log_injection_with_new_meal` crea en una transacción la comida sin detalle y el pinchazo unido a ella, sin la inyección automática. Cambiar a mano la comida de un pinchazo del boli necesitaría guardarlo: está sin acordar (`audit/deuda_pendiente.md`).
 
+#### 11.2.21 Modo y lista de campos de cada usuario
+
+Decisión del usuario del 2026-12-12 (`frontend_conventions.md` §9.27). Son preferencias del usuario, así que van en `users`, como `label_mode` y `history_chart`, y no en una tabla aparte: se leen siempre enteras y juntas.
+
+- `logging_mode VARCHAR(10) NOT NULL DEFAULT 'meals'`, `ck_users_logging_mode` con los valores de `LoggingMode` (`quick`, `meals`).
+- `logging_preset VARCHAR(10) NOT NULL DEFAULT 'all'`, `ck_users_logging_preset` con los de `LoggingPreset` (`minimum`, `normal`, `all`, `custom`).
+- `logging_fields VARCHAR(30)[]`, nullable: las claves marcadas, solo con `custom`. `ck_users_logging_fields` exige `(logging_preset = 'custom') = (logging_fields IS NOT NULL)` y `logging_fields <@ ARRAY[<claves de LoggingField>]`, el mismo patrón que `recipe.extra_meal_types`.
+- **Con un atajo se guarda su nombre, no su lista**: si el reparto de un atajo cambia en `domain/logging_fields.py`, cambia para quien lo usa. Con `Custom`, una clave nueva nace sin marcar.
+- Los valores por defecto (`meals`, `all`) dejan a los usuarios que ya existen con la interfaz de siempre.
+- Quitar una clave de `LoggingField` exige migrar antes las listas guardadas que la contengan (§12).
+- `intake_event.eating_out` pierde su `DEFAULT FALSE`: oculto, se guarda `NULL` ("no dicho"). Las filas anteriores no cambian (§12.7).
+
 #### Contrato HTMX de la glucosa
 
 Tarjeta de glucosa del inicio y pestaña `Glucose` del histórico (`frontend_conventions.md` §9.2, §9.14 y §9.24; `routes/glucose_routes.py`). Cada acción exige `HX-Request` (`403` si falta).

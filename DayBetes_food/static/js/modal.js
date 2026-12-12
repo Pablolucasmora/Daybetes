@@ -152,6 +152,24 @@
       if (card) card.scrollTop = state.scroll;
     });
   });
+
+  // `More detail` of a cart card (frontend §9.27) stays open when a change
+  // inside it repaints the card.
+  var unfoldedDetail = [];
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var target = event.detail && event.detail.target;
+    if (!target) return;
+    var open = target.matches("details[data-more-detail][open][id]") ? [target] : [];
+    unfoldedDetail = open.concat(Array.prototype.slice.call(target.querySelectorAll("details[data-more-detail][open][id]")))
+      .map(function (d) { return d.id; });
+  });
+  document.addEventListener("htmx:afterSettle", function () {
+    unfoldedDetail.forEach(function (id) {
+      var section = document.getElementById(id);
+      if (section) section.open = true;
+    });
+    unfoldedDetail = [];
+  });
 })();
 
 // htmx keeps a copy of the page for Back. A pop-up still open or closing when

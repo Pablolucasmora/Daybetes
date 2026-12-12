@@ -24,13 +24,17 @@ from DayBetes_food.components.food.tags import SYSTEM_TAG_LABELS
 from DayBetes_food.components.cart.cart_shared import CHECKBOX_CLS, check_icon
 from DayBetes_food.components.guide import GuideHelpButton
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
-from DayBetes_food.domain.constants import AmountInputUnit, MealType, Ripeness, SystemTag
+from DayBetes_food.components.logging_fields import MoreDetail
+from DayBetes_food.domain.constants import AmountInputUnit, LoggingField, MealType, Ripeness, SystemTag
+from DayBetes_food.domain.logging_fields import SHOW_ALL
 from DayBetes_food.domain.tag import SYSTEM_TAG_MEAL_TYPE
 
 RESCUE_MODAL_ID = "rescue_modal"
 # Tab of the meal without detail (study_conventions.md §6.3). Not a system tag:
 # it offers no foods, so it lives beside SystemTag instead of inside it.
 ROUGH_TAB = "rough"
+# `My foods` of the quick mode (frontend §9.27): every food of the user, no tag.
+MY_FOODS_TAB = "mine"
 
 # Solid controls: the pop-up card is a solid panel (frontend_conventions.md §8).
 _FIELD_CLS = "web_input w-full rounded-lg border border-line px-2 py-1.5 text-sm"
@@ -124,19 +128,30 @@ def _tab_button(label: str, value: str, active: bool, meal_type: MealType | None
     )
 
 
-def _kind_tabs(kind: SystemTag, rough: bool, has_rough: bool = True):
+def _kind_tabs(
+    kind: SystemTag | None, rough: bool, has_rough: bool = True, quick: bool = False, my_meal_type: MealType | None = None
+):
     """One tab per system tag, which offers the foods with its tag and selects its
     meal type below, and the Rough tab, which shows the form of a meal without
-    detail instead (static/js/rescue.js). Rescue is the default (§9.6)."""
+    detail instead (static/js/rescue.js). Rescue is the default (§9.6).
+
+    `quick` is the Food page of the quick mode (frontend §9.27): the meal without
+    detail goes first, and `My foods` (`kind` None) last, with the meal type of
+    the time it is opened."""
+    food_tabs = [
+        _tab_button(SYSTEM_TAG_LABELS[tab], tab.value, not rough and tab is kind, SYSTEM_TAG_MEAL_TYPE[tab])
+        for tab in SystemTag
+    ]
+    rough_tab = _tab_button("Rough", ROUGH_TAB, rough, None) if has_rough else None
+    if quick:
+        tabs = [rough_tab, *food_tabs, _tab_button("My foods", MY_FOODS_TAB, not rough and kind is None, my_meal_type)]
+    else:
+        tabs = [*food_tabs, rough_tab]
     return Div(
-        *[
-            _tab_button(SYSTEM_TAG_LABELS[tab], tab.value, not rough and tab is kind, SYSTEM_TAG_MEAL_TYPE[tab])
-            for tab in SystemTag
-        ],
-        _tab_button("Rough", ROUGH_TAB, rough, None) if has_rough else None,
+        *tabs,
         role="tablist",
         aria_label="What it is for",
-        cls="inline-flex rounded-lg bg-control border border-line p-0.5 gap-0.5",
+        cls="inline-flex flex-wrap rounded-lg bg-control border border-line p-0.5 gap-0.5",
     )
 
 
@@ -173,37 +188,47 @@ def RescueBody(
     date_value: str,
     time_value: str,
     options: list[dict],
-    kind: SystemTag = SystemTag.RESCUE,
+    kind: SystemTag | None = SystemTag.RESCUE,
     rough: bool = False,
     target: EatenTarget | None = None,
+    quick: bool = False,
+    inline: bool = False,
+    my_meal_type: MealType | None = None,
 ):
     """Body of the pop-up: the tabs and, under them, the rescue form and the
     rough meal form, one of them hidden. Switching tabs only swaps which one
     shows, so what was typed in either stays (§9.6). With `target` both go to
-    that eaten meal, and a line says so (§9.14)."""
-    rough_form = target.rough if target else RoughForm(date_value, time_value, hidden=not rough)
+    that eaten meal, and a line says so (§9.14).
+
+    `quick` adds `My foods` (frontend §9.27); `inline` is the same body as the
+    Food page of the quick mode instead of a pop-up, so it has no ×."""
+    rough_form = target.rough if target else RoughForm(date_value, time_value, hidden=not rough, inline=inline)
     return Div(
         Div(
-            _kind_tabs(kind, rough, has_rough=rough_form is not None),
-            modal_icon_button("×", aria_label="Close", onclick=close_modal_js(RESCUE_MODAL_ID)),
+            _kind_tabs(kind, rough, has_rough=rough_form is not None, quick=quick, my_meal_type=my_meal_type),
+            None if inline else modal_icon_button("×", aria_label="Close", onclick=close_modal_js(RESCUE_MODAL_ID)),
             cls="flex items-center justify-between gap-3",
         ),
         P("Adding to ", Span(target.label, cls="font-semibold text-ink"), cls="text-sm text-muted") if target else None,
-        RescueForm(date_value, time_value, options, kind, hidden=rough, target=target),
+        RescueForm(
+            date_value, time_value, options, kind, hidden=rough, target=target, my_meal_type=my_meal_type, inline=inline
+        ),
         rough_form,
         cls="flex flex-col gap-3",
     )
 
 
 def RescueForm(
-    date_value: str, time_value: str, options: list[dict], kind: SystemTag = SystemTag.RESCUE, hidden: bool = False,
-    target: EatenTarget | None = None,
+    date_value: str, time_value: str, options: list[dict], kind: SystemTag | None = SystemTag.RESCUE,
+    hidden: bool = False, target: EatenTarget | None = None, my_meal_type: MealType | None = None,
+    inline: bool = False,
 ):
     """Rescue and Exercise: food picker, lines, meal type, time and actions.
     Compact: it has to fit a phone screen with the keyboard closed. It arrives
     with the initial food list inside, so it is painted in one go (§9.6). With
-    `target` there is no meal type or time to ask: that meal has its own."""
-    meal_type = SYSTEM_TAG_MEAL_TYPE[kind]
+    `target` there is no meal type or time to ask: that meal has its own.
+    `kind` None is `My foods` (frontend §9.27), with the meal type of the time."""
+    meal_type = SYSTEM_TAG_MEAL_TYPE[kind] if kind is not None else (my_meal_type or MealType.SNACK)
     where = (
         (
             Input(type="hidden", name="eaten_event_id", value=str(target.event_id)),
@@ -214,7 +239,7 @@ def RescueForm(
     )
     return Form(
         # The tab the food list follows; not stored: the meal type below is what counts.
-        Input(type="hidden", id="rescue_kind_input", name="kind", value=kind.value),
+        Input(type="hidden", id="rescue_kind_input", name="kind", value=kind.value if kind is not None else MY_FOODS_TAB),
         Div(
             Label(
                 Span(_SEARCH_ICON, cls="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted"),
@@ -259,7 +284,10 @@ def RescueForm(
         *where,
         Div(id="rescue_form_error", cls="empty:hidden"),
         Div(
-            modal_secondary_button("Cancel", onclick=close_modal_js(RESCUE_MODAL_ID), cls="w-full"),
+            # On the page there is nothing to close: Clear empties the lines.
+            modal_secondary_button("Clear", data_rescue_clear="true", cls="w-full")
+            if inline
+            else modal_secondary_button("Cancel", onclick=close_modal_js(RESCUE_MODAL_ID), cls="w-full"),
             # The pop-up buttons are type="button": this one submits the form
             # through htmx with requestSubmit().
             modal_confirm_button(
@@ -437,6 +465,7 @@ def RoughForm(
     doses=(),
     on_delete: str = "",
     in_pop_up: bool = False,
+    inline: bool = False,
 ):
     """Rough tab: a meal without detail (study_conventions.md §6.3). The carbs
     guess is the big number in the middle, with a ruler under it; then
@@ -447,7 +476,8 @@ def RoughForm(
     filled in, with the cart's head (`title`, the day and the time, and
     `on_delete` behind the bin), the lines of its `doses` (corrected in its
     injections) and `Save`. `in_pop_up` is that correction from the bolt of the
-    history mode: only the guess, and the time goes hidden, as it is."""
+    history mode: only the guess, and the time goes hidden, as it is. `inline`
+    is the Food page of the quick mode (frontend §9.27): nothing to cancel."""
     correcting = event_id is not None
     editing = correcting and not in_pop_up
     if in_pop_up:
@@ -520,6 +550,8 @@ def RoughForm(
         (
             modal_confirm_button("Save", onclick="this.form.requestSubmit();", cls="w-full")
             if editing
+            else modal_confirm_button("Log rough meal", onclick="this.form.requestSubmit();", cls="w-full")
+            if inline
             else Div(
                 modal_secondary_button("Cancel", onclick=close_modal_js(RESCUE_MODAL_ID), cls="w-full"),
                 modal_confirm_button("Save" if correcting else "Log rough meal", onclick="this.form.requestSubmit();", cls="w-full"),
@@ -536,16 +568,17 @@ def RoughForm(
 
 
 # Recipes are not offered here: a system tag on a recipe is only a mark (§9.4.1).
+_MY_FOODS_EMPTY = "Nothing logged yet. Search any food: the ones you log show up here first."
 _EMPTY_MESSAGES = {
     tag: f"No {label.lower()} foods yet. Search any food, or tag a food or dish as {label}: the ones you log show up here."
     for tag, label in SYSTEM_TAG_LABELS.items()
 }
 
 
-def RescueOptions(rows: list[dict], searching: bool, kind: SystemTag = SystemTag.RESCUE):
+def RescueOptions(rows: list[dict], searching: bool, kind: SystemTag | None = SystemTag.RESCUE):
     """Foods of the picker: the tab's foods first. One compact row per food."""
     if not rows:
-        message = "No foods match that search." if searching else _EMPTY_MESSAGES[kind]
+        message = "No foods match that search." if searching else _EMPTY_MESSAGES.get(kind, _MY_FOODS_EMPTY)
         return P(message, cls="text-xs text-gray-600 px-1 py-1")
     return Div(
         *[
@@ -594,9 +627,12 @@ def _rescue_unit_options(serving_g: float | None):
     return options
 
 
-def RescueLine(entry_type: str, entry_id: int, name: str, serving_g: float | None, is_fruit: bool = False):
+def RescueLine(
+    entry_type: str, entry_id: int, name: str, serving_g: float | None, is_fruit: bool = False, prefs=SHOW_ALL
+):
     """One food of the rescue: name, amount with − / + and unit, and for a fruit
-    its ripeness (study §6.3).
+    its ripeness (study §6.3), in its `More detail` when the user's list leaves
+    it out (frontend §9.27).
 
     `data-rescue-serving-g` is presentation only: picking the same food again
     adds one serving's grams to a line in grams (§9.6). The server still
@@ -632,17 +668,7 @@ def RescueLine(entry_type: str, entry_id: int, name: str, serving_g: float | Non
             cls="grid grid-cols-[1fr_6.5rem] gap-2",
         ),
         (
-            Div(
-                Select(
-                    Option("Ripeness not set", value="", selected=True),
-                    *[Option(ripeness.value, value=ripeness.value) for ripeness in Ripeness],
-                    name="ripeness",
-                    aria_label="Ripeness",
-                    cls=f"{_FIELD_CLS} flex-1 min-w-0",
-                ),
-                GuideHelpButton("ripeness", "Ripeness"),
-                cls="flex items-center gap-2",
-            )
+            _ripeness_field(prefs)
             if is_fruit
             else Input(type="hidden", name="ripeness", value="")
         ),
@@ -650,3 +676,23 @@ def RescueLine(entry_type: str, entry_id: int, name: str, serving_g: float | Non
         data_rescue_serving_g=(f"{serving_g:.3f}" if serving_g is not None else ""),
         cls="rounded-xl bg-control border border-line px-3 py-2 flex flex-col gap-1.5",
     )
+
+
+def _ripeness_field(prefs):
+    """The ripeness of a fruit's line: in view when the list asks for it,
+    otherwise in the line's `More detail` (frontend §9.27). A new line has no
+    value yet, so `shows` is just the list."""
+    field = Div(
+        Select(
+            Option("Ripeness not set", value="", selected=True),
+            *[Option(ripeness.value, value=ripeness.value) for ripeness in Ripeness],
+            name="ripeness",
+            aria_label="Ripeness",
+            cls=f"{_FIELD_CLS} flex-1 min-w-0",
+        ),
+        GuideHelpButton("ripeness", "Ripeness"),
+        cls="flex items-center gap-2",
+    )
+    if prefs.shows(LoggingField.RIPENESS):
+        return field
+    return MoreDetail(field, summary="Ripeness", fold=prefs.folds)

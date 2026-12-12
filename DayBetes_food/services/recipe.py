@@ -59,7 +59,7 @@ from DayBetes_food.errors import ConflictError, NotFoundError, ValidationError
 from DayBetes_food.time_utils import utc_now
 from DayBetes_food.services.eaten_meal import after_eaten_add, get_eaten_meal, reject_leftovers_in_eaten_meal
 from DayBetes_food.services.fridge import create_fridge_container
-from DayBetes_food.services.intake_event import cart_preparation_to_confirm
+from DayBetes_food.services.intake_event import cart_preparation_to_confirm, starting_eating_out
 
 
 def _portions_to_recipe_plate(
@@ -272,6 +272,7 @@ def add_recipe_to_meal(
                     state=IntakeEventState.PLANNED,
                     meal_type=recipe.meal_type or default_meal_type,
                     name=recipe.name,
+                    eating_out=starting_eating_out(connection, user_id),
                 ),
                 commit=False,
             )
