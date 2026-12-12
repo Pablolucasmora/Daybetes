@@ -427,3 +427,24 @@ def test_minimum_does_not_show_the_offset_of_a_new_plate(app_config):
     html = to_xml(CartCard(event, [], [plate], prefs=MINIMUM))
     fold = html.index('id="more_detail_event_7"')
     assert "plate_offset_1" not in html[:fold]
+
+
+def test_without_plates_move_offers_no_new_plate(app_config):
+    from fasthtml.common import to_xml
+
+    from DayBetes_food.components.cart.cart_components import _MoveIngredientSelect
+
+    plate, other = _Fake(id=1), _Fake(id=2)
+    args = (plate, [plate, other], {2: "Second"}, 5, "k", "Rice", "#card")
+    assert "+ New plate" in to_xml(_MoveIngredientSelect(*args))
+    html = to_xml(_MoveIngredientSelect(*args, new_plate=False))
+    assert "+ New plate" not in html and "Second" in html
+
+
+def test_the_plate_selector_draws_only_the_options_it_is_given(app_config):
+    from fasthtml.common import to_xml
+
+    from DayBetes_food.components.food.food_list import PlateSelector
+
+    assert "+ New plate" not in to_xml(PlateSelector([(1, "First"), (2, "Second")], selected_id=1))
+    assert "+ New plate" in to_xml(PlateSelector([(1, "First"), (0, "+ New plate")], selected_id=1))

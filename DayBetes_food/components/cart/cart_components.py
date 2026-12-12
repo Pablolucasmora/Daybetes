@@ -932,13 +932,16 @@ def _ApplyAllButton(plate, offset_input_id, card_target):
     )
 
 
-def _MoveIngredientSelect(plate, plates, plate_labels, portion_id, item_key, ingredient_name, card_target):
+def _MoveIngredientSelect(
+    plate, plates, plate_labels, portion_id, item_key, ingredient_name, card_target, new_plate=True
+):
     """`Move` selector: change the portion's plate (§7.5), as an icon beside the
     row's delete.
 
     The `+ New plate` option (value 0) creates the plate on the spot and
-    moves the row into it. The current plate is left out of the list: moving
-    to itself is not an action.
+    moves the row into it; without plates in the user's list (`new_plate`
+    False, frontend §9.27) it is not offered. The current plate is left out of
+    the list: moving to itself is not an action.
 
     The labels arrive already resolved (`plate_labels`) because the name of a
     plate without its own name is derived from **its** ingredients (§4.6.3),
@@ -950,7 +953,8 @@ def _MoveIngredientSelect(plate, plates, plate_labels, portion_id, item_key, ing
         if other.id == plate.id:
             continue
         options.append(Option(plate_labels.get(other.id, ""), value=str(other.id)))
-    options.append(Option("+ New plate", value="0"))
+    if new_plate:
+        options.append(Option("+ New plate", value="0"))
 
     return MovePlateIcon(
         Select(
@@ -1693,9 +1697,10 @@ def IngredientRow(
             ),
             # An ingredient of a base recipe stays with it (frontend §9.5).
             _MoveIngredientSelect(
-                plate, plates, plate_labels or {}, portion_id, item_key, ingredient_name, card_target
+                plate, plates, plate_labels or {}, portion_id, item_key, ingredient_name, card_target,
+                new_plate=LoggingField.PLATES in prefs.visible,
             )
-            if movable
+            if movable and (LoggingField.PLATES in prefs.visible or len(plates) > 1)
             else None,
             _trash_button("Delete food", open_modal_js(confirm_id)),
             cls="flex items-start gap-0.5",

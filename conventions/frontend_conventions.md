@@ -1105,7 +1105,7 @@ El reparto de claves en grupos y atajos vive en un único módulo del dominio (`
 
 **`More detail`.** Cada comida y cada formulario lleva, al final, un `<details>` plegado con los campos ocultos, para una vez suelta. No cambia la lista. Si no queda ningún campo oculto, no aparece. En `quick` no hay `More detail`: los campos ocultos de un formulario siguen en la página, fuera de la vista, para que se envíen y editar no borre nada.
 
-**El selector de tanda** al añadir solo aparece con `plates` visible o si la comida ya tiene más de una tanda. Sin él, el alimento va a la misma tanda que el selector habría elegido (§7.7).
+**El selector de tanda** al añadir solo aparece con `plates` visible o si la comida ya tiene más de una tanda. Sin él, el alimento va a la misma tanda que el selector habría elegido (§7.7). Sin `plates` en la lista, ni ese selector ni `Move` ofrecen `+ New plate`: solo se elige entre las tandas que la comida ya tiene (y `Move` no se dibuja si solo hay una). El servidor tampoco crea una tanda nueva para ese usuario aunque una página antigua la pida: el alimento va a la última tanda.
 
 **Qué se guarda** (§6):
 

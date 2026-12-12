@@ -597,7 +597,9 @@ def resolve_event_plate(
         if plate.intake_event_id != int(event_id):
             raise NotFoundError(f"Intake plate {plate_choice} does not belong to event {event_id}")
         return plate.id
-    if plate_choice == 0:
+    # A new plate only for whom plates are in the list: an old page that still
+    # offers it adds to the last plate instead (frontend §9.27).
+    if plate_choice == 0 and LoggingField.PLATES in get_logging_prefs(connection, user_id).visible:
         return create_intake_plate(
             connection,
             IntakePlateCreate(intake_event_id=int(event_id), offset_minutes=offset_minutes),

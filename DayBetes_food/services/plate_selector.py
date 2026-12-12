@@ -4,6 +4,9 @@ components, which never read the database (code_conventions.md §1.4)."""
 
 from DayBetes_food.database.queries import get_logging_prefs, list_intake_plates, list_portions_by_event
 from DayBetes_food.domain.constants import LoggingField
+
+# The selector's value for a plate created on the spot (§7.7).
+NEW_PLATE_CHOICE = 0
 from DayBetes_food.domain.intake_plate import plate_label
 
 
@@ -27,7 +30,8 @@ def plate_selector_options(connection, user_id: int, event_id: int) -> tuple[lis
     plates = list_intake_plates(connection, user_id, event_id)
     if not plates:
         return [], None
-    if not get_logging_prefs(connection, user_id).shows(LoggingField.PLATES, len(plates) > 1 or None):
+    logs_plates = LoggingField.PLATES in get_logging_prefs(connection, user_id).visible
+    if not logs_plates and len(plates) < 2:
         return [], None
 
     portions_by_plate = {}
@@ -43,4 +47,8 @@ def plate_selector_options(connection, user_id: int, event_id: int) -> tuple[lis
             default_plate_id = int(plate_id)
 
     options = [(plate.id, plate_label(plate, portions_by_plate.get(plate.id, []))) for plate in plates]
+    if logs_plates:
+        # Without plates in the list, the selector only picks among the ones
+        # the meal already has: it never makes another (frontend §9.27).
+        options.append((NEW_PLATE_CHOICE, "+ New plate"))
     return options, default_plate_id
