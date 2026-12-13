@@ -15,6 +15,7 @@ from fasthtml.common import *
 
 from DayBetes_food.components.fitness import duration, icon_svg, kind_icon, workout_row, workout_title
 from DayBetes_food.components.modal import ModalLayer, close_modal_js, modal_confirm_button, modal_secondary_button, open_modal_js
+from DayBetes_food.components.record_edit import injection_edit_url, log_edit_url, record_open_attrs
 from DayBetes_food.domain.constants import CgmReadingKind, InsulinType, MealType, StudyLogKind
 from DayBetes_food.domain.glucose import (
     CGM_GAP_MINUTES,
@@ -970,14 +971,24 @@ def dose_moment(meal) -> str:
 
 
 def DoseLine(injection, extra: str = "", cls: str = ""):
-    """One dose of a meal, under it (frontend §9.14)."""
-    return Div(
+    """One dose of a meal, under it (frontend §9.14). One logged in the app
+    opens its edit pop-up; one only in the pen has nothing to edit."""
+    parts = (
         Span(NotStr(_SYRINGE_ICON), cls="w-[15px] shrink-0 grid place-items-center text-ink"),
         Span(injection.at.strftime("%H:%M"), cls="tabular-nums text-gray-900"),
-        Span(" · ".join(part for part in (dose_moment(injection.meal), extra) if part), cls="flex-1 min-w-0 truncate text-muted"),
+        Span(" · ".join(part for part in (dose_moment(injection.meal), extra) if part), cls="flex-1 min-w-0 truncate text-muted text-left"),
         Span("?", cls="text-warning", title="The pen records leave it unclear") if injection.doubtful else None,
         Span("? U" if injection.units is None else f"{injection.units:g} U", cls="tabular-nums font-semibold text-gray-900"),
-        cls=f"w-full flex items-center gap-1.5 text-xs {cls}",
+    )
+    line_cls = f"w-full flex items-center gap-1.5 text-xs {cls}"
+    if injection.app_id is None:
+        return Div(*parts, cls=line_cls)
+    return Button(
+        *parts,
+        type="button",
+        aria_label=f"Edit the injection at {injection.at:%H:%M}",
+        cls=f"{line_cls} cursor-pointer",
+        **record_open_attrs(injection_edit_url(injection.app_id)),
     )
 
 
@@ -1008,14 +1019,26 @@ def _injection_row(injection):
                 cls=f"{_PILL_CLS} text-warning",
             )
         )
-    return Div(
+    parts = (
         Span(injection.at.strftime("%H:%M"), cls="w-10 shrink-0 text-xs text-muted tabular-nums"),
         Span(NotStr(_SYRINGE_ICON), cls="w-[18px] shrink-0 grid place-items-center text-ink"),
         Span(Span("Basal" if basal else "Rapid"), Small(source, cls="text-muted text-[11.5px] truncate"),
              cls="flex-1 min-w-0 flex items-center gap-1.5 text-sm text-gray-900"),
         *extra,
         Span(units, cls=_PILL_CLS),
-        cls="food_entry w-full! px-3 py-2.5 flex items-center gap-2",
+    )
+    row_cls = "food_entry w-full! px-3 py-2.5 flex items-center gap-2"
+    # Only one logged in the app has a form; one only in the pen is read only
+    # (one waiting for its answer has its Yes and No).
+    if injection.app_id is None:
+        return Div(*parts, cls=row_cls)
+    return Button(
+        *parts,
+        Span("›", cls="text-muted", aria_hidden="true"),
+        type="button",
+        aria_label=f"Edit the {'basal' if basal else 'rapid'} injection at {injection.at:%H:%M}",
+        cls=f"{row_cls} cursor-pointer text-left transition active:scale-[0.99]",
+        **record_open_attrs(injection_edit_url(injection.app_id)),
     )
 
 
@@ -1026,12 +1049,17 @@ def _mark_row(mark):
         icon, title, pill = _DROP_ICON, "Glucometer", Span(f"{mark.value} mg/dL", cls=f"{_PILL_CLS} {colour}")
     else:
         icon, title, pill = _SENSOR_ICON, "New sensor", None
-    return Div(
+    # It opens its own device with it loaded: the glucometer or the applicator.
+    return Button(
         Span(mark.at.strftime("%H:%M"), cls="w-10 shrink-0 text-xs text-muted tabular-nums"),
         Span(NotStr(icon), cls="w-[18px] shrink-0 grid place-items-center"),
-        Span(title, cls="flex-1 min-w-0 text-sm text-gray-900"),
+        Span(title, cls="flex-1 min-w-0 text-sm text-gray-900 text-left"),
         pill,
-        cls="food_entry w-full! px-3 py-2.5 flex items-center gap-2",
+        Span("›", cls="text-muted", aria_hidden="true"),
+        type="button",
+        aria_label=f"Edit the {title.lower()} at {mark.at:%H:%M}",
+        cls="food_entry w-full! px-3 py-2.5 flex items-center gap-2 cursor-pointer transition active:scale-[0.99]",
+        **record_open_attrs(log_edit_url(mark.kind, mark.id)),
     )
 
 

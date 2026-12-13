@@ -42,7 +42,7 @@ from DayBetes_food.domain.insulin_pen import (
 from DayBetes_food.errors import AuthenticationError, AuthorizationError, ConflictError, NotFoundError, ValidationError
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.services.insulin_pen import discard_insulin_pen, open_insulin_pen, remove_insulin_brand
-from DayBetes_food.services.meal_doses import meals_for_dose
+from DayBetes_food.services.meal_doses import dose_meal_choice
 from DayBetes_food.time_utils import current_timezone, local_naive_to_utc_aware, local_now, utc_now
 
 _NOT_HTMX = "This action only works from the app."
@@ -162,17 +162,12 @@ def setup_insulin_routes(rt):
             if pen_id is not None:
                 pen = get_insulin_pen(connection, int(user_id), pen_id)
                 insulin_type = pen.insulin_type if pen else insulin_type
-            if insulin_type is not InsulinType.RAPID:
-                return HTMLResponse("")
-            meals, proposed_id = meals_for_dose(
-                connection, int(user_id), shot_time, zone, keep_id=chosen_id if is_chosen else None
-            )
-        selected_id = chosen_id if is_chosen else proposed_id
-        if all(meal.id != selected_id for meal in meals):
-            selected_id = None
+            choice = dose_meal_choice(connection, int(user_id), shot_time, zone, insulin_type, chosen_id, is_chosen)
+        if choice is None:
+            return HTMLResponse("")
         return render_fragment(
             InjectionMealSelect(
-                select_id, meals, selected_id, shot_time.astimezone(zone).date(),
+                select_id, choice.meals, choice.selected_id, choice.day,
                 is_chosen=is_chosen, can_create=can_create == "1", is_new=is_new,
             )
         )

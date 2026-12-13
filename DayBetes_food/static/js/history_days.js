@@ -9,6 +9,9 @@
 //   request would do (only #history_day, the URL replaced, the page at the
 //   top, §5), and the same htmx events, so the chart still draws itself in.
 // - Anything else (the calendar, a day not in memory yet) asks as before.
+// - `dbRepaintHistory`: after a record edited in its pop-up is saved or
+//   deleted (§9.14), it closes the pop-up and asks again for what shows the
+//   record: the open day, with its bands folded as they were, or the meal.
 (function () {
   if (window.__dbHistoryDaysReady) return;
   window.__dbHistoryDaysReady = true;
@@ -72,6 +75,50 @@
     toTop();
     window.requestAnimationFrame(toTop);
   });
+
+  var SLOT_ID = "study_log_modal_slot";
+
+  // A band is known by its label and its turn: Night comes twice in a day.
+  function folds(root) {
+    var seen = {};
+    return Array.prototype.map.call(root.querySelectorAll("details.glucose_fold"), function (el) {
+      var label = el.querySelector(".web_section_label");
+      var name = label ? label.textContent : "";
+      seen[name] = (seen[name] || 0) + 1;
+      return { key: name + "#" + seen[name], el: el };
+    });
+  }
+
+  // True when this page shows records of the History and was repainted.
+  // Later than the save itself, so the cache of days already knows of it.
+  window.dbRepaintHistory = function (delayMs) {
+    if (!window.htmx || !document.querySelector("[data-history-records]")) return false;
+    var slot = document.getElementById(SLOT_ID);
+    if (slot && window.dbCloseModal) {
+      slot.querySelectorAll("dialog[open]").forEach(function (dialog) {
+        var layer = dialog.querySelector("[id]");
+        if (layer) window.dbCloseModal(layer.id);
+      });
+    }
+    window.setTimeout(function () {
+      var url = window.location.pathname + window.location.search;
+      var day = document.getElementById(DAY_ID);
+      if (!day) {
+        window.htmx.ajax("GET", url, { target: "#main_content", swap: "innerHTML" });
+        return;
+      }
+      var open = {};
+      folds(day).forEach(function (fold) { open[fold.key] = fold.el.open; });
+      window.htmx.ajax("GET", url, { target: "#" + DAY_ID, select: "#" + DAY_ID, swap: "outerHTML" }).then(function () {
+        var fresh = document.getElementById(DAY_ID);
+        if (!fresh) return;
+        folds(fresh).forEach(function (fold) {
+          if (Object.prototype.hasOwnProperty.call(open, fold.key)) fold.el.open = open[fold.key];
+        });
+      });
+    }, delayMs || 0);
+    return true;
+  };
 
   document.addEventListener("htmx:afterSettle", preloadNeighbours);
   document.addEventListener("htmx:historyRestore", preloadNeighbours);

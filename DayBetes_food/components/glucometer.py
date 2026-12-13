@@ -249,7 +249,7 @@ def GlucometerModal(
         "hx_target": "#main_content",
         "hx_swap": "innerHTML",
         "hx_push_url": "true",
-        "hx-on:click": close_modal_js(modal_id) + "window.scrollTo({ top: 0, behavior: 'auto' });",
+        "hx-on:click": close_modal_js(modal_id),
     }
     brand = Div(
         Img(src=BRAND_LOGO, alt="DayBetes", cls="meter_brand_logo"),

@@ -17,20 +17,38 @@ def _labelled(select, select_id: str):
     return Div(Label("Meal", cls="text-xs text-gray-600", **{"for": select_id}), select, cls="flex flex-col gap-1")
 
 
-def InjectionMealField(select_id: str, *, event_id: int | None = None, is_chosen: bool = False, type_without_pen=InsulinType.RAPID, can_create: bool = False):
+# No `choice` given: the field asks for its list itself.
+MEAL_NOT_READ = object()
+
+
+def InjectionMealField(select_id: str, *, event_id: int | None = None, is_chosen: bool = False, type_without_pen=InsulinType.RAPID, can_create: bool = False, choice=MEAL_NOT_READ):
     """Where the meals arrive. `is_chosen`: the injection already says its meal
     (or that it has none), so the list does not propose another one.
     `type_without_pen`: the type of an old injection that has no pen.
-    `can_create`: offer `+ New meal`."""
+    `can_create`: offer `+ New meal`. `choice`: the list as the route read it
+    (`dose_meal_choice`; None, no field for a dose that is not rapid). Without
+    it, the field asks for it the first time its pop-up is seen."""
     asked = f"select_id={select_id}&type_without_pen={type_without_pen.value}" + ("&can_create=1" if can_create else "")
+    if choice is MEAL_NOT_READ:
+        content = (
+            _labelled(Select(Option("Loading…"), id=select_id, disabled=True, cls=_FIELD_CLS), select_id),
+            # Not sent as the field until the list arrives: "not loaded" is not "no meal".
+            Input(type="hidden", name="meal_before", value=str(event_id or "")),
+            Input(type="hidden", name="meal_chosen", value="1" if is_chosen else ""),
+        )
+        trigger = f"intersect once, {_ASK_AGAIN}"
+    else:
+        content = (
+            InjectionMealSelect(select_id, choice.meals, choice.selected_id, choice.day, is_chosen=is_chosen, can_create=can_create)
+            if choice is not None
+            else ()
+        )
+        # A save can add the meal it is for (a planned one eaten meanwhile).
+        trigger = f"{_ASK_AGAIN}, dbDataChanged from:body"
     return Div(
-        _labelled(Select(Option("Loading…"), id=select_id, disabled=True, cls=_FIELD_CLS), select_id),
-        # Not sent as the field until the list arrives: "not loaded" is not "no meal".
-        Input(type="hidden", name="meal_before", value=str(event_id or "")),
-        Input(type="hidden", name="meal_chosen", value="1" if is_chosen else ""),
+        *content,
         hx_get=f"/insulin/injection_meals?{asked}",
-        # `intersect`: the first time its pop-up is seen, not with the page.
-        hx_trigger=f"intersect once, {_ASK_AGAIN}",
+        hx_trigger=trigger,
         hx_include="closest form",
         hx_params="shot_hour,shot_date,insulin_pen_id,intake_event_id,meal_before,meal_chosen",
         hx_swap="innerHTML",
