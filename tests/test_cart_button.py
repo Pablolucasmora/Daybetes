@@ -43,6 +43,23 @@ def test_the_text_is_asked_for_apart_and_never_swaps_the_page():
     assert "dbCartShown from:body" in summary
 
 
-def test_the_cart_grows_out_of_the_button():
+def test_the_cart_opens_without_a_view_transition():
+    # Its rise lives in the real page (cart_button.js): a view transition
+    # drew the island without its live glass for a moment (frontend §10).
     html = to_xml(Cart())
-    assert 'hx-swap="innerHTML transition:true"' in html
+    assert 'hx-swap="innerHTML"' in html
+    assert "transition:true" not in html
+
+
+def test_a_reload_hides_the_button_the_quick_mode_hid_before_painting():
+    # The last answer of /cart/visibility, kept in this browser (frontend §14).
+    html = to_xml(Cart())
+    assert "db_cart_quick_hidden" in html
+
+
+def test_the_empty_cart_has_its_back_button():
+    from DayBetes_food.components.cart.cart_main import cart_main
+
+    html = to_xml(cart_main([], {}))
+    assert "Your cart is empty" in html
+    assert "‹ Back" in html

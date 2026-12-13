@@ -666,7 +666,6 @@ def CreateCatalogPage(
                 hx_get=f"/food/item/catalog/{int(existing_item_id)}",
                 hx_target="#main_content",
                 hx_push_url="true",
-                **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
                 cls="web_button web_button_primary px-3 py-1.5 text-xs w-fit shrink-0",
             ),
             cls="web_container w-full px-4 py-3 flex items-center justify-between gap-2",
@@ -1187,7 +1186,6 @@ def _edit_actions(back_path: str):
             hx_target="#main_content",
             hx_swap="innerHTML",
             hx_push_url="true",
-            **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
         ),
         Button(
             "Save changes",

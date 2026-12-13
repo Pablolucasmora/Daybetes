@@ -65,7 +65,8 @@ def cart_main(
 
     if not events:
         return Div(
-            #_cart_back_button(),
+            # Back like the full cart: a swipe to the right presses it (§13).
+            _cart_back_button(),
             Div(
                 Img(src="/images/ui/cart.svg", alt="", cls="w-10 h-10 opacity-70"),
                 H1("Your cart is empty", cls="text-lg font-semibold text-gray-700"),
@@ -77,17 +78,6 @@ def cart_main(
                     hx_target="#main_content",
                     hx_swap="innerHTML",
                     hx_push_url="true",
-                    **{
-                        "hx-on:click": (
-                            "var b=document.querySelector('#cart_button');"
-                            "if(!b) return;"
-                            "b.style.visibility='';"
-                            "b.style.opacity='';"
-                            "b.style.pointerEvents='';"
-                            "b.classList.remove('invisible','opacity-0','pointer-events-none');"
-                            "requestAnimationFrame(function(){ b.classList.add('opacity-100'); });"
-                        )
-                    },
                 ),
                 cls="""
                     web_container p-6 rounded-3xl

@@ -140,7 +140,7 @@ def FoodActionsMenu(entry_type: FoodEntryType, entry_id: int, entry: FoodEntrySu
                 hx_target="#main_content",
                 hx_swap="innerHTML",
                 hx_push_url="true",
-                onclick=close_modal_js(FOOD_ACTIONS_MODAL_ID) + " window.scrollTo({ top: 0, behavior: 'auto' });",
+                onclick=close_modal_js(FOOD_ACTIONS_MODAL_ID),
             )
         )
     options.append(actions_option(COPY_LABEL, chevron=True, **actions_view_attrs(f"{base_url}/copy")))

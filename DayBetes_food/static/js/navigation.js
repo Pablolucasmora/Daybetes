@@ -229,8 +229,8 @@
     var isPage = target.id === "main_content";
     var isDay = target.id === "history_day" && dayOf(config.path) !== dayOf(window.location.search);
     if (!isPage && !isDay) return;
-    // The cart growing out of its button goes up inside its view transition,
-    // so the page left stays where it was behind it (cart_button.js, §14).
+    // The cart goes up as it is drawn, with the page left fading in a layer
+    // of its own where it was (cart_button.js, §14).
     if (isPage && typeof window.dbCartWillGrow === "function" && window.dbCartWillGrow(config)) return;
     window.scrollTo({ top: 0, behavior: "auto" });
     dayToTop = isDay;

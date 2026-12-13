@@ -81,6 +81,7 @@
     --radius-4xl: 2rem;
     --ease-out: cubic-bezier(0, 0, 0.2, 1);
     --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+    --animate-pulse: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
     --blur-md: 12px;
     --default-transition-duration: 150ms;
     --default-transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
@@ -560,6 +561,9 @@
   }
   .mr-1\.5 {
     margin-right: calc(var(--spacing) * 1.5);
+  }
+  .mr-2 {
+    margin-right: calc(var(--spacing) * 2);
   }
   .mr-auto {
     margin-right: auto;
@@ -2499,6 +2503,11 @@
   .aria-selected\:bg-control[aria-selected="true"] {
     background-color: var(--color-control);
   }
+  @media (prefers-reduced-motion: no-preference) {
+    .motion-safe\:animate-pulse {
+      animation: var(--animate-pulse);
+    }
+  }
   @media (width < 48rem) {
     .max-md\:px-3 {
       padding-inline: calc(var(--spacing) * 3);
@@ -3789,9 +3798,9 @@ html.keyboard-open #floating_island, html.composer-focused #floating_island, htm
     position: relative;
     margin-inline: auto;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 13rem;
+    flex-direction: column;
+    gap: 0.35rem;
+    width: 15rem;
     padding: 0.55rem 0.9rem;
     border-radius: 0.9rem;
     color: white;
@@ -4065,6 +4074,372 @@ html.keyboard-open #floating_island, html.composer-focused #floating_island, htm
   .clock_brand .meter_brand_logo {
     height: 1.1rem;
   }
+  .clock_display_top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .clock_lcd_row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 0.8rem;
+    font-size: 0.62rem;
+    color: white;
+  }
+  .clock_lcd_check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .clock_drop {
+    width: 0.55rem;
+    height: 0.75rem;
+    fill: currentColor;
+  }
+  [data-checked] .clock_lcd_check {
+    opacity: 0.35;
+  }
+  .clock_btn {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    line-height: 1;
+    padding: 0.5rem 0.6rem;
+    border-radius: 0.5rem;
+    color: var(--color-muted);
+    cursor: pointer;
+    background: linear-gradient(180deg, var(--color-surface), var(--color-control));
+    box-shadow: 0 2px 0 var(--color-line), 0 3px 5px rgb(43 38 34 / 0.12), inset 0 1px 0 white;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .clock_btn[aria-pressed="true"] {
+    color: white;
+    background: var(--color-ink);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.4);
+    transform: translateY(1px);
+  }
+  .clock_btn:focus-visible {
+    outline: 2px solid rgb(43 38 34 / 0.3);
+    outline-offset: 2px;
+  }
+  .clock_btn:disabled {
+    cursor: default;
+    opacity: 0.75;
+  }
+  .clock_chip {
+    padding: 0.42rem 0.5rem;
+    font-size: 0.56rem;
+  }
+  .clock_ghost {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--color-line);
+  }
+  .clock_ghost[aria-expanded="true"] {
+    color: var(--color-ink);
+    box-shadow: inset 0 0 0 1.5px var(--color-ink);
+  }
+  .clock_seg {
+    display: flex;
+    gap: 0.3rem;
+  }
+  .clock_seg_tight {
+    gap: 0.22rem;
+  }
+  .clock_seg_tight .clock_chip {
+    padding: 0.42rem 0.38rem;
+  }
+  .clock_chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.35rem;
+  }
+  .clock_tag {
+    font-size: 0.5rem;
+    letter-spacing: 0.08em;
+    opacity: 0.7;
+  }
+  .clock_hint {
+    font-size: 0.62rem;
+    line-height: 1.2;
+    color: var(--color-muted);
+  }
+  .clock_center {
+    text-align: center;
+  }
+  .clock_center_row {
+    display: flex;
+    justify-content: center;
+  }
+  .clock_dayrow {
+    align-items: flex-start;
+  }
+  .clock_woke {
+    margin-top: 1rem;
+  }
+  .clock_daywrap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.7rem;
+  }
+  .clock_dayq {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.4rem;
+  }
+  .clock_dayq .clock_hint {
+    text-align: right;
+  }
+  .clock_dayq .clock_seg > .clock_btn:not(.clock_chip) {
+    min-width: 2.2rem;
+  }
+  .clock_drawer {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    margin-top: -0.85rem;
+  }
+  .clock_drawer[data-open] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    margin-top: 0;
+  }
+  .clock_drawer_in {
+    min-height: 0;
+    overflow: hidden;
+  }
+  .clock_drawer_body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .clock_drawer .clock_drawer {
+    margin-top: -0.5rem;
+  }
+  .clock_drawer .clock_drawer[data-open] {
+    margin-top: 0;
+  }
+  .clock_box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0.1rem 0 0.15rem;
+    padding: 0.45rem 0.5rem 0.5rem;
+    border-radius: 0.9rem;
+    background: color-mix(in srgb, #f7f2ea 55%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: color-mix(in srgb, var(--color-control) 55%, transparent);
+    }
+    box-shadow: inset 0 1px 3px rgb(80 60 40 / 0.14);
+  }
+  .clock_groups {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    gap: 0.4rem;
+  }
+  .clock_group {
+    display: grid;
+    align-items: center;
+    align-self: stretch;
+    grid-template-columns: 4.6rem 1fr;
+    gap: 0.4rem;
+  }
+  .clock_group_label {
+    text-align: right;
+    font-size: 0.52rem;
+  }
+  .clock_group .clock_chips {
+    justify-content: flex-start;
+  }
+  .clock_stepper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .clock_stepper_row {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .clock_step {
+    width: 1.9rem;
+    padding: 0.4rem 0;
+    font-size: 0.8rem;
+  }
+  .clock_minilcd {
+    text-align: center;
+    min-width: 4.2rem;
+    padding: 0.42rem 0.5rem;
+    border-radius: 0.5rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.7rem;
+    color: white;
+    background: radial-gradient(ellipse at 50% 45%, rgb(43 38 34 / 0.94), rgb(43 38 34 / 0.84));
+    box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.35);
+  }
+  .clock_minilcd[data-empty] {
+    color: rgb(255 255 255 / 0.4);
+  }
+  .clock_search {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+  }
+  .clock_results {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 100%;
+    margin-top: 0.25rem;
+    z-index: 30;
+    max-height: 11rem;
+    overscroll-behavior: contain;
+  }
+  .clock_drawer[data-settled] > .clock_drawer_in {
+    overflow: visible;
+  }
+  .clock_picked:empty {
+    display: none;
+  }
+  .clock_input {
+    min-width: 0px;
+    flex: 1;
+    --tw-outline-style: none;
+    outline-style: none;
+    font-size: 16px;
+    padding: 0.3rem 0.55rem;
+    border-radius: 0.6rem;
+    color: var(--color-ink);
+    background: var(--color-surface);
+    box-shadow: inset 0 1px 3px rgb(80 60 40 / 0.2);
+  }
+  .clock_input::placeholder {
+    font-size: 0.8rem;
+  }
+  .clock_knob_wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .clock_knob {
+    position: relative;
+    cursor: pointer;
+    width: 5.2rem;
+    height: 9rem;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .clock_knob_cap {
+    position: absolute;
+    border-radius: calc(infinity * 1px);
+    left: 50%;
+    top: 50%;
+    width: 2.7rem;
+    height: 2.7rem;
+    margin: -1.35rem 0 0 -1.35rem;
+    background: radial-gradient(circle at 35% 30%, color-mix(in srgb, #2b2622 55%, white), var(--color-ink) 70%);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--color-ink) 55%, white), var(--color-ink) 70%);
+    }
+    box-shadow: 0 3px 6px rgb(43 38 34 / 0.4), inset 0 1px 0 rgb(255 255 255 / 0.3), 0 0 0 0.3rem color-mix(in srgb, #2b2622 12%, #f7f2ea);
+    @supports (color: color-mix(in lab, red, red)) {
+      box-shadow: 0 3px 6px rgb(43 38 34 / 0.4), inset 0 1px 0 rgb(255 255 255 / 0.3), 0 0 0 0.3rem color-mix(in srgb, var(--color-ink) 12%, var(--color-control));
+    }
+    transform: rotate(var(--rot, -90deg));
+  }
+  .clock_knob:not([data-touched]) .clock_knob_cap {
+    opacity: 0.4;
+  }
+  .clock_knob:focus-visible .clock_knob_cap {
+    outline: 2px solid rgb(43 38 34 / 0.3);
+    outline-offset: 4px;
+  }
+  .clock_knob_pointer {
+    position: absolute;
+    left: 50%;
+    top: 0.25rem;
+    width: 0.2rem;
+    height: 0.8rem;
+    margin-left: -0.1rem;
+    border-radius: 0.1rem;
+    background: white;
+  }
+  .clock_knob_mark {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.5rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--color-muted);
+    transform: translate(-50%, -50%) rotate(calc(-90deg + var(--i) * 60deg)) translateY(-2.5rem) rotate(calc(90deg - var(--i) * 60deg));
+  }
+  .clock_knob_mark[data-on] {
+    color: var(--color-ink);
+  }
+  .clock_finger {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.5rem 0.6rem;
+    color: var(--color-ink);
+  }
+  .clock_finger .clock_drop {
+    width: 0.6rem;
+    height: 0.8rem;
+  }
+  .clock_led {
+    border-radius: calc(infinity * 1px);
+    width: 0.4rem;
+    height: 0.4rem;
+    background: var(--color-blood);
+    box-shadow: 0 0 5px var(--color-blood);
+  }
+  .clock_finger[aria-pressed="true"] .clock_led {
+    background: color-mix(in srgb, #2b2622 25%, white);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: color-mix(in srgb, var(--color-ink) 25%, white);
+    }
+    box-shadow: none;
+  }
+  @keyframes clock_blink {
+    50% {
+      opacity: 0.25;
+    }
+  }
+  @keyframes clock_in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes clock_pop {
+    0% {
+      transform: scale(0.6);
+      opacity: 0;
+    }
+    70% {
+      transform: scale(1.06);
+    }
+    100% {
+      transform: none;
+      opacity: 1;
+    }
+  }
   .clock_leg {
     position: absolute;
     display: block;
@@ -4196,8 +4571,20 @@ html.keyboard-open #floating_island, html.composer-focused #floating_island, htm
     .clock_switch_knob {
       transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
     }
-    .clock_note {
+    .clock_note, .clock_drawer {
       transition: grid-template-rows 220ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease, margin-top 220ms ease;
+    }
+    .clock_drawer[data-open] .clock_box {
+      animation: clock_in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .clock_knob_cap {
+      transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .clock_chip[data-new] {
+      animation: clock_pop 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .clock_sheet:not([data-checked]) .clock_lcd_check, .clock_finger:not([aria-pressed="true"]) .clock_led {
+      animation: clock_blink 1.4s steps(1) infinite;
     }
   }
   .applicator_sheet {
@@ -5023,11 +5410,6 @@ html.keyboard-open #floating_island, html.composer-focused #floating_island, htm
     opacity: 0;
   }
 }
-@keyframes db-cart-fade-in {
-  from {
-    opacity: 0;
-  }
-}
 @keyframes db-typing-dot {
   0%, 70%, 100% {
     opacity: 0.3;
@@ -5108,33 +5490,19 @@ html.keyboard-open #floating_island, html.composer-focused #floating_island, htm
   #main_content[data-swipe="prev"] > * {
     animation: db-slide-from-left 260ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
   }
-  html[data-vt="cart"]::view-transition-old(root) {
+  .db_cart_leaving {
+    z-index: 40;
+    pointer-events: none;
     animation: db-cart-fade-out 220ms ease-out both;
   }
-  html[data-vt="cart"]::view-transition-new(root) {
-    animation: db-cart-fade-in 220ms ease-out both;
+  .db_cart_leaving * {
+    animation: none !important;
   }
-  html[data-vt="cart"]::view-transition-group(cart-sheet), html[data-vt="cart-out"]::view-transition-group(cart-sheet) {
-    clip-path: var(--db-cart-clip, none);
-  }
-  html[data-vt="cart"]::view-transition-new(cart-sheet) {
+  html[data-cart-rise] #cart_body {
     animation: db-cart-rise 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
-  html[data-vt="cart-out"]::view-transition-old(cart-sheet) {
+  html[data-cart-sink] #cart_body {
     animation: db-cart-sink 480ms cubic-bezier(0.5, 0, 0.75, 0) both;
-  }
-  html[data-vt="cart-out"]::view-transition-old(root) {
-    animation: db-cart-fade-out 220ms ease-in 260ms both;
-  }
-  html[data-vt="cart-out"]::view-transition-new(root) {
-    animation: db-cart-fade-in 220ms ease-in 260ms both;
-  }
-  html[data-cart-wait] #cart_button {
-    opacity: 0;
-    transition: none;
-  }
-  html[data-vt="cart-out"] #cart_button {
-    transition-duration: 220ms;
   }
   #main_content[data-enter="cart"] > * {
     animation: none;
@@ -5181,8 +5549,11 @@ html.keyboard-open #floating_island, html.composer-focused #floating_island, htm
   [data-stagger="true"] > :nth-child(n+7) {
     animation-delay: 240ms;
   }
-  details[open] > :not(summary) {
+  details[data-opening][open] > :not(summary) {
     animation: db-rise-in 200ms ease-out backwards;
+  }
+  #food-list[data-repainted] > *, #food-list > [data-repainted], [data-stagger="true"][data-repainted] > *, [data-stagger="true"] > [data-repainted] {
+    animation: none;
   }
   .db_modal [data-modal-card] {
     transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -5678,6 +6049,11 @@ body:has([data-welcome]) #floating_island {
   syntax: "*";
   inherits: false;
   initial-value: 1;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
 }
 @layer properties {
   @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
