@@ -451,10 +451,20 @@
           if (first) first.click();
         }
       });
-      // Focus or a tap anywhere else on the clock closes the list.
+      // Focus moving elsewhere, or a tap anywhere but the field and its list
+      // (on the clock, around it or on a part that takes no focus), closes it.
       clock.addEventListener("focusin", function (event) {
         if (!event.target.closest(".clock_search")) closeResults();
       });
+      document.addEventListener(
+        "pointerdown",
+        function (event) {
+          if (results.hidden) return;
+          var field = search.closest(".clock_search");
+          if (!field || !field.contains(event.target)) closeResults();
+        },
+        true
+      );
     }
 
     // --- Finger check -------------------------------------------------------------
