@@ -79,6 +79,7 @@ def change_portion_food(connection, user_id: int, portion_id: int, origin: Porti
             source_fridge_id=portion.source_fridge_id,
             split_method=portion.split_method,
             recipe_group=portion.recipe_group,
+            recipe_group_serving_g=portion.recipe_group_serving_g,
         ),
         commit=False,
     )

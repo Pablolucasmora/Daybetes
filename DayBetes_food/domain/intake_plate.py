@@ -294,9 +294,15 @@ def parse_eaten_method(raw) -> FractionMethod | None:
         raise ValidationError("Invalid eaten method.", fields={"eaten_method": "invalid"}) from exc
 
 
+# Most of a plate that can be eaten: 1000 %, room enough for repeating a dish
+# several times (decision of the user of 2026-12-13, measurement §4.4).
+MAX_EATEN_FRACTION = 10.0
+
+
 def eaten_fraction(eaten: PlateEaten | None, plate_total: float) -> float:
-    """Fraction of a plate that was eaten, in (0, 1] (decision 2026-09-22). Grams
-    are against the plate's live total; no entry means all of it (§4.4)."""
+    """Fraction of a plate that was eaten, in (0, MAX_EATEN_FRACTION]: more than
+    1 is a dish repeated (decision of the user of 2026-12-13). Grams are against
+    the plate's live total; no entry means all of it (§4.4)."""
     if eaten is None or eaten.value is None:
         return 1.0
     if eaten.unit is AmountInputUnit.PERCENT:
@@ -305,6 +311,6 @@ def eaten_fraction(eaten: PlateEaten | None, plate_total: float) -> float:
         if plate_total <= 0:
             raise ValidationError("total_amount_not_positive")
         fraction = eaten.value / plate_total
-    if not (0.0 < fraction <= 1.0):
+    if not (0.0 < fraction <= MAX_EATEN_FRACTION):
         raise ValidationError("fraction_out_of_range")
     return fraction

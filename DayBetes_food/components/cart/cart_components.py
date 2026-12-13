@@ -60,10 +60,13 @@ from DayBetes_food.domain.portion_detail import (
     carbs_range,
     portion_carbs_margin,
     conservation_applies,
+    cooking_applies,
     ripeness_applies,
+    group_serving_g,
     source_has_no_macros,
 )
 from DayBetes_food.domain.recipe import RECIPE_NAME_MAX_LENGTH
+from DayBetes_food.domain.splash_button import splash_label
 from DayBetes_food.domain.intake_event import (
     INTAKE_EVENT_NAME_MAX_LENGTH,
     INTAKE_EVENT_NOTES_MAX_LENGTH,
@@ -1118,11 +1121,54 @@ def PlateOffsetRow(event, plate, card_target, label: str = "When eaten"):
     )
 
 
+def SplashRow(event, plate, splashes, card_target):
+    """`Add a splash` under a plate's rows (frontend §9.5): one button per splash
+    button of the user, `+ Olive oil 10 g`, that adds it to this plate
+    (code_conventions.md §11.2.24). Nothing without buttons, and not on an eaten
+    meal: what was eaten is added from the history, like the fridge (§9.14).
+
+    The buttons share the row's queue (§7.10): a second tap before the answer
+    replaces the first request, and the card it brings has both splashes."""
+    shown = [button for button in splashes if button.available]
+    if not shown or is_eaten(event):
+        return None
+    row_id = f"splash_row_{plate.id}"
+    return Div(
+        Span("Add a splash", cls="text-[13px] text-muted"),
+        *[
+            Button(
+                f"+ {splash_label(button)}",
+                type="button",
+                aria_label=f"Add {splash_label(button)} to this plate",
+                cls=f"{_SOFT_BUTTON_CLS} h-7 px-2.5 text-xs font-semibold rounded-lg",
+                hx_post=f"/cart/plate/{plate.id}/splash/{button.id}",
+                hx_target=card_target,
+                hx_swap="outerHTML",
+                hx_sync=f"#{row_id}:replace",
+            )
+            for button in shown
+        ],
+        id=row_id,
+        cls="flex flex-wrap items-center gap-2",
+    )
+
+
 def PlateBlock(
-    event, plate, plate_portions, plates, plate_labels, preparation=None, *, number=1, end=None, prefs=SHOW_ALL
+    event,
+    plate,
+    plate_portions,
+    plates,
+    plate_labels,
+    preparation=None,
+    *,
+    number=1,
+    end=None,
+    prefs=SHOW_ALL,
+    splashes=(),
 ):
     """A plate inside the event card: its number on a rail that runs down its
-    rows, its header, its rows and, at the bottom, `end` (frontend §9.5).
+    rows, its header, its rows, the splash buttons (`splashes`,
+    list_splash_buttons) and, at the bottom, `end` (frontend §9.5).
 
     The header is always drawn, also for a single unnamed plate (§7.2,
     decision 2026-10-10): the plate's offset and `Apply all` live there. The
@@ -1175,6 +1221,7 @@ def PlateBlock(
                 with_offset=prefs.shows(LoggingField.OFFSET, plate.offset_minutes),
             ),
             *_plate_rows(event, plate, grouped, plates, plate_labels, preparation, _differences, prefs),
+            SplashRow(event, plate, splashes, card_target),
             end,
             cls="min-w-0 flex flex-col gap-2 pb-4",
         ),
@@ -1490,7 +1537,10 @@ def IngredientSettingsModal(
     )
     show_ripeness = prefs.shows(LoggingField.RIPENESS, sample.ripeness)
     preparation_selects = [
-        _preparation_select("Cooking", "cooking", CookingMethod, sample.cooking, item_key),
+        # Not for a food with no preparation (study §2.1); an older value stays visible to clear it.
+        _preparation_select("Cooking", "cooking", CookingMethod, sample.cooking, item_key)
+        if sample.cooking is not None or cooking_applies(sample.origin, sample.source.category, sample.source.subtype)
+        else None,
         _preparation_select("Final state", "final_state", FoodPhysicalState, sample.final_state, item_key),
         # Starchy foods, fruit and dishes only (study §2.1); an older value stays visible to clear it.
         _preparation_select("Conservation", "conservation", ConservationMethod, sample.conservation, item_key)
@@ -1883,6 +1933,81 @@ def RecipeGroupModal(
     )
 
 
+def _group_amount_controls(name: str, anchor_id: int, item_key: str, grams: float, serving_g, card_target: str):
+    """The amount of a base recipe (frontend §9.5). With the grams of a serving
+    kept when it was added (measurement §4.7), in servings by default with the
+    unit selector of a loose ingredient; without them, in grams."""
+    post = {
+        "hx_post": f"/cart/portion/{anchor_id}/group/amount",
+        "hx_trigger": "change",
+        "hx_target": card_target,
+        "hx_swap": "outerHTML",
+    }
+    if not serving_g:
+        return (
+            Input(
+                type="text",
+                inputmode="decimal",
+                name="amount_value",
+                value=f"{grams:.0f}",
+                aria_label=f"Grams of {name}",
+                cls=f"{_QUIET_NUMBER_CLS} w-14 shrink-0 text-xl text-right",
+                onclick="this.select()",
+                **post,
+            ),
+            Span("g", cls="text-[15px] font-semibold shrink-0"),
+        )
+    display_id = f"group_display_{item_key}"
+    select_id = f"group_unit_{item_key}"
+    grams_id = f"group_grams_{item_key}"
+    return (
+        Input(
+            type="text",
+            inputmode="decimal",
+            id=display_id,
+            name="amount_value",
+            value=f"{grams / serving_g:.2f}".replace(".", ","),
+            aria_label=f"Amount of {name}",
+            cls=f"{_QUIET_NUMBER_CLS} w-12 shrink-0 text-xl text-right",
+            hx_include="closest form",
+            oninput=f"dbRecalcGrams('{display_id}','{select_id}','{grams_id}')",
+            onclick="this.select()",
+            **post,
+        ),
+        # Presentation only, not submitted: the server converts the value itself (§7.13).
+        Input(type="hidden", id=grams_id, value=f"{grams:.6f}"),
+        _pick(
+            Select(
+                *_unit_options(serving_g, "g"),
+                id=select_id,
+                name="amount_unit",
+                data_display_id=display_id,
+                data_grams_id=grams_id,
+                data_persist_key=f"cart_unit_{item_key}",
+                data_inline_select="true",
+                aria_label=f"Unit of {name}",
+                cls=_OVERLAY_SELECT_CLS,
+                onchange=f"dbRecalcDisplayFromGrams('{display_id}','{select_id}','{grams_id}')",
+            ),
+            "serving",
+            text_cls="text-[15px] font-semibold shrink-0",
+        ),
+        Span(f"{grams:.0f} g", cls="text-[12.5px] text-muted whitespace-nowrap"),
+    )
+
+
+def recipe_group_summary(items) -> str:
+    """The line under a base recipe's name: how many ingredients and, as a loose
+    ingredient shows it (`_preparation_summary`), its timing. It is set in
+    `Adjust` for all of them, so it is shown when they share it."""
+    count = len(items)
+    parts = [f"Base recipe · {count} ingredient{'s' if count != 1 else ''}"]
+    offsets = {item["sample"].offset_minutes for item in items}
+    if len(offsets) == 1 and (offset := offsets.pop()):
+        parts.append(f"{int(offset):+d} min")
+    return " · ".join(parts)
+
+
 def RecipeGroupRow(event, plate, name: str, items, plate_labels, preparation, prefs=SHOW_ALL):
     """A base recipe in a plate as one row (frontend §9.5): its name, how many
     ingredients, its grams (changing them scales every ingredient), its carbs,
@@ -1898,12 +2023,13 @@ def RecipeGroupRow(event, plate, name: str, items, plate_labels, preparation, pr
     method = _group_amount_method(items)
     method_id = f"group_amount_method_{item_key}"
     count = len(items)
+    serving_g = group_serving_g([item["sample"] for item in items])
     return Div(
         Div(
             Div(
                 Div(name, cls="text-[15px] font-bold leading-snug"),
                 Span(
-                    f"Base recipe · {count} ingredient{'s' if count != 1 else ''}",
+                    recipe_group_summary(items),
                     cls="text-[12.5px] text-muted",
                 ),
                 cls="flex flex-col min-w-0 flex-1",
@@ -1912,20 +2038,7 @@ def RecipeGroupRow(event, plate, name: str, items, plate_labels, preparation, pr
             cls="flex items-start gap-0.5",
         ),
         Form(
-            Input(
-                type="text",
-                inputmode="decimal",
-                name="amount_value",
-                value=f"{grams:.0f}",
-                aria_label=f"Grams of {name}",
-                cls=f"{_QUIET_NUMBER_CLS} w-14 shrink-0 text-xl text-right",
-                hx_post=f"/cart/portion/{anchor_id}/group/amount",
-                hx_trigger="change",
-                hx_target=card_target,
-                hx_swap="outerHTML",
-                onclick="this.select()",
-            ),
-            Span("g", cls="text-[15px] font-semibold shrink-0"),
+            *_group_amount_controls(name, anchor_id, item_key, grams, serving_g, card_target),
             Span(f"{carbs:.1f} g carbs", cls="text-[12.5px] text-muted whitespace-nowrap"),
             Button(
                 "Adjust",
@@ -2324,7 +2437,8 @@ def _bolus_row(event, rapid_pens, zone_label: str, card_target: str):
 def _eaten_text(fraction: float | None) -> str:
     if fraction is None:
         return "Not recorded"
-    return "All" if fraction >= 0.999 else f"{fraction * 100:.0f} %"
+    # Above 100 % is a dish repeated (measurement §4.4).
+    return "All" if abs(fraction - 1.0) < 0.001 else f"{fraction * 100:.0f} %"
 
 
 def RoughSummary(event):
@@ -2408,14 +2522,26 @@ def AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections=
     )
 
 
-def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, injections=(), doses=(), prefs=SHOW_ALL):
+def CartCard(
+    event,
+    portions,
+    plates=(),
+    rapid_pens=(),
+    preparation=None,
+    injections=(),
+    doses=(),
+    prefs=SHOW_ALL,
+    splashes=(),
+):
     """One planned meal, read from top to bottom in the order it is used:
     what it is, what it has, the details that matter before eating, and the
     confirmation (frontend_conventions.md §7.1). An eaten meal, opened from the
     history, ends with what happened after it instead (§9.14).
 
     `prefs` is the user's field list (frontend §9.27): a field left out of it
-    and without a value is drawn under the card's `More detail`, folded."""
+    and without a value is drawn under the card's `More detail`, folded.
+    `splashes` are the user's splash buttons (list_splash_buttons), drawn on
+    every plate."""
     plates = list(plates)
     portions_by_plate = _portions_by_plate(portions)
     # The visible names are resolved once: each plate needs them for its
@@ -2554,6 +2680,7 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
                     number=index + 1,
                     end=shown_end(index, plate),
                     prefs=prefs,
+                    splashes=splashes,
                 )
                 for index, plate in enumerate(plates)
             ],

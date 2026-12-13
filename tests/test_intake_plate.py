@@ -27,12 +27,18 @@ def test_eaten_in_percent_and_in_grams():
     assert eaten_fraction(PlateEaten(1, 150, AmountInputUnit.GRAMS), 300) == pytest.approx(0.5)
 
 
+def test_a_dish_repeated_is_eaten_above_100_percent_up_to_1000():
+    assert eaten_fraction(PlateEaten(1, 250, AmountInputUnit.PERCENT), 300) == pytest.approx(2.5)
+    assert eaten_fraction(PlateEaten(1, 450, AmountInputUnit.GRAMS), 300) == pytest.approx(1.5)
+    assert eaten_fraction(PlateEaten(1, 1000, AmountInputUnit.PERCENT), 300) == pytest.approx(10.0)
+
+
 @pytest.mark.parametrize(
     "eaten",
     [
         PlateEaten(1, 0, AmountInputUnit.PERCENT),  # nothing eaten: the meal is deleted, not confirmed
-        PlateEaten(1, 120, AmountInputUnit.PERCENT),
-        PlateEaten(1, 400, AmountInputUnit.GRAMS),
+        PlateEaten(1, 1001, AmountInputUnit.PERCENT),
+        PlateEaten(1, 3001, AmountInputUnit.GRAMS),
     ],
 )
 def test_a_fraction_out_of_range_is_rejected(eaten):

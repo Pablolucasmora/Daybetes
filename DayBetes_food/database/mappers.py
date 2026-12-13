@@ -74,6 +74,7 @@ from DayBetes_food.domain.recipe import RecipeRead
 from DayBetes_food.domain.recipe_plate import RecipePlateRead
 from DayBetes_food.domain.tag import TagRead
 from DayBetes_food.domain.portion_detail import PortionDetailRead, PortionSourceRead, PreparationCount
+from DayBetes_food.domain.splash_button import SplashButtonRead
 from DayBetes_food.domain.user_favorite import UserFavoriteAccess
 from DayBetes_food.errors import InfrastructureError
 
@@ -528,6 +529,7 @@ def portion_detail_read_from_row(row: dict) -> PortionDetailRead:
             source=source,
             split_method=_enum_from_row(row, "split_method", FractionMethod),
             recipe_group=row.get("recipe_group"),
+            recipe_group_serving_g=row.get("recipe_group_serving_g"),
         )
     except KeyError as exc:
         raise InfrastructureError(f"Missing required field {exc} in portion_detail row") from exc
@@ -693,6 +695,21 @@ def preparation_count_from_row(row) -> PreparationCount:
         value=row["value"],
         times=int(row["n"]),
         last_at=row["last_at"],
+    )
+
+
+def splash_button_from_row(row) -> SplashButtonRead:
+    """A splash button with its food's name (code_conventions.md §11.2.24). The
+    row carries exactly one of `catalog_id` and `manual_intake_id`."""
+    catalog_id = row.get("catalog_id")
+    return SplashButtonRead(
+        id=int(row["id"]),
+        position=int(row["position"]),
+        origin=PortionOrigin.CATALOG if catalog_id is not None else PortionOrigin.MANUAL_INTAKE,
+        origin_id=int(catalog_id if catalog_id is not None else row["manual_intake_id"]),
+        name=str(row["name"]),
+        amount_g=float(row["amount_g"]),
+        available=bool(row["available"]),
     )
 
 

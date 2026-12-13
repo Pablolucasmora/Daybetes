@@ -14,9 +14,9 @@ from DayBetes_food.database.queries import (
     update_portion_flag,
     update_portion_offset,
 )
-from DayBetes_food.domain.constants import IntakeEventState, StorageLocation
+from DayBetes_food.domain.constants import AmountInputUnit, IntakeEventState, StorageLocation
 from DayBetes_food.domain.fridge import KeepPart
-from DayBetes_food.domain.portion_detail import PortionDetailRead
+from DayBetes_food.domain.portion_detail import PortionDetailRead, amount_to_grams, group_serving_g
 from DayBetes_food.errors import ValidationError
 from DayBetes_food.services.fridge import keep_portions_in_fridge
 from DayBetes_food.services.intake_event import delete_meal_portion
@@ -32,6 +32,14 @@ def group_portions_of(connection, user_id: int, anchor: PortionDetailRead) -> li
         for portion in list_portions_by_event(connection, user_id, anchor.destination_id)
         if portion.plate_id == anchor.plate_id and portion.recipe_group == anchor.recipe_group
     ]
+
+
+def set_group_amount_in(
+    connection, user_id: int, anchor: PortionDetailRead, value: float, unit: AmountInputUnit
+) -> None:
+    """New amount of the group in grams, ounces, pounds or servings (§4.7)."""
+    serving = group_serving_g(group_portions_of(connection, user_id, anchor))
+    set_group_amount(connection, user_id, anchor, amount_to_grams(value, unit, serving))
 
 
 def set_group_amount(connection, user_id: int, anchor: PortionDetailRead, grams: float) -> None:

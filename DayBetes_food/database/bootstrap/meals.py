@@ -2,7 +2,7 @@
 
 import logging
 from psycopg import sql
-from DayBetes_food.database.schema import fridge_check_constraints
+from DayBetes_food.database.schema import EATEN_FRACTION_CHECK, fridge_check_constraints
 from DayBetes_food.domain.constants import (
     IntakeEventState,
     MealType,
@@ -531,6 +531,20 @@ def _ensure_portion_detail_schema(cursor):
             "ALTER TABLE portion_detail ADD CONSTRAINT ck_portion_detail_recipe_group_only_for_event "
             "CHECK (recipe_group IS NULL OR intake_event_id IS NOT NULL);"
         )
+    # The serving of a base recipe, copied with its name (measurement §4.7, decision
+    # of the user of 2026-12-13). New column: no row has a value (§12.7); the base
+    # recipes already in meals stay in grams.
+    _add_column_once(cursor, "portion_detail", "recipe_group_serving_g", "REAL")
+    if not _constraint_exists(cursor, "portion_detail", "ck_portion_detail_recipe_group_serving_g_range"):
+        cursor.execute(
+            "ALTER TABLE portion_detail ADD CONSTRAINT ck_portion_detail_recipe_group_serving_g_range "
+            "CHECK (recipe_group_serving_g IS NULL OR (recipe_group_serving_g > 0 AND recipe_group_serving_g <= 100000));"
+        )
+    if not _constraint_exists(cursor, "portion_detail", "ck_portion_detail_recipe_group_serving_g_needs_group"):
+        cursor.execute(
+            "ALTER TABLE portion_detail ADD CONSTRAINT ck_portion_detail_recipe_group_serving_g_needs_group "
+            "CHECK (recipe_group_serving_g IS NULL OR recipe_group IS NOT NULL);"
+        )
     # U2 (study §6.3, 2026-11-12): strictly_weighed became amount_method. Its
     # CHECK is added below, with the ripeness ones.
     _replace_boolean_with_list(
@@ -731,11 +745,8 @@ def _ensure_portion_detail_schema(cursor):
     # ---- Fraction eaten of each plate (study §6.3, decision 2026-11-17) ----
     # NULL in every existing row: the fraction of past confirms was not kept.
     _add_column_once(cursor, "intake_plate", "eaten_fraction", "REAL")
-    if not _constraint_exists(cursor, "intake_plate", "ck_intake_plate_eaten_fraction"):
-        cursor.execute(
-            "ALTER TABLE intake_plate ADD CONSTRAINT ck_intake_plate_eaten_fraction "
-            "CHECK (eaten_fraction IS NULL OR (eaten_fraction > 0 AND eaten_fraction <= 1));"
-        )
+    # Up to 1000 % since 2026-12-13 (a dish repeated): replaced when it changes.
+    _ensure_checks(cursor, "intake_plate", {"ck_intake_plate_eaten_fraction": EATEN_FRACTION_CHECK})
     # ---- How a fraction was obtained (study §6.3, decision 2026-11-21) ----
     # NULL in every existing row: how past fractions were obtained is unknown.
     _add_column_once(cursor, "intake_plate", "eaten_fraction_method", "VARCHAR(50)")

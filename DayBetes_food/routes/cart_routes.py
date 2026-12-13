@@ -55,6 +55,7 @@ from DayBetes_food.database.queries import (
     lock_intake_event_state,
     list_insulin_injections_for_event,
     list_planned_intake_events,
+    list_splash_buttons,
     update_intake_event_name,
     update_intake_event_notes,
     update_intake_event,
@@ -91,6 +92,7 @@ from DayBetes_food.domain.intake_event import (
 )
 from DayBetes_food.domain.intake_plate import (
     INTAKE_PLATE_NAME_MAX_LENGTH,
+    MAX_EATEN_FRACTION,
     IntakePlateCreate,
     PlateEaten,
     parse_eaten_method,
@@ -134,11 +136,12 @@ from DayBetes_food.services.change_food import change_portion_food
 from DayBetes_food.services.recipe_group import (
     delete_group,
     keep_group_part,
-    set_group_amount,
+    set_group_amount_in,
     set_group_amount_method,
     set_group_offset,
 )
 from DayBetes_food.services.recipe import save_event_as_recipe, save_plate_as_recipe
+from DayBetes_food.services.splash_button import SPLASH_GONE, add_splash_to_plate
 from DayBetes_food.errors import (
     AuthenticationError,
     AuthorizationError,
@@ -199,6 +202,7 @@ def _load_cart_main(connection):
         brands=list_insulin_brands(connection, int(user_id)),
         preparation=_preparation_to_confirm(connection, int(user_id), portions_by_event),
         prefs=get_logging_prefs(connection, int(user_id)),
+        splashes=list_splash_buttons(connection, int(user_id)),
     )
 
 
@@ -223,7 +227,10 @@ def _events_list_response(connection, user_id: int):
     rapid_pens = list_open_insulin_pens(connection, user_id, InsulinType.RAPID)
     preparation = _preparation_to_confirm(connection, user_id, portions_by_event)
     prefs = get_logging_prefs(connection, user_id)
-    return render_fragment(cart_events_list(events, portions_by_event, plates_by_event, rapid_pens, preparation, prefs))
+    splashes = list_splash_buttons(connection, user_id)
+    return render_fragment(
+        cart_events_list(events, portions_by_event, plates_by_event, rapid_pens, preparation, prefs, splashes)
+    )
 
 
 def _card_response(request: Request, connection, user_id: int, event_id: int):
@@ -245,7 +252,11 @@ def _card_response(request: Request, connection, user_id: int, event_id: int):
         injections = list_insulin_injections_for_event(connection, user_id, event_id)
         doses = load_meal_doses(connection, user_id, event_id, event.meal_time, current_timezone())
     prefs = get_logging_prefs(connection, user_id)
-    return render_fragment(CartCard(event, portions, plates, rapid_pens, preparation, injections, doses, prefs))
+    # An eaten meal draws no splash buttons (frontend §9.5): no need to read them.
+    splashes = () if event.state is IntakeEventState.CONSUMED else list_splash_buttons(connection, user_id)
+    return render_fragment(
+        CartCard(event, portions, plates, rapid_pens, preparation, injections, doses, prefs, splashes)
+    )
 
 
 def _removal_response(connection, user_id: int):
@@ -377,6 +388,10 @@ _SAVE_RECIPE_CONFLICTS = {
     "recipe_name_taken": "You already have a recipe with this name. Choose another one.",
     "event_not_planned": "That meal has already been confirmed.",
 }
+
+
+# A plate can be repeated (decision of the user of 2026-12-13, measurement §4.4).
+_EATEN_OUT_OF_RANGE = f"Eaten must be more than 0 and at most {MAX_EATEN_FRACTION * 100:.0f} %."
 
 
 def _parse_eaten(form) -> tuple[PlateEaten, ...]:
@@ -998,22 +1013,27 @@ def setup_cart_routes(rt):
     # ingredients of that plate with its `recipe_group`, read from the database.
 
     @rt("/cart/portion/{portion_id}/group/amount")
-    def post(request: Request, portion_id: PathId, amount_value: str = ""):
-        """New grams of a base recipe: every ingredient scales with it."""
+    def post(request: Request, portion_id: PathId, amount_value: str = "", amount_unit: str = AmountInputUnit.GRAMS.value):
+        """New amount of a base recipe, in its unit (servings when it kept them,
+        measurement §4.7): every ingredient scales with it."""
         if request.headers.get("HX-Request") != "true":
             return _error(request, AuthorizationError, _NOT_HTMX)
         user_id = get_current_user_id()
         if not user_id:
             return _error(request, AuthenticationError, _NO_SESSION)
         try:
-            grams = _to_float(amount_value)
+            unit = _parse_amount_unit(amount_unit)
+        except ValidationError as error:
+            return _error(request, ValidationError, str(error))
+        try:
+            value = _to_float(amount_value)
         except (TypeError, ValueError):
             return _error(request, ValidationError, "The amount is not a valid number.")
         with get_connection() as connection:
             try:
                 with connection.transaction():
                     portion, event_id, _ = lock_meal_portion(connection, int(user_id), portion_id)
-                    set_group_amount(connection, int(user_id), portion, grams)
+                    set_group_amount_in(connection, int(user_id), portion, value, unit)
                     resync_consumed_snapshot(connection, int(user_id), event_id)
             except NotFoundError:
                 return _error(request, NotFoundError, _INGREDIENT_GONE)
@@ -1455,6 +1475,28 @@ def setup_cart_routes(rt):
                 return _error(request, ConflictError, _EVENT_NOT_PLANNED)
             return _card_response(request, connection, int(user_id), event_id)
 
+    @rt("/cart/plate/{plate_id}/splash/{splash_button_id}")
+    def post(request: Request, plate_id: PathId, splash_button_id: PathId):
+        """`+ <food> <g> g` under a plate: add that splash button's food with its
+        grams to the plate (frontend §9.5, code §11.2.24). It merges with the same
+        food and preparation, summing the grams (measurement §4.6.4)."""
+        if request.headers.get("HX-Request") != "true":
+            return _error(request, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return _error(request, AuthenticationError, _NO_SESSION)
+        with get_connection() as connection:
+            try:
+                with connection.transaction():
+                    prefs = get_logging_prefs(connection, int(user_id))
+                    event_id = add_splash_to_plate(connection, int(user_id), plate_id, splash_button_id, prefs)
+            except NotFoundError as error:
+                # The button's own message, or the plate's (plate_event_id).
+                return _error(request, NotFoundError, SPLASH_GONE if str(error) == SPLASH_GONE else _PLATE_GONE)
+            except ConflictError:
+                return _error(request, ConflictError, _EVENT_NOT_PLANNED)
+            return _card_response(request, connection, int(user_id), event_id)
+
     @rt("/cart/plate/{plate_id}/name")
     def post(request: Request, plate_id: PathId, name: str = ""):
         """Own name of the plate. Empty clears it and goes back to the derived one (§4.6.3)."""
@@ -1694,7 +1736,7 @@ def setup_cart_routes(rt):
                 try:
                     pending = plates_with_leftovers(connection, int(user_id), event_id, eaten)
                 except ValidationError:
-                    return _error(request, ValidationError, "The amount eaten is not valid.")
+                    return _error(request, ValidationError, _EATEN_OUT_OF_RANGE)
                 if pending:
                     return _leftovers_response(connection, int(user_id), event_id, eaten, pending)
 
@@ -1722,7 +1764,9 @@ def setup_cart_routes(rt):
                 # Without an open pen the automatic injection cannot be logged (§8.4).
                 if "insulin_pen_id" in error.fields:
                     return _error(request, ValidationError, str(error))
-                return _error(request, ValidationError, "The amount eaten is not valid.")
+                if str(error) == "eaten_amount_too_large":
+                    return _error(request, ValidationError, "That much would pass 100 kg of food.")
+                return _error(request, ValidationError, _EATEN_OUT_OF_RANGE)
             response = _removal_response(connection, int(user_id))
         response.headers["HX-Trigger"] = json.dumps({"mealConfirmed": {"event_id": event_id}})
         return response

@@ -46,6 +46,7 @@ from DayBetes_food.database.queries import (
     get_owned_quick_add,
     get_usual_preparation,
     list_estimate_references,
+    list_splash_buttons,
     save_menu_items,
     search_menu_items,
     get_off_product_by_code,
@@ -187,6 +188,7 @@ from DayBetes_food.domain.portion_detail import (
     PortionDetailUpdate,
     check_cooked_weight,
     conservation_applies,
+    cooking_applies,
     default_final_state,
     parse_amount_grams,
     portion_carbs,
@@ -320,7 +322,8 @@ TOOL_DEFINITIONS = [
         "search_my_foods",
         "Search the user's own foods, dishes and recipes (what they see in DayBetes). "
         "Favorites and the most eaten come first. Returns at most 5 rows: id, type, name, "
-        "brand or origin, carbs per 100 g and serving in grams. Always try this first. Also "
+        "brand or origin, carbs per 100 g and serving in grams; splash_g on an oil or dressing "
+        "the user keeps as a splash, the grams they use. Always try this first. Also "
         "past_estimates: your earlier estimates of dishes the user has not saved, one per dish "
         "and place, with their values per 100 g. One of the same place is reused with "
         "add_estimate reference_id; one of another place is only a starting point.",
@@ -965,6 +968,13 @@ def _search_my_foods(ctx: ToolContext, tool_input: dict) -> dict:
         [row.entry_id for row in rows if row.entry_type is FoodEntryType.MANUAL_INTAKE],
         USUAL_PREPARATION_DAYS,
     )
+    # The grams of the user's splash buttons, for an oil said without them (§8.12,
+    # "Aceite sin cantidad"; code_conventions.md §11.2.24).
+    splash = {
+        (button.origin.value, button.origin_id): button.amount_g
+        for button in list_splash_buttons(ctx.connection, ctx.user_id)
+        if button.available
+    }
     return {
         "results": [
             _compact(
@@ -978,6 +988,7 @@ def _search_my_foods(ctx: ToolContext, tool_input: dict) -> dict:
                     "serving_g": _round(row.serving_g),
                     "favorite": row.is_favorite or None,
                     "usual_preparation": usual.get((row.entry_type.value, row.entry_id)) or None,
+                    "splash_g": _round(splash.get((row.entry_type.value, row.entry_id))),
                 }
             )
             for row in rows
@@ -1919,7 +1930,11 @@ def _update_food(ctx: ToolContext, tool_input: dict) -> dict:
     if is_cooked_weight is not None and is_cooked_weight != portion.is_cooked_weight:
         update_portion_flag(ctx.connection, ctx.user_id, portion_id, "is_cooked_weight", is_cooked_weight, commit=False)
         changed.append("weighed cooked" if is_cooked_weight else "weighed raw")
-    # Conservation only where it applies (study §2.1): left out for any other food.
+    # A food with no preparation takes neither cooking nor conservation, and
+    # conservation only goes where it applies (study §2.1): left out otherwise.
+    if not cooking_applies(portion.origin, portion.source.category, portion.source.subtype):
+        preparation.pop("cooking", None)
+        preparation.pop("conservation", None)
     if "conservation" in preparation and not conservation_applies(portion.origin, portion.source.category):
         del preparation["conservation"]
     if preparation:

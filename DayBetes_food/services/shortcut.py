@@ -231,6 +231,7 @@ def move_tap_to_meal(connection, user_id: int, event_id: int, meal_id: int) -> N
                     amount_method=portion.amount_method,
                     is_cooked_weight=portion.is_cooked_weight,
                     recipe_group=portion.recipe_group,
+                    recipe_group_serving_g=portion.recipe_group_serving_g,
                 ),
                 commit=False,
             )

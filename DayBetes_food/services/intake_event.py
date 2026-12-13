@@ -41,6 +41,7 @@ from DayBetes_food.domain.constants import (
     FractionMethod,
     IntakeEventState,
     LoggingField,
+    MASS_SANITY_MAX_G,
     MealType,
     PortionDestination,
     PortionOrigin,
@@ -200,8 +201,13 @@ def confirm_planned_event(
     # as they will be stored (§6.9.1, decision 2026-11-07). quality_confidence
     # and *_coverage are not stored: they are computed live (§6.9.4).
     eaten_portions = [replace(p, amount=p.amount * fractions[p.plate_id]) for p in portions]
+    ingested = sum(portion_intake_amount(p) for p in eaten_portions)
+    # A dish repeated (more than 100 %) must stay within the sanity limit of a
+    # portion and of the meal (measurement §4.4, §6.9.2): a 422, not a CHECK error.
+    if ingested > INTAKE_EVENT_INGESTED_AMOUNT_MAX_G or any(float(p.amount) > MASS_SANITY_MAX_G for p in eaten_portions):
+        raise ValidationError("eaten_amount_too_large")
     update_payload = IntakeEventUpdate(
-        ingested_amount=sum(portion_intake_amount(p) for p in eaten_portions),
+        ingested_amount=ingested,
         amount_confidence=calculate_macro_summary_metrics(eaten_portions)["amount_confidence"],
     )
 
@@ -212,14 +218,15 @@ def confirm_planned_event(
         # can be known after the portions are scaled (study §6.3).
         # How the fraction was obtained, as the user marked it; none for a plate
         # eaten whole (study §6.3).
-        method = (methods.get(plate_id) or default_method) if fractions[plate_id] < 1.0 else None
+        method = (methods.get(plate_id) or default_method) if fractions[plate_id] != 1.0 else None
         set_intake_plate_eaten_fraction(connection, user_id, plate_id, fractions[plate_id], method, commit=False)
         if plate_id in plans:
             store_plate_leftovers(
                 connection, user_id, plate_portions, fractions[plate_id], plans[plate_id], method
             )
-        if fractions[plate_id] < 1.0:
-            # amount = amount * fraction for the whole plate, in one statement (§6.9.1).
+        if fractions[plate_id] != 1.0:
+            # amount = amount * fraction for the whole plate, in one statement (§6.9.1);
+            # above 1 for a dish repeated.
             scale_plate_portion_amounts(connection, user_id, plate_id, fractions[plate_id], commit=False)
     update_intake_event(connection, user_id=user_id, event_id=event_id, data=update_payload, commit=False)
     # Automatic injection: returns an id or None (event without insulin).

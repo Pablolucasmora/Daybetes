@@ -18,6 +18,7 @@ from DayBetes_food.domain.guide import guide_topics_for
 from DayBetes_food.components.settings.logging_settings import logging_settings_block
 from DayBetes_food.components.settings.my_day_settings import MORNING_CHECK_IN_URL, morning_check_in_row
 from DayBetes_food.components.settings.onboarding_settings import FOOD_REVIEW_URL, INSULIN_METHOD_URL, onboarding_settings_block
+from DayBetes_food.components.settings.splash_settings import splash_food_options, splash_settings_block
 from DayBetes_food.components.settings.tags_settings import tag_settings_row, tags_settings_list, tags_settings_page
 from DayBetes_food.components.ui import render_page, render_fragment
 from DayBetes_food.database.connection import get_connection
@@ -41,6 +42,9 @@ from DayBetes_food.database.queries import (
     get_auto_insulin_min_carbs,
     get_logging_prefs,
     get_meal_type_schedule,
+    get_rescue_entries_suggestions,
+    list_splash_buttons,
+    update_splash_button_amount,
     set_logging_prefs,
     set_auto_insulin_min_carbs,
     get_morning_check_in,
@@ -48,7 +52,15 @@ from DayBetes_food.database.queries import (
     upsert_meal_type_window,
     delete_meal_type_window,
 )
-from DayBetes_food.domain.constants import InjectionZone, InsulinType, MealType, PathId, parse_enum, parse_optional_id
+from DayBetes_food.domain.constants import (
+    InjectionZone,
+    InsulinType,
+    MealType,
+    PathId,
+    PortionOrigin,
+    parse_enum,
+    parse_optional_id,
+)
 from DayBetes_food.domain.insulin import (
     InsulinInjectionUpdate,
     parse_auto_insulin_min_carbs,
@@ -73,7 +85,9 @@ from DayBetes_food.domain.tag import (
 from DayBetes_food.errors import AuthenticationError, AuthorizationError, ConflictError, NotFoundError, ValidationError
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.auth.context import get_current_user_id
+from DayBetes_food.domain.splash_button import parse_splash_grams
 from DayBetes_food.services.meal_doses import check_dose_meal, dose_meal_choice
+from DayBetes_food.services.splash_button import SPLASH_GONE, remove_splash_button, save_splash_button
 from DayBetes_food.time_utils import current_timezone, local_naive_to_utc_aware
 
 
@@ -320,7 +334,10 @@ def setup_settings_routes(rt):
             overrides = get_meal_type_schedule(connection, int(user_id))
             logging_prefs = get_logging_prefs(connection, int(user_id))
             onboarding = get_onboarding(connection, int(user_id))
-        return render_page(req, meals_settings_page(min_carbs, overrides, logging_prefs, onboarding), show_cart=False)
+            splash_buttons = list_splash_buttons(connection, int(user_id))
+        return render_page(
+            req, meals_settings_page(min_carbs, overrides, logging_prefs, onboarding, splash_buttons), show_cart=False
+        )
 
     def _save_onboarding(req: Request, save):
         """Shared by the two rows of what the welcome asked (frontend §9.28):
@@ -436,6 +453,91 @@ def setup_settings_routes(rt):
             set_auto_insulin_min_carbs(connection, int(user_id), grams)
             stored = get_auto_insulin_min_carbs(connection, int(user_id))
         return render_fragment(insulin_threshold_block(stored))
+
+    def _splash_block(connection, user_id: int):
+        """The block read again after a change (frontend §6, §9.21)."""
+        return render_fragment(splash_settings_block(list_splash_buttons(connection, user_id)))
+
+    @rt("/settings/meals/splash/options")
+    def get(req: Request, q: str = ""):
+        """The user's foods and dishes that match `q`, to pick a splash button.
+        Base recipes are left out: a button adds one food (code §11.2.24)."""
+        if req.headers.get("HX-Request") != "true":
+            return app_error_response(req, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(req, AuthenticationError, _NO_SESSION)
+        search = (q or "").strip()[:100]
+        rows = []
+        if search:
+            with get_connection() as connection:
+                rows = get_rescue_entries_suggestions(connection, int(user_id), kind=None, search=search, limit=12)
+            origins = {origin.value for origin in PortionOrigin}
+            rows = [row for row in rows if row["entry_type"] in origins]
+        return render_fragment(splash_food_options(rows, searching=bool(search)))
+
+    @rt("/settings/meals/splash")
+    def post(req: Request, entry_type: str = "", entry_id: str = "", amount_g: str = ""):
+        """Add a food to the splash buttons, last, with `amount_g` grams; a food
+        already there takes the new grams. 422 for bad values, 404 for a food the
+        user cannot see, 409 with the list full."""
+        if req.headers.get("HX-Request") != "true":
+            return app_error_response(req, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(req, AuthenticationError, _NO_SESSION)
+        try:
+            origin = parse_enum(PortionOrigin, entry_type, field="entry_type")
+            origin_id = parse_optional_id(entry_id, "entry_id")
+            if origin is None or origin_id is None:
+                raise ValidationError("Choose a food.", fields={"entry_id": "required"})
+            grams = parse_splash_grams(amount_g)
+        except ValidationError as error:
+            return app_error_response(req, ValidationError, str(error))
+        with get_connection() as connection:
+            try:
+                with connection.transaction():
+                    save_splash_button(connection, int(user_id), origin, origin_id, grams)
+            except NotFoundError:
+                return app_error_response(req, NotFoundError, "Food not found.")
+            except ConflictError as error:
+                return app_error_response(req, ConflictError, str(error))
+            return _splash_block(connection, int(user_id))
+
+    @rt("/settings/meals/splash/{splash_button_id}/amount")
+    def post(req: Request, splash_button_id: PathId, amount_g: str = ""):
+        """The grams of one splash button. 422 for a bad value (§7.1 channel)."""
+        if req.headers.get("HX-Request") != "true":
+            return app_error_response(req, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(req, AuthenticationError, _NO_SESSION)
+        try:
+            grams = parse_splash_grams(amount_g)
+        except ValidationError as error:
+            return app_error_response(req, ValidationError, str(error))
+        with get_connection() as connection:
+            try:
+                update_splash_button_amount(connection, int(user_id), splash_button_id, grams)
+            except NotFoundError:
+                return app_error_response(req, NotFoundError, SPLASH_GONE)
+            return _splash_block(connection, int(user_id))
+
+    @rt("/settings/meals/splash/{splash_button_id}/delete")
+    def post(req: Request, splash_button_id: PathId):
+        """Remove a splash button for good; the next ones move up."""
+        if req.headers.get("HX-Request") != "true":
+            return app_error_response(req, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(req, AuthenticationError, _NO_SESSION)
+        with get_connection() as connection:
+            try:
+                with connection.transaction():
+                    remove_splash_button(connection, int(user_id), splash_button_id)
+            except NotFoundError:
+                return app_error_response(req, NotFoundError, SPLASH_GONE)
+            return _splash_block(connection, int(user_id))
 
     @rt("/settings/meal_type_schedule/update")
     def post(req: Request, meal_type: str = "", start_time: str = "", end_time: str = ""):
