@@ -18,7 +18,7 @@ from DayBetes_food.components.modal import (
     open_modal_js,
 )
 from DayBetes_food.components.food.rescue import RescueModal, rescue_open_attrs
-from DayBetes_food.components.injection_meal import InjectionMealField
+from DayBetes_food.components.injection_meal import MEAL_NOT_READ, InjectionMealField
 from DayBetes_food.components.insulin_pen import InsulinPenModal, PenSelect, open_pen_modal_js
 from DayBetes_food.components.study_log import menu_study_block
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
@@ -156,7 +156,6 @@ def _quick_log_block():
             hx_get="/food",
             hx_target="#main_content",
             hx_push_url="true",
-            **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
         ),
         cls="web_container w-full p-4 flex flex-col gap-3",
     )
@@ -175,7 +174,13 @@ def quick_actions(
     guess_reminder=None,
     morning_check_in: bool = True,
     logging_mode=None,
+    injection_meals=MEAL_NOT_READ,
+    sensor_brands=None,
+    check_in=None,
 ):
+    """`injection_meals`: the Meal field of `Log injection` as the route read it
+    (`dose_meal_choice`, frontend §9.9); `sensor_brands`, the applicator's
+    brands (§9.21). Both drawn with the page, so their pop-ups open full."""
     default_pen_type = next((pen.insulin_type for pen in pens if pen.id == default_pen_id), None)
     now = local_now()
     modal_id = "menu_injection_modal"
@@ -219,7 +224,10 @@ def quick_actions(
     ]
 
     create_button_cls = "web_button w-full py-3 text-sm font-medium flex flex-col items-center gap-1"
-    study_block, study_modals = menu_study_block(now, today_daily, current_sensor, morning_check_in=morning_check_in)
+    study_block, study_modals = menu_study_block(
+        now, today_daily, current_sensor, morning_check_in=morning_check_in, sensor_brands=sensor_brands,
+        check_in=check_in,
+    )
     quick = logging_mode is LoggingMode.QUICK
     quick_grid = Div(
         # The glucose of the day goes first (frontend §9.2, §9.24).
@@ -263,7 +271,6 @@ def quick_actions(
                     hx_get="/food/quick_add/form",
                     hx_target="#main_content",
                     hx_push_url="true",
-                    **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
                 ),
                 Button(
                     Span("New food"),
@@ -292,7 +299,6 @@ def quick_actions(
                     hx_get="/food?filter=fridge",
                     hx_target="#main_content",
                     hx_push_url="true",
-                    **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
                 ),
                 cls="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-4 gap-3",
             ),
@@ -413,7 +419,7 @@ def quick_actions(
                 ),
                 cls="grid grid-cols-2 gap-3",
             ),
-            InjectionMealField("menu_injection_meal", can_create=True),
+            InjectionMealField("menu_injection_meal", can_create=True, choice=injection_meals),
             Div(
                 Img(
                     src=asset_busted(BASE_INJECTION_ZONE_IMAGE),

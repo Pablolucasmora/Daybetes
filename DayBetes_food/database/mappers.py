@@ -37,7 +37,10 @@ from DayBetes_food.domain.constants import (
     ServingMethod,
     FeverStatus,
     GlucometerReason,
+    IllnessTrend,
     IllnessType,
+    LoggedShare,
+    NotLoggedReason,
     MedicationRoute,
     SensorArm,
     StudyLogKind,
@@ -724,10 +727,14 @@ def study_log_values_from_row(kind: StudyLogKind, row: dict):
         if kind is StudyLogKind.DAILY:
             return DailyLogValues(
                 log_date=row["log_date"],
-                sleep_quality=int(row["sleep_quality"]),
-                stress=int(row["stress"]),
-                mood=int(row["mood"]),
-                symptoms=bool(row["symptoms"]),
+                sleep_quality=int(row["sleep_quality"]) if row["sleep_quality"] is not None else None,
+                stress=int(row["stress"]) if row["stress"] is not None else None,
+                woke_by_diabetes=bool(row["woke_by_diabetes"]),
+                usual_day=row["usual_day"],
+                moments=tuple(row["moments"]) if row["moments"] else None,
+                illness_trend=_optional_enum(IllnessTrend, row["illness_trend"]),
+                logged=_optional_enum(LoggedShare, row["logged"]),
+                not_logged_reason=_optional_enum(NotLoggedReason, row["not_logged_reason"]),
                 note=row["note"],
             )
         if kind is StudyLogKind.WEIGHT:

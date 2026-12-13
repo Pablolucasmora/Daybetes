@@ -11,7 +11,7 @@ from datetime import date, datetime
 from fasthtml.common import *
 
 from DayBetes_food.components.alarm_clock import AlarmClockModal
-from DayBetes_food.components.applicator import ApplicatorModal
+from DayBetes_food.components.applicator import ApplicatorModal, sensor_brands_for
 from DayBetes_food.components.glucometer import READINGS_URL, GlucometerModal
 from DayBetes_food.components.modal import (
     ConfirmActionModal,
@@ -57,7 +57,7 @@ KIND_TITLES = {
 }
 _KIND_HINTS = {
     StudyLogKind.GLUCOMETER: "finger prick",
-    StudyLogKind.DAILY: "sleep, stress, mood",
+    StudyLogKind.DAILY: "sleep, yesterday",
     StudyLogKind.CONTEXT: "exam, night out…",
     StudyLogKind.PERIOD: "exams, illness…",
     StudyLogKind.MEDICATION: "and supplements",
@@ -106,9 +106,7 @@ REASON_LABELS = {
     GlucometerReason.OTHER: "Other",
 }
 # The 0-4 scales of the check-in (study §2.2 O), from the lowest to the highest.
-SLEEP_SCALE = ("Very bad", "Bad", "OK", "Good", "Very good")
 STRESS_SCALE = ("None", "Low", "Some", "High", "Very high")
-MOOD_SCALE = ("Very low", "Low", "OK", "Good", "Very good")
 
 _FIELD_CLS = "web_input border border-white rounded-lg px-2 py-1 text-base w-full min-w-0"
 _SMALL_BUTTON_CLS = "web_button px-3 py-1 text-xs"
@@ -123,7 +121,6 @@ def _page_link(url: str) -> dict:
         "hx_target": "#main_content",
         "hx_swap": "innerHTML",
         "hx_push_url": "true",
-        "hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });",
     }
 
 
@@ -243,45 +240,9 @@ def _scale(name: str, question: str, words: tuple, current: int | None, *, optio
     return Div(P(question, cls="text-xs text-gray-600"), Div(*pills, cls="flex gap-1"), cls="flex flex-col gap-1")
 
 
-def _yes_no(name: str, question: str, current: bool | None):
-    pills = [
-        Label(
-            Input(type="radio", name=name, value=value, checked=current is checked, cls="peer sr-only"),
-            Span(
-                text,
-                cls="block rounded-xl border border-line bg-control px-4 py-1.5 text-sm text-center "
-                "peer-checked:bg-ink peer-checked:text-white peer-checked:border-ink cursor-pointer",
-            ),
-            cls="flex-1",
-        )
-        for value, text, checked in (("no", "No", False), ("yes", "Yes", True))
-    ]
-    return Div(P(question, cls="text-xs text-gray-600"), Div(*pills, cls="flex gap-2"), cls="flex flex-col gap-1")
-
-
 def _fields(kind: StudyLogKind, values, now_local: datetime, suggestions=None):
     """The fields of one log, empty or with `values` (aware instants)."""
-    if kind is StudyLogKind.DAILY:
-        return (
-            _labelled(
-                "Morning of",
-                Input(
-                    type="date",
-                    name="log_date",
-                    value=(values.log_date if values else now_local.date()).isoformat(),
-                    cls=_FIELD_CLS,
-                ),
-            ),
-            _scale("sleep_quality", "How did you sleep last night?", SLEEP_SCALE, values.sleep_quality if values else None),
-            _scale("stress", "Stress yesterday", STRESS_SCALE, values.stress if values else None),
-            _scale("mood", "Mood yesterday", MOOD_SCALE, values.mood if values else None),
-            _yes_no("symptoms", "Any symptom of illness yesterday?", values.symptoms if values else None),
-            _note(values.note if values else None),
-            P(
-                "A stressful moment yesterday you did not log? Add it as a context event.",
-                cls="text-xs text-gray-600",
-            ),
-        )
+    # The check-in is the alarm clock (components/alarm_clock.py).
     if kind is StudyLogKind.CONTEXT:
         start = to_local(values.started_at) if values else now_local
         end = to_local(values.ended_at) if values else now_local
@@ -433,7 +394,9 @@ def _fields(kind: StudyLogKind, values, now_local: datetime, suggestions=None):
     raise ValueError(kind)
 
 
-def StudyLogModal(kind: StudyLogKind, now_local: datetime, *, row=None, suggestions=None, values=None):
+def StudyLogModal(
+    kind: StudyLogKind, now_local: datetime, *, row=None, suggestions=None, values=None, sensor_brands=None, check_in=None
+):
     """The pop-up of a new log, or of `row` to edit or delete it. `values` fills a
     new one (today's check-in, already filled, is edited from the menu)."""
     editing = row is not None
@@ -457,6 +420,8 @@ def StudyLogModal(kind: StudyLogKind, now_local: datetime, *, row=None, suggesti
             error_id=error_id,
             values=row.values if editing else values,
             delete_modal_id=delete_modal_id(kind, row.id) if editing else None,
+            context=check_in,
+            finger_check_modal_id=new_modal_id(StudyLogKind.GLUCOMETER),
         )
     if kind is StudyLogKind.SENSOR:
         return ApplicatorModal(
@@ -466,6 +431,7 @@ def StudyLogModal(kind: StudyLogKind, now_local: datetime, *, row=None, suggesti
             error_id=error_id,
             values=row.values if editing else values,
             delete_modal_id=delete_modal_id(kind, row.id) if editing else None,
+            sensor_brands=sensor_brands,
         )
     if kind is StudyLogKind.WEIGHT:
         return ScaleModal(
@@ -520,12 +486,12 @@ def StudyLogDeleteModal(kind: StudyLogKind, row):
     )
 
 
-def edit_modals(row, now_local: datetime, suggestions=None):
+def edit_modals(row, now_local: datetime, suggestions=None, sensor_brands=None):
     """What GET /log/{kind}/{id}/edit puts in the slot: the edit pop-up and its
     delete confirmation; static/js/study_log.js opens the first."""
     kind = StudyLogKind(row.kind)
     return Div(
-        StudyLogModal(kind, now_local, row=row, suggestions=suggestions),
+        StudyLogModal(kind, now_local, row=row, suggestions=suggestions, sensor_brands=sensor_brands),
         StudyLogDeleteModal(kind, row),
     )
 
@@ -564,6 +530,27 @@ def _day_text(value: date) -> str:
     return value.strftime("%a %d %b")
 
 
+def daily_summary(v) -> str:
+    """One line with what a check-in says; what was not answered is left out."""
+    parts = []
+    if v.sleep_quality is not None:
+        parts.append(f"Sleep {v.sleep_quality}")
+    if v.stress is not None:
+        parts.append(f"stress {v.stress}")
+    if v.woke_by_diabetes:
+        parts.append("woke up")
+    if v.usual_day is True:
+        parts.append("usual day")
+    elif v.moments:
+        parts.append(", ".join(kind_label(CONTEXT_LABELS, kind).lower() for kind in v.moments))
+    elif v.usual_day is False:
+        parts.append("unusual day")
+    if v.logged is not None:
+        parts.append(f"logged {v.logged.value}")
+    text = " · ".join(parts)
+    return text[:1].upper() + text[1:] if text else "Check-in"
+
+
 def summary(row) -> str:
     """One line with what a log says."""
     kind = StudyLogKind(row.kind)
@@ -572,8 +559,7 @@ def summary(row) -> str:
         reason = f" · {REASON_LABELS[v.reason].lower()}" if v.reason else ""
         return f"{v.glucose_mg_dl} mg/dL at {_hm(v.measured_at)}{reason}"
     if kind is StudyLogKind.DAILY:
-        symptoms = " · symptoms" if v.symptoms else ""
-        return f"Sleep {v.sleep_quality} · stress {v.stress} · mood {v.mood}{symptoms}"
+        return daily_summary(v)
     if kind is StudyLogKind.CONTEXT:
         stress = f" · stress {v.stress}" if v.stress is not None else ""
         return f"{kind_label(CONTEXT_LABELS, v.kind)} {_hm(v.started_at)}–{_hm(v.ended_at)}{stress}"
@@ -763,7 +749,7 @@ def _modal_slot():
     return Div(
         id=MODAL_SLOT_ID,
         **{
-            "hx-on::after-swap": (
+            "hx-on::after-settle": (
                 "if(event.target!==this)return;"
                 "const m=this.querySelector('dialog [id]');if(m&&window.dbOpenModal){window.dbOpenModal(m.id);}"
             )
@@ -771,7 +757,14 @@ def _modal_slot():
     )
 
 
-def _new_modals(now_local: datetime, suggestions, today_daily=None, kinds=tuple(StudyLogKind)):
+def _brands(sensor_brands, current_sensor):
+    """The applicator's brands the route read (a list), or None: it asks."""
+    return None if sensor_brands is None else sensor_brands_for(sensor_brands, current_sensor)
+
+
+def _new_modals(
+    now_local: datetime, suggestions, today_daily=None, kinds=tuple(StudyLogKind), sensor_brands=None, check_in=None
+):
     """One pop-up per kind to add a log. Today's
     check-in, once filled, opens with its answers: saving it again replaces it."""
     return [
@@ -780,6 +773,8 @@ def _new_modals(now_local: datetime, suggestions, today_daily=None, kinds=tuple(
             now_local,
             suggestions=suggestions,
             values=today_daily.values if kind is StudyLogKind.DAILY and today_daily else None,
+            sensor_brands=sensor_brands,
+            check_in=check_in if kind is StudyLogKind.DAILY else None,
         )
         for kind in kinds
     ]
@@ -803,7 +798,10 @@ def _days(rows, now_local: datetime, empty: str = "Nothing logged in these days.
     ] or [P(empty, cls="text-sm text-gray-600")]
 
 
-def study_log_body(rows, open_periods, now_local: datetime, suggestions=None, today_daily=None, current_sensor=None):
+def study_log_body(
+    rows, open_periods, now_local: datetime, suggestions=None, today_daily=None, current_sensor=None, sensor_brands=None,
+    check_in=None,
+):
     """The page under its title: add buttons, open periods and the last days,
     grouped by local day. Repainted whole after a change."""
     days = _days(rows, now_local)
@@ -823,7 +821,7 @@ def study_log_body(rows, open_periods, now_local: datetime, suggestions=None, to
             _add_button(StudyLogKind.GLUCOMETER, primary=True),
             Button(
                 Span("Morning check-in" + (" ✓" if check_in_done else "")),
-                Span("done today" if check_in_done else "sleep, stress, mood", cls="text-[11px] text-gray-500 font-normal"),
+                Span("done today" if check_in_done else "sleep, yesterday", cls="text-[11px] text-gray-500 font-normal"),
                 type="button",
                 cls="web_button w-full py-3 text-sm font-medium flex flex-col items-center gap-1"
                 + ("" if check_in_done else " web_button_primary"),
@@ -838,13 +836,13 @@ def study_log_body(rows, open_periods, now_local: datetime, suggestions=None, to
         ),
         open_block,
         *days,
-        Div(*_new_modals(now_local, suggestions, today_daily)),
+        Div(*_new_modals(now_local, suggestions, today_daily, sensor_brands=_brands(sensor_brands, current_sensor), check_in=check_in)),
         Div(
             # Only its own swap opens the pop-up: a swap inside it (the
             # pop-up's error) bubbles here too.
             id=MODAL_SLOT_ID,
             **{
-                "hx-on::after-swap": (
+                "hx-on::after-settle": (
                     "if(event.target!==this)return;"
                     "const m=this.querySelector('dialog [id]');if(m&&window.dbOpenModal){window.dbOpenModal(m.id);}"
                 )
@@ -855,7 +853,8 @@ def study_log_body(rows, open_periods, now_local: datetime, suggestions=None, to
 
 
 def study_log_page(
-    rows, open_periods, now_local: datetime, suggestions=None, today_daily=None, current_sensor=None, days: int = 7
+    rows, open_periods, now_local: datetime, suggestions=None, today_daily=None, current_sensor=None, days: int = 7,
+    sensor_brands=None, check_in=None,
 ):
     return Div(
         Div(
@@ -865,7 +864,7 @@ def study_log_page(
         H1("All logs", cls="text-xl font-bold"),
         P(f"What the app does not get from the sensor or the watch. Last {days} days.", cls="text-sm text-gray-600 text-center"),
         Div(
-            study_log_body(rows, open_periods, now_local, suggestions, today_daily, current_sensor),
+            study_log_body(rows, open_periods, now_local, suggestions, today_daily, current_sensor, sensor_brands, check_in),
             data_study_log_refresh="/log/list",
             cls="w-full",
         ),
@@ -889,7 +888,7 @@ def glucometer_log_body(rows, now_local: datetime):
             # pop-up's error) bubbles here too.
             id=MODAL_SLOT_ID,
             **{
-                "hx-on::after-swap": (
+                "hx-on::after-settle": (
                     "if(event.target!==this)return;"
                     "const m=this.querySelector('dialog [id]');if(m&&window.dbOpenModal){window.dbOpenModal(m.id);}"
                 )
@@ -920,7 +919,10 @@ def glucometer_log_page(rows, now_local: datetime, days: int):
     )
 
 
-def menu_study_block(now_local: datetime, today_daily=None, current_sensor=None, *, morning_check_in: bool = True):
+def menu_study_block(
+    now_local: datetime, today_daily=None, current_sensor=None, *, morning_check_in: bool = True, sensor_brands=None,
+    check_in=None,
+):
     """The menu's `My day` block, at the top: the glucometer, the morning check-in,
     the sensor with the days it has left, the scale, and the way to the rest. From 6:00,
     while this morning's check-in is missing, it opens by itself once a day
@@ -976,7 +978,9 @@ def menu_study_block(now_local: datetime, today_daily=None, current_sensor=None,
             **auto,
         ),
         Div(
-            *_new_modals(now_local, None, today_daily, kinds=kinds),
+            *_new_modals(
+                now_local, None, today_daily, kinds=kinds, sensor_brands=_brands(sensor_brands, current_sensor), check_in=check_in
+            ),
             SensorHistoryModal(),
             _modal_slot(),
         ),

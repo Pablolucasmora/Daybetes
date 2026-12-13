@@ -16,8 +16,11 @@ from datetime import date, datetime, timedelta
 from DayBetes_food.domain.constants import (
     FeverStatus,
     GlucometerReason,
+    IllnessTrend,
     IllnessType,
+    LoggedShare,
     MedicationRoute,
+    NotLoggedReason,
     PeriodKind,
     SensorArm,
     parse_enum,
@@ -199,28 +202,81 @@ def parse_context_event(kind, start_hour, start_date, end_hour, end_date, stress
 
 @dataclass(frozen=True)
 class DailyLogValues:
-    """The morning check-in (study §2.2 O, decision of the user of 2026-12-02):
-    filled in the morning of `log_date`. The sleep is that of the night that ends
-    on it; stress, mood and symptoms are those of the day before."""
+    """The morning check-in (study §2.2 O, decisions of the user of 2026-12-02
+    and 2026-12-13): filled in the morning of `log_date`. The sleep is that of
+    the night that ends on it; the rest, of the day before. What was not touched
+    has no answer (None)."""
 
     log_date: date
-    sleep_quality: int  # 0 very bad - 4 very good
-    stress: int  # 0 none - 4 very high
-    mood: int  # 0 very low - 4 very good
-    symptoms: bool
+    sleep_quality: int | None  # 0 very bad - 4 very good
+    stress: int | None  # 0 none - 4 very high
+    woke_by_diabetes: bool
+    usual_day: bool | None
+    moments: tuple[str, ...] | None  # hour contexts without hours, kinds like context_event.kind
+    illness_trend: IllnessTrend | None
+    logged: LoggedShare | None
+    not_logged_reason: NotLoggedReason | None
     note: str | None
 
 
-def parse_daily_log(log_date, sleep_quality, stress, mood, symptoms, note, *, today: date) -> DailyLogValues:
+def _optional_scale(raw, field: str, question: str) -> int | None:
+    return _scale_0_4(raw, field, question) if str(raw or "").strip() else None
+
+
+def _optional_yes_no(raw, field: str, question: str) -> bool | None:
+    return _yes_no(raw, field, question) if str(raw or "").strip() else None
+
+
+def parse_moments(raw_kinds) -> tuple[str, ...] | None:
+    """The hour contexts marked without hours: each a kind (parse_log_kind),
+    once, in the order given; none = None."""
+    kinds: list[str] = []
+    for raw in raw_kinds or ():
+        if not str(raw or "").strip():
+            continue
+        kind = parse_log_kind(raw, "Choose or write what it was.")
+        if kind not in kinds:
+            kinds.append(kind)
+    return tuple(kinds) or None
+
+
+def parse_daily_log(
+    log_date,
+    sleep_quality,
+    stress,
+    woke,
+    usual_day,
+    moments,
+    illness_trend,
+    logged,
+    not_logged_reason,
+    note,
+    *,
+    today: date,
+) -> DailyLogValues:
+    """Every answer may be left empty but the woke switch, which is on or off.
+    The reason for not logging only goes with something left unlogged."""
     day = parse_day(log_date, field="log_date")
     if day > today:
         raise ValidationError("That day has not come yet.", fields={"log_date": "future"})
+    logged_value = parse_enum(LoggedShare, logged, field="logged")
+    reason = parse_enum(NotLoggedReason, not_logged_reason, field="not_logged_reason")
+    if logged_value in (None, LoggedShare.ALL):
+        reason = None
+    parsed_moments = parse_moments(moments)
+    usual = _optional_yes_no(usual_day, "usual_day", "A usual day")
+    if parsed_moments:
+        usual = False
     return DailyLogValues(
         log_date=day,
-        sleep_quality=_scale_0_4(sleep_quality, "sleep_quality", "Sleep"),
-        stress=_scale_0_4(stress, "stress", "Stress"),
-        mood=_scale_0_4(mood, "mood", "Mood"),
-        symptoms=_yes_no(symptoms, "symptoms", "Symptoms"),
+        sleep_quality=_optional_scale(sleep_quality, "sleep_quality", "Sleep"),
+        stress=_optional_scale(stress, "stress", "Stress"),
+        woke_by_diabetes=_optional_yes_no(woke, "woke", "Woke up") or False,
+        usual_day=usual,
+        moments=parsed_moments,
+        illness_trend=parse_enum(IllnessTrend, illness_trend, field="illness_trend"),
+        logged=logged_value,
+        not_logged_reason=reason,
         note=parse_note(note),
     )
 

@@ -660,7 +660,6 @@ def _recipe_add_ingredient_button(recipe_id: int, recipe_plate_id: int | None = 
         hx_target="#main_content",
         hx_swap="innerHTML",
         hx_push_url="true",
-        **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
     )
 
 
@@ -1174,7 +1173,6 @@ def FoodDetailPage(
                     hx_target="#main_content",
                     hx_swap="innerHTML",
                     hx_push_url="true",
-                    **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
                 )
                 if can_edit
                 else None,

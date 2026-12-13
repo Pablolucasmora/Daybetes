@@ -113,6 +113,32 @@ def meals_for_dose(
     return [MealChoice(e.id, e.meal_time.astimezone(zone), meal_title(e)) for e in events], proposed
 
 
+@dataclass(frozen=True)
+class DoseMealChoice:
+    """What the Meal field of an injection offers (frontend §9.9): the meals
+    around it, the one selected (None: no meal) and its local day."""
+
+    meals: list[MealChoice]
+    selected_id: int | None
+    day: object
+
+
+def dose_meal_choice(
+    connection, user_id: int, at: datetime, zone: ZoneInfo, insulin_type: InsulinType,
+    chosen_id: int | None = None, is_chosen: bool = False,
+) -> DoseMealChoice | None:
+    """The Meal field of a dose at `at`: None for one that is not rapid (no
+    field). `is_chosen`: the dose already says its meal, `chosen_id` (or none),
+    and it is kept; else the likely one is proposed."""
+    if insulin_type is not InsulinType.RAPID:
+        return None
+    meals, proposed_id = meals_for_dose(connection, user_id, at, zone, keep_id=chosen_id if is_chosen else None)
+    selected_id = chosen_id if is_chosen else proposed_id
+    if all(meal.id != selected_id for meal in meals):
+        selected_id = None
+    return DoseMealChoice(meals, selected_id, at.astimezone(zone).date())
+
+
 def check_dose_meal(connection, user_id: int, event_id: int) -> None:
     """The meal chosen for an injection is an eaten one of the user."""
     if not _is_eaten(get_intake_event(connection, user_id, event_id)):

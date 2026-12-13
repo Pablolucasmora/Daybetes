@@ -6,6 +6,7 @@ from DayBetes_food.components.modal import ModalFormError
 from DayBetes_food.components.settings.settings_main import (
     settings_main,
     injections_settings_page,
+    injection_edit_modals,
     injections_settings_chunk,
     insulin_threshold_block,
     meals_settings_page,
@@ -72,8 +73,8 @@ from DayBetes_food.domain.tag import (
 from DayBetes_food.errors import AuthenticationError, AuthorizationError, ConflictError, NotFoundError, ValidationError
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.auth.context import get_current_user_id
-from DayBetes_food.services.meal_doses import check_dose_meal
-from DayBetes_food.time_utils import local_naive_to_utc_aware
+from DayBetes_food.services.meal_doses import check_dose_meal, dose_meal_choice
+from DayBetes_food.time_utils import current_timezone, local_naive_to_utc_aware
 
 
 INJECTIONS_PAGE_SIZE = 15
@@ -86,6 +87,20 @@ def _injection_updated(modal_id: str) -> HTMLResponse:
     """Empty body and `injectionUpdated`: static/js/insulin_pens.js closes the pop-up
     and repaints the injection log."""
     return HTMLResponse("", headers={"HX-Trigger": json.dumps({"injectionUpdated": {"modal": modal_id}})})
+
+
+def _injection_meals(connection, user_id: int, rows, pens_by_id) -> dict:
+    """The Meal field of each row's edit pop-up, read with the page so the
+    pop-up opens with its list (frontend §9.9)."""
+    zone = current_timezone()
+    choices = {}
+    for row in rows:
+        pen = pens_by_id.get(row.insulin_pen_id)
+        insulin_type = pen.insulin_type if pen else row.insulin_type
+        choices[row.id] = dose_meal_choice(
+            connection, user_id, row.shot_time, zone, insulin_type, row.intake_event_id, is_chosen=True
+        )
+    return choices
 
 
 def _injection_pens(connection, user_id: int, rows) -> tuple[list, dict]:
@@ -504,6 +519,7 @@ def setup_settings_routes(rt):
                 offset=0,
             )
             open_pens, pens_by_id = _injection_pens(connection, int(user_id), rows)
+            meal_choices = _injection_meals(connection, int(user_id), rows, pens_by_id)
         first_chunk = injections_settings_chunk(
             rows=rows,
             offset=0,
@@ -511,6 +527,7 @@ def setup_settings_routes(rt):
             previous_day=None,
             open_pens=open_pens,
             pens_by_id=pens_by_id,
+            meal_choices=meal_choices,
         )
         return render_page(req, injections_settings_page(first_chunk), show_cart=False)
 
@@ -535,6 +552,7 @@ def setup_settings_routes(rt):
                 offset=clean_offset,
             )
             open_pens, pens_by_id = _injection_pens(connection, int(user_id), rows)
+            meal_choices = _injection_meals(connection, int(user_id), rows, pens_by_id)
         previous_day = previous_shot.date() if previous_shot else None
         return injections_settings_chunk(
             rows=rows,
@@ -543,7 +561,25 @@ def setup_settings_routes(rt):
             previous_day=previous_day,
             open_pens=open_pens,
             pens_by_id=pens_by_id,
+            meal_choices=meal_choices,
         )
+
+    @rt("/settings/injections/{injection_id}/edit")
+    def get(req: Request, injection_id: PathId):
+        """The edit pop-up of one injection, with `Delete` and its confirmation,
+        for a page that does not carry it: the History (frontend §9.14)."""
+        if req.headers.get("HX-Request") != "true":
+            return app_error_response(req, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(req, AuthenticationError, _NO_SESSION)
+        with get_connection() as connection:
+            injection = get_insulin_injection(connection, int(user_id), int(injection_id))
+            if injection is None:
+                return app_error_response(req, NotFoundError, _INJECTION_GONE)
+            open_pens, pens_by_id = _injection_pens(connection, int(user_id), [injection])
+            meal_choices = _injection_meals(connection, int(user_id), [injection], pens_by_id)
+        return render_fragment(injection_edit_modals(injection, open_pens, pens_by_id, meal_choices[injection.id]))
 
     @rt("/settings/injections/{injection_id}/delete")
     def post(req: Request, injection_id: PathId):

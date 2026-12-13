@@ -30,7 +30,7 @@ from DayBetes_food.components.study_log import (
     study_log_body,
     study_log_page,
 )
-from DayBetes_food.components.applicator import sensor_brand_chips
+from DayBetes_food.components.applicator import SensorBrands, sensor_brand_chips, sensor_brands_for
 from DayBetes_food.components.scale import scale_history
 from DayBetes_food.components.ui import render_fragment, render_page
 from DayBetes_food.database.connection import get_connection
@@ -49,6 +49,8 @@ from DayBetes_food.database.queries import (
     list_study_logs,
     update_study_log,
 )
+from DayBetes_food.database.queries.study_log import list_carried_periods
+from DayBetes_food.domain.check_in import parse_period_answers
 from DayBetes_food.domain.constants import PathId, StudyLogKind
 from DayBetes_food.domain.study_log import (
     parse_context_event,
@@ -63,6 +65,7 @@ from DayBetes_food.domain.study_log import (
 )
 from DayBetes_food.errors import AuthenticationError, AuthorizationError, ConflictError, NotFoundError, ValidationError
 from DayBetes_food.http_errors import app_error_response
+from DayBetes_food.services.check_in import load_check_in_context, save_check_in
 from DayBetes_food.time_utils import current_timezone, local_naive_to_utc_aware, local_now
 
 _NOT_HTMX = "This action only works from the app."
@@ -96,7 +99,9 @@ def _parse(kind: StudyLogKind, form, now_local: datetime):
         )
     elif kind is StudyLogKind.DAILY:
         values = parse_daily_log(
-            get("log_date"), get("sleep_quality"), get("stress"), get("mood"), get("symptoms"), get("note"),
+            get("log_date"), get("sleep_quality"), get("stress"), get("woke"), get("usual_day"),
+            [kind_value(CONTEXT_LABELS, raw) for raw in form.getlist("moments")],
+            get("illness_trend"), get("logged"), get("not_logged_reason"), get("note"),
             today=now_local.date(),
         )
     elif kind is StudyLogKind.CONTEXT:
@@ -162,7 +167,11 @@ def _page_data(connection, user_id: int):
         now_local=now_local,
         suggestions=list_log_suggestions(connection, user_id),
         today_daily=get_daily_log(connection, user_id, now_local.date()),
+        # What the clock asks about this morning (study §2.2 O).
+        check_in=load_check_in_context(connection, user_id, now_local),
         current_sensor=get_current_sensor(connection, user_id),
+        # The applicator's pop-up opens with them (frontend §9.21).
+        sensor_brands=list_sensor_brands(connection, user_id),
     )
 
 
@@ -183,6 +192,19 @@ def _check_brand(connection, user_id: int, values) -> None:
     brand_id = getattr(values, "sensor_brand_id", None)
     if brand_id is not None and get_sensor_brand(connection, user_id, brand_id) is None:
         raise ValidationError("That sensor brand no longer exists.", fields={"sensor_brand_id": "not_found"})
+
+
+def _save_check_in(connection, user_id: int, values, form) -> None:
+    """A new check-in with the periods its day question starts or moves (§2.2 O)."""
+    carried = list_carried_periods(connection, user_id, values.log_date)
+    answers = parse_period_answers(
+        form.get,
+        lambda name: [kind_value(PERIOD_LABELS, raw) if name == "period_kind" else raw for raw in form.getlist(name)],
+        carried,
+        values.log_date,
+        values.illness_trend,
+    )
+    save_check_in(connection, user_id, values, answers, current_timezone().key)
 
 
 def setup_study_log_routes(rt):
@@ -270,10 +292,7 @@ def setup_study_log_routes(rt):
         with get_connection() as connection:
             brands = list_sensor_brands(connection, user_id)
             if selected == "current":
-                current = get_current_sensor(connection, user_id)
-                chosen = current.brand.id if current and current.brand else None
-                if chosen is None and brands:
-                    chosen = brands[0].id
+                chosen = sensor_brands_for(brands, get_current_sensor(connection, user_id)).new_id
             else:
                 chosen = int(selected) if selected.isdigit() else None
         return render_fragment(sensor_brand_chips(brands, chosen))
@@ -332,7 +351,13 @@ def setup_study_log_routes(rt):
             if row is None:
                 return app_error_response(request, NotFoundError, _GONE)
             names = list_log_suggestions(connection, user_id)
-        return render_fragment(edit_modals(row, local_now(), names))
+            # A sensor's pop-up opens with its brands, the one it has chosen.
+            brands = (
+                SensorBrands(tuple(list_sensor_brands(connection, user_id)), None)
+                if parsed_kind is StudyLogKind.SENSOR
+                else None
+            )
+        return render_fragment(edit_modals(row, local_now(), names, brands))
 
     @rt("/log/{kind}")
     async def post(request: Request, kind: str):
@@ -342,16 +367,20 @@ def setup_study_log_routes(rt):
         parsed_kind = _parse_kind(kind)
         if parsed_kind is None:
             return app_error_response(request, NotFoundError, "Unknown log.")
+        form = await request.form()
         try:
-            values = _parse(parsed_kind, await request.form(), local_now())
+            values = _parse(parsed_kind, form, local_now())
         except ValidationError as error:
             return render_fragment(form_error(str(error)))
         with get_connection() as connection:
             try:
                 _check_brand(connection, user_id, values)
+                if parsed_kind is StudyLogKind.DAILY:
+                    _save_check_in(connection, user_id, values, form)
+                else:
+                    create_study_log(connection, user_id, parsed_kind, values, current_timezone().key)
             except ValidationError as error:
                 return render_fragment(form_error(str(error)))
-            create_study_log(connection, user_id, parsed_kind, values, current_timezone().key)
         return _changed(new_modal_id(parsed_kind), f"{KIND_TITLES[parsed_kind]} logged")
 
     @rt("/log/{kind}/{log_id}/update")

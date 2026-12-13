@@ -3,16 +3,18 @@ from starlette.responses import JSONResponse
 import json
 from pathlib import Path
 from urllib.parse import quote_plus
+from DayBetes_food.services.check_in import load_check_in_context
 from DayBetes_food.routes.navigation import hx_location
 from DayBetes_food.components.app_head import MANIFEST_PATH, app_manifest
 from DayBetes_food.auth.context import get_current_user_id
 from DayBetes_food.components.menu.layout import ReviewDot
 from DayBetes_food.components.glucose_chart import glucose_card
-from DayBetes_food.components.injection_meal import NEW_MEAL_VALUE
-from DayBetes_food.components.history.meal_guess import MealGuessReminderSlot
+from DayBetes_food.components.injection_meal import MEAL_NOT_READ, NEW_MEAL_VALUE
+from DayBetes_food.components.history.meal_guess import MealGuessReminder
 from DayBetes_food.components.menu.main_menu import main_menu
 from DayBetes_food.services.glucose import load_glucose_day
-from DayBetes_food.services.meal_doses import check_dose_meal, join_day_doses, log_injection_with_new_meal
+from DayBetes_food.services.meal_doses import check_dose_meal, dose_meal_choice, join_day_doses, log_injection_with_new_meal
+from DayBetes_food.services.meal_guess import day_to_confirm
 from DayBetes_food.components.scanner.scanner_main import scanner_main
 from DayBetes_food.components.modal import ModalFormError
 from DayBetes_food.components.ui import render_fragment, render_page
@@ -33,6 +35,7 @@ from DayBetes_food.database.queries import (
     get_injection_default_pen,
     list_planned_intake_events,
     list_portions_by_event,
+    list_sensor_brands,
 )
 from DayBetes_food.domain.constants import InjectionZone, InsulinType, parse_enum, parse_optional_id
 from DayBetes_food.domain.catalog import parse_barcode
@@ -61,9 +64,10 @@ def setup_main_routes(rt):
         user_id = get_current_user_id()
         user, latest_event, portions, pens, brands, review_count = None, None, [], [], [], 0
         default_pen_id = None
-        today_daily = current_sensor = card = None
+        today_daily = current_sensor = card = check_in = None
         morning_check_in = True
         logging_mode = None
+        injection_meals, sensor_brands = MEAL_NOT_READ, None
         if user_id:
             with get_connection() as connection:
                 # A new account answers the welcome first (frontend §9.28).
@@ -85,6 +89,8 @@ def setup_main_routes(rt):
                 # The study block shows whether this morning's check-in is done (frontend §9.18).
                 today_daily = get_daily_log(connection, int(user_id), local_now().date())
                 morning_check_in = get_morning_check_in(connection, int(user_id))
+                # What the clock asks about this morning (study §2.2 O).
+                check_in = load_check_in_context(connection, int(user_id), local_now()) if morning_check_in else None
                 # Quick mode has no cart-based ways in (frontend §9.2, §9.27).
                 logging_mode = get_logging_prefs(connection, int(user_id)).mode
                 current_sensor = get_current_sensor(connection, int(user_id))
@@ -92,6 +98,16 @@ def setup_main_routes(rt):
                 # Doses joined to their meals: the chart glues them on (frontend §9.24).
                 glucose_day = load_glucose_day(connection, int(user_id), now_local.date(), current_timezone())
                 card = glucose_card(join_day_doses(connection, int(user_id), glucose_day), now_local, place="home")
+                # Drawn with the page, so it never pops in after it (frontend §9.2):
+                # looking over the week takes a few milliseconds.
+                guess_day = day_to_confirm(connection, int(user_id), now_local.date(), current_timezone())
+                # The pop-ups of the page open full, with no list arriving
+                # after them (frontend §9.9, §9.21).
+                default_type = next((pen.insulin_type for pen in pens if pen.id == default_pen_id), InsulinType.RAPID)
+                injection_meals = dose_meal_choice(
+                    connection, int(user_id), now_local, current_timezone(), default_type
+                )
+                sensor_brands = list_sensor_brands(connection, int(user_id))
         return render_page(
             req,
             main_menu(
@@ -101,7 +117,10 @@ def setup_main_routes(rt):
                 logging_mode=logging_mode,
                 current_sensor=current_sensor,
                 glucose_card=card,
-                guess_reminder=MealGuessReminderSlot() if user_id else None,
+                guess_reminder=MealGuessReminder(guess_day) if user_id else None,
+                injection_meals=injection_meals,
+                sensor_brands=sensor_brands,
+                check_in=check_in,
             ),
         )
 

@@ -28,6 +28,7 @@ from DayBetes_food.components.food.food_shared import (
     STORAGE_LABELS,
 )
 from DayBetes_food.components.glucose_chart import DoseLine
+from DayBetes_food.components.record_edit import injection_edit_url, record_open_attrs
 from DayBetes_food.components.guide import GuideHelpButton
 from DayBetes_food.components.logging_fields import MoreDetail
 from DayBetes_food.components.preparation import PreparationToConfirm
@@ -1420,7 +1421,6 @@ def ChangeFoodOptions(portion_id: int, event_id: int, own_rows, ciqual_foods, of
                         hx_target="#main_content",
                         hx_swap="innerHTML",
                         hx_push_url="true",
-                        **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
                     )
                     for item in items
                 ],
@@ -2365,8 +2365,9 @@ def AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections=
         )
         for plate in plates
     ]
+    # Each injection opens its edit pop-up (§9.14), in the page's slot.
     shot_rows = [
-        Div(
+        Button(
             Span(
                 f"{to_local(shot.shot_time):%H:%M} · {'Rapid' if shot.insulin_type is InsulinType.RAPID else 'Basal'}",
                 cls="text-sm text-gray-800",
@@ -2382,7 +2383,10 @@ def AfterMealSection(event, plates, plate_labels, eating_out_toggle, injections=
                 ),
                 cls="text-sm text-gray-600 tabular-nums",
             ),
-            cls="flex items-center justify-between gap-2",
+            type="button",
+            aria_label=f"Edit the injection at {to_local(shot.shot_time):%H:%M}",
+            cls="w-full flex items-center justify-between gap-2 text-left cursor-pointer",
+            **record_open_attrs(injection_edit_url(shot.id)),
         )
         for shot in injections
         if shot.id not in joined

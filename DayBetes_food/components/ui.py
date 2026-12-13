@@ -141,6 +141,7 @@ def _base_html_shell(content_html: str) -> str:
     <script src="{asset_busted("/js/dropdown_layer.js")}" defer></script>
     <script src="{asset_busted("/js/modal.js")}" defer></script>
     <script src="{asset_busted("/js/navigation.js")}" defer></script>
+    <script src="{asset_busted("/js/entry_motion.js")}" defer></script>
     <script src="{asset_busted("/js/cart_button.js")}" defer></script>
     <script src="{asset_busted("/js/page_cache.js")}" defer></script>
     <script src="{asset_busted("/js/history_days.js")}" defer></script>

@@ -171,7 +171,6 @@ def workout_row(workout):
         hx_get=f"/history/workout/{workout.id}",
         hx_target="#main_content",
         hx_push_url="true",
-        **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
     )
 
 

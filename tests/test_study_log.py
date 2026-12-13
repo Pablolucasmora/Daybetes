@@ -4,7 +4,14 @@ from datetime import date, datetime
 
 import pytest
 
-from DayBetes_food.domain.constants import FeverStatus, GlucometerReason, IllnessType, PeriodKind
+from DayBetes_food.domain.constants import (
+    FeverStatus,
+    GlucometerReason,
+    IllnessType,
+    LoggedShare,
+    NotLoggedReason,
+    PeriodKind,
+)
 from DayBetes_food.domain.study_log import (
     check_in_due,
     parse_context_event,
@@ -42,18 +49,40 @@ def test_a_time_ahead_of_now_is_rejected():
         parse_glucometer("100", "", "13:00", "2026-12-02", "", now_local=NOW)
 
 
-def test_the_check_in_needs_every_answer():
-    values = parse_daily_log("2026-12-02", "3", "1", "2", "no", "", today=date(2026, 12, 2))
-    assert (values.sleep_quality, values.stress, values.mood, values.symptoms) == (3, 1, 2, False)
+def _daily(log_date="2026-12-02", sleep="", stress="", woke="no", usual="", moments=(), trend="", logged="", reason=""):
+    return parse_daily_log(
+        log_date, sleep, stress, woke, usual, list(moments), trend, logged, reason, "", today=date(2026, 12, 2)
+    )
+
+
+def test_a_check_in_may_leave_every_answer_empty():
+    values = _daily()
+    assert (values.sleep_quality, values.stress, values.usual_day, values.logged) == (None, None, None, None)
+    assert values.woke_by_diabetes is False and values.moments is None
+
+
+def test_the_check_in_keeps_what_was_answered():
+    values = _daily(sleep="3", stress="1", woke="yes", usual="yes", logged="most", reason="tired")
+    assert (values.sleep_quality, values.stress, values.woke_by_diabetes, values.usual_day) == (3, 1, True, True)
+    assert values.logged is LoggedShare.MOST and values.not_logged_reason is NotLoggedReason.TIRED
     with pytest.raises(ValidationError):
-        parse_daily_log("2026-12-02", "3", "1", "2", "", "", today=date(2026, 12, 2))
-    with pytest.raises(ValidationError):
-        parse_daily_log("2026-12-02", "5", "1", "2", "no", "", today=date(2026, 12, 2))
+        _daily(sleep="5")
+
+
+def test_a_reason_for_not_logging_goes_only_with_something_unlogged():
+    assert _daily(logged="all", reason="tired").not_logged_reason is None
+    assert _daily(reason="tired").not_logged_reason is None
+
+
+def test_an_hour_context_makes_yesterday_unusual_and_is_kept_once():
+    values = _daily(usual="yes", moments=("night_out", "exam", "night_out", " "))
+    assert values.moments == ("night_out", "exam")
+    assert values.usual_day is False
 
 
 def test_a_check_in_cannot_be_for_tomorrow():
     with pytest.raises(ValidationError):
-        parse_daily_log("2026-12-03", "3", "1", "2", "no", "", today=date(2026, 12, 2))
+        _daily(log_date="2026-12-03")
 
 
 def test_illness_fields_are_kept_only_in_an_illness():

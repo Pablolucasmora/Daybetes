@@ -27,6 +27,7 @@ from DayBetes_food.database.queries.meal_guess import (
     save_meal_guess_answer,
     set_meal_guess_day,
 )
+from DayBetes_food.database.queries.study_log import list_unusual_days
 from DayBetes_food.domain import meal_guess as rules
 from DayBetes_food.domain.constants import InsulinType, MealGuessAnswer, MealType
 from DayBetes_food.domain.glucose import PEN_MATCH_TOLERANCE
@@ -95,6 +96,7 @@ class GuessCard:
     rule: MealRule
     learned: RuleVersion | None  # None: still the general limits
     other_times: list[PossibleTime]  # local; to add a meal with one tap, not asked about
+    skipped: bool = False  # the user said not to ask: only "Ask again" is drawn
 
     @property
     def open_items(self) -> list[GuessItem]:
@@ -165,7 +167,10 @@ def _cards(
         mark = marks.get(day, GuessDay())
         first, last = bounds[day]
         logged = [e for e in events if first <= e.meal_time < last and e.id not in from_card]
-        if mark.is_skipped or len(logged) > rules.UNLOGGED_MAX_MEALS:
+        if len(logged) > rules.UNLOGGED_MAX_MEALS:
+            continue
+        if mark.is_skipped:
+            cards.append(GuessCard(day, [], mark.is_odd, rule, version, [], skipped=True))
             continue
         given = [a for a in answers if first <= (a.dose_at or a.meal_time) < last]
         items = [_answered_item(a, zones[day], glucose) for a in given]
@@ -376,6 +381,9 @@ def _teaching_days(
     answers = list_meal_guess_answers(connection, user_id, start, end)
     from_card = {a.event_id for a in answers if a.event_id is not None}
     marks = list_meal_guess_days(connection, user_id, first_day, today)
+    # An unusual day: marked on the card before 2026-12-13, or said in the
+    # morning check-in after it (study §2.2 O).
+    unusual = list_unusual_days(connection, user_id, first_day, today)
     meals = [m for m in load_meals(connection, user_id, start, end, zone) if m.id not in from_card]
     guesses = probable_meals(doses, rule)
 
@@ -405,7 +413,7 @@ def _teaching_days(
                 end=last,
                 meals=tuple([m.start for m in teaching] + confirmed),
                 minor=tuple(m.start for m in logged if m not in teaching),
-                odd=mark.is_odd,
+                odd=mark.is_odd or day in unusual,
             )
         )
     return result

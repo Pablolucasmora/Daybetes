@@ -582,6 +582,37 @@ class SensorArm(str, Enum):
 
 
 @unique
+class IllnessTrend(str, Enum):
+    """How an open illness went yesterday, asked by the morning check-in
+    (study §2.2 O, 2026-12-13). `over` closes it the day before."""
+
+    SAME = "same"
+    BETTER = "better"
+    WORSE = "worse"
+    OVER = "over"
+
+
+@unique
+class LoggedShare(str, Enum):
+    """How much of yesterday's food and doses got logged (study §2.2 O)."""
+
+    ALL = "all"
+    MOST = "most"
+    SOME = "some"
+    NONE = "none"
+
+
+@unique
+class NotLoggedReason(str, Enum):
+    """Why not everything got logged (optional, study §2.2 O)."""
+
+    AWAY = "away"
+    NO_TIME = "no_time"
+    TIRED = "tired"
+    NOT_IN_MOOD = "not_in_mood"
+
+
+@unique
 class GlucometerReason(str, Enum):
     """Why a finger-prick reading was taken (study §2.2 M, §6.3)."""
 

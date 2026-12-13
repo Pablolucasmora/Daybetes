@@ -109,10 +109,12 @@
     if (window.htmx) window.htmx.ajax("GET", "/menu", { target: "#main_content", swap: "innerHTML" });
   });
 
-  // An injection edited or deleted from the injection log.
+  // An injection edited or deleted from the injection log, or from the
+  // History, which repaints itself (history_days.js).
   document.body.addEventListener("injectionUpdated", function (event) {
     var detail = event && event.detail ? event.detail : null;
     if (detail && detail.modal && window.dbCloseModal) window.dbCloseModal(detail.modal);
+    if (window.dbRepaintHistory && window.dbRepaintHistory(220)) return;
     if (window.htmx) window.htmx.ajax("GET", "/settings/injections", { target: "#main_content", swap: "innerHTML" });
   });
 })();

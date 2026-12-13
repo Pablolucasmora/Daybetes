@@ -15,6 +15,7 @@ from DayBetes_food.components.history.weight_trend import WeightModal, WeightRow
 from DayBetes_food.components.modal import ModalLayer, close_modal_js, modal_secondary_button, open_modal_js
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.components.preparation import pill_cls
+from DayBetes_food.components.record_edit import HISTORY_RECORDS_ATTR, RecordModalSlot
 from DayBetes_food.domain.constants import HistoryChart, MealType
 from DayBetes_food.domain.history import (
     BAR_NUTRIENTS,
@@ -398,13 +399,14 @@ def RoughMealRow(meal, doses=()):
             ),
             Span(rough_carbs_text(event), cls=_PILL_CLS),
             Span("›", cls="text-muted", aria_hidden="true"),
-            cls="w-full flex items-center gap-2",
+            # Its own line opens the meal; each dose under it, its injection.
+            role="button",
+            aria_label=f"Open {meal_name(meal)}",
+            cls="w-full flex items-center gap-2 cursor-pointer",
+            **_meal_open_attrs(event.id),
         ),
         _dose_lines(doses),
-        role="button",
-        aria_label=f"Open {meal_name(meal)}",
-        cls="food_entry w-full! px-3 py-2.5 flex flex-col gap-1 cursor-pointer",
-        **_meal_open_attrs(event.id),
+        cls="food_entry w-full! px-3 py-2.5 flex flex-col gap-1",
     )
 
 
@@ -572,8 +574,11 @@ def history_page(
 ):
     return Div(
         HistoryDayView(history_day, today, days_with_meals, chart, weights, glucose_day, now_local, fitness_day, guess_card),
+        # Outside the day, so a repaint of the day does not take an open pop-up.
+        RecordModalSlot(),
         # Asked for again on coming back, with the day of its URL (frontend §5).
         hx_history="false",
+        **HISTORY_RECORDS_ATTR,
         cls="""
             mx-auto
             flex flex-col items-center gap-4
@@ -660,7 +665,9 @@ def history_rough_page(event, day: date, form):
             "var d=document.getElementById('rough_date_input');"
             "if(d) d.dispatchEvent(new Event('change',{bubbles:true}));})();"
         ),
+        RecordModalSlot(),
         data_hide_cart="true",
+        **HISTORY_RECORDS_ATTR,
         cls="mx-auto flex flex-col items-center gap-4 md:mt-7 lg:mt-7 mt-2 md:w-md lg:w-md w-[90vw]",
     )
 
@@ -683,7 +690,9 @@ def history_meal_page(card, day: date, plate_id: int | None, event_id: int, is_r
         # The unit, `From`, the meal type and the pen written as text (frontend §9.5).
         Script(src=asset_busted("/js/inline_fields.js"), defer="defer"),
         Script(src=asset_busted("/js/cart_offset.js"), defer="defer"),
+        RecordModalSlot(),
         data_hide_cart="true",
+        **HISTORY_RECORDS_ATTR,
         cls="""
             mx-auto
             flex flex-col items-center gap-4

@@ -241,8 +241,16 @@ def MealGuessCard(card):
     folded, to take an answer back."""
     if card is None:
         return None
-    waiting = card.open_items
     day = card.day.isoformat()
+    if card.skipped:
+        # Where the card was, so a skip is taken back where it was made (§9.26).
+        return Div(
+            Span("Not asking about this day's meals", cls="flex-1 text-sm text-muted"),
+            Button("Ask again", cls=_TEXT_BUTTON_CLS, **_post("/day", day=day, skip="no")),
+            cls="web_container w-full rounded-3xl px-[18px] py-1 flex items-center gap-3",
+            data_history_panel="glucose macros",
+        )
+    waiting = card.open_items
     rows = [_open_row(item, card.day) if item.answer is None else _answered_row(item) for item in card.items]
     how = Button(
         "How? ›", type="button", aria_label="How? See how it guesses", cls=_TEXT_BUTTON_CLS, onclick=open_modal_js(HOW_MODAL_ID)
@@ -251,13 +259,6 @@ def MealGuessCard(card):
         Ul(*rows, cls="flex flex-col border-t-2 border-ink"),
         Div(
             Button("Another time", type="button", cls=_TEXT_BUTTON_CLS, onclick=open_modal_js(OTHER_TIME_MODAL_ID)),
-            Button(
-                "✓ Unusual day" if card.is_odd else "Unusual day",
-                aria_label="Unusual day",
-                aria_pressed="true" if card.is_odd else "false",
-                cls=_TEXT_BUTTON_CLS,
-                **_post("/day", day=day, odd="no" if card.is_odd else "yes"),
-            ),
             Button("Skip day", cls=_TEXT_BUTTON_CLS, **_post("/day", day=day, skip="yes")) if waiting else how,
             cls="flex flex-wrap items-center gap-x-5 border-t border-line-soft pt-1",
         ),
@@ -290,23 +291,10 @@ def MealGuessCard(card):
     )
 
 
-def MealGuessReminderSlot():
-    """The place of the line of the home page, which asks for it once the page is
-    there: finding the day looks at a whole week (frontend_conventions.md §9.2).
-    The answer replaces it, so it is asked for once."""
-    return Div(
-        id=REMINDER_ID,
-        hx_get=f"{GUESS_PATH}/reminder",
-        hx_trigger="load",
-        hx_swap="outerHTML",
-        data_skip_page_loading="true",
-        cls="hidden",
-    )
-
-
 def MealGuessReminder(day: date | None):
-    """The line of the home page. Always there, hidden with nothing to answer,
-    so an import can repaint it (static/js/glucose_chart.js)."""
+    """The line of the home page, drawn with it (frontend_conventions.md §9.2).
+    Always there, hidden with nothing to answer, so an import can repaint it
+    (static/js/glucose_chart.js)."""
     refresh = {"id": REMINDER_ID, "data_glucose_refresh": f"{GUESS_PATH}/reminder"}
     if day is None:
         return Div(cls="hidden", **refresh)

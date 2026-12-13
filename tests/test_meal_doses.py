@@ -238,6 +238,21 @@ def test_the_card_names_the_probable_meal_and_opens_a_confirmed_one(app_config):
     assert MealGuessModals(None) is None
 
 
+def test_a_skipped_day_leaves_a_line_to_ask_again_and_no_unusual_day(app_config):
+    from fasthtml.common import to_xml
+
+    from DayBetes_food.components.history.meal_guess import MealGuessCard
+    from DayBetes_food.services.meal_guess import GuessItem
+
+    asked = GuessItem(at(9), at(9), 4.0, 151, meal_type=MealType.BREAKFAST)
+    html = to_xml(MealGuessCard(_card(asked))).replace("&quot;", '"')
+    assert "Skip day" in html and "Unusual day" not in html
+    skipped = replace(_card(), skipped=True)
+    assert not skipped.open_items
+    html = to_xml(MealGuessCard(skipped)).replace("&quot;", '"')
+    assert "Ask again" in html and '"skip": "no"' in html and "Breakfast?" not in html
+
+
 def test_a_meal_without_food_shows_its_guess_instead_of_zero_carbs(app_config):
     from fasthtml.common import to_xml
 

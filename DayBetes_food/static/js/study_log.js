@@ -20,6 +20,8 @@
     var list = document.querySelector("[data-study-log-refresh]");
     if (list) {
       window.htmx.ajax("GET", list.getAttribute("data-study-log-refresh"), { target: list, swap: "innerHTML" });
+    } else if (window.dbRepaintHistory && window.dbRepaintHistory()) {
+      // A reading or a sensor change of the History (history_days.js).
     } else if (document.querySelector("[data-menu-study]")) {
       window.htmx.ajax("GET", "/menu", { target: "#main_content", swap: "innerHTML" });
     }
@@ -38,6 +40,14 @@
         if (error) error.innerHTML = "";
       }
       if (detail.notice && window.dbShowAppNotice) window.dbShowAppNotice(detail.notice);
+      // A finger check taken from the open alarm clock (alarm_clock.js): the
+      // clock stays, with its answers, and only puts its light out; saving
+      // the check-in repaints everything after.
+      var finger = meter ? document.querySelector("dialog[open] [data-clock] [data-clock-finger]") : null;
+      if (finger) {
+        finger.dispatchEvent(new CustomEvent("dbFingerChecked", { bubbles: true }));
+        return;
+      }
       // The repaint replaces the pop-ups too: it waits for the fade-out.
       window.setTimeout(refresh, modal ? 220 : 0);
     }

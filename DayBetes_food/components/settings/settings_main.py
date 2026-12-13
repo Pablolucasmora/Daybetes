@@ -11,7 +11,7 @@ from DayBetes_food.components.injection_zone import (
     injection_zone_label,
     asset_busted,
 )
-from DayBetes_food.components.injection_meal import InjectionMealField
+from DayBetes_food.components.injection_meal import MEAL_NOT_READ, InjectionMealField
 from DayBetes_food.components.insulin_pen import pen_label
 from DayBetes_food.domain.constants import InjectionZone, InsulinType
 from DayBetes_food.domain.meal_type_schedule import (
@@ -116,7 +116,6 @@ def settings_main(current_user=None, morning_check_in: bool = True):
                 hx_target="#main_content",
                 hx_swap="innerHTML",
                 hx_push_url="true",
-                **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
             ),
             off_attribution(),
             ciqual_attribution(),
@@ -339,7 +338,9 @@ def _injection_pen_options(injection, open_pens, pens_by_id):
     return options
 
 
-def _injection_edit_modal(injection, open_pens, pens_by_id):
+def _injection_edit_modal(injection, open_pens, pens_by_id, meal_choice=MEAL_NOT_READ, *, deletable=False):
+    """`deletable`: with `Delete` next to `OK`, for the History, where the row
+    has no actions of its own (frontend §9.14)."""
     modal_id = f"settings_injection_edit_{injection.id}"
     local_dt = to_local(injection.shot_time)
     shot_hour = local_dt.strftime("%H:%M") if local_dt else ""
@@ -468,6 +469,7 @@ def _injection_edit_modal(injection, open_pens, pens_by_id):
                 event_id=injection.intake_event_id,
                 is_chosen=True,
                 type_without_pen=injection.insulin_type,
+                choice=meal_choice,
             ),
             Div(
                 Img(
@@ -486,6 +488,14 @@ def _injection_edit_modal(injection, open_pens, pens_by_id):
             # only on success, with `injectionUpdated` (static/js/insulin_pens.js).
             Div(id=f"settings_injection_error_{injection.id}"),
             Div(
+                Button(
+                    "Delete",
+                    type="button",
+                    cls="web_button px-3 py-2 text-sm text-danger",
+                    onclick=open_modal_js(f"settings_injection_delete_{injection.id}"),
+                )
+                if deletable
+                else None,
                 modal_confirm_button(
                     "OK",
                     cls="ml-auto",
@@ -555,9 +565,18 @@ def _injection_row(injection, pens_by_id):
     )
 
 
-def _injection_row_modals(injection, open_pens, pens_by_id):
+def _injection_row_modals(injection, open_pens, pens_by_id, meal_choice=MEAL_NOT_READ):
     return Div(
-        _injection_edit_modal(injection, open_pens, pens_by_id),
+        _injection_edit_modal(injection, open_pens, pens_by_id, meal_choice),
+        _injection_delete_modal(injection),
+    )
+
+
+def injection_edit_modals(injection, open_pens, pens_by_id, meal_choice=MEAL_NOT_READ):
+    """What GET /settings/injections/{id}/edit puts in a page's slot: the edit
+    pop-up, with `Delete`, and its confirmation; the slot opens the first."""
+    return Div(
+        _injection_edit_modal(injection, open_pens, pens_by_id, meal_choice, deletable=True),
         _injection_delete_modal(injection),
     )
 
@@ -573,9 +592,11 @@ def injections_settings_chunk(
     previous_day=None,
     open_pens=(),
     pens_by_id=None,
+    meal_choices=None,
 ):
     """`open_pens` feed the pen selector of each edit pop-up and `pens_by_id` has the
-    pen of each row, open or closed (frontend_conventions.md §9.9)."""
+    pen of each row, open or closed (frontend_conventions.md §9.9). `meal_choices`:
+    the Meal field of each row by id, read by the route."""
     pens_by_id = pens_by_id or {}
     if not rows and offset == 0:
         return Div(P("No injections found.", cls="text-sm text-gray-600"), cls="w-full")
@@ -592,7 +613,9 @@ def injections_settings_chunk(
             items.append(_injection_day_header(_format_injection_day(local_dt)))
             current_day = day_value
         items.append(_injection_row(injection, pens_by_id))
-        modals.append(_injection_row_modals(injection, open_pens, pens_by_id))
+        modals.append(_injection_row_modals(
+            injection, open_pens, pens_by_id, (meal_choices or {}).get(injection.id, MEAL_NOT_READ)
+        ))
 
     has_more = len(rows) >= page_size
     next_offset = offset + len(rows)

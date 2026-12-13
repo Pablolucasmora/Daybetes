@@ -10,6 +10,7 @@ plays the animation. The ids and the URLs follow components/study_log.py.
 """
 
 import json
+from dataclasses import dataclass
 from datetime import datetime
 
 from fasthtml.common import *
@@ -178,6 +179,23 @@ SENSOR_BRANDS_URL = "/log/sensor/brands"
 _FIELD_CLS = "web_input border border-white rounded-lg px-2 py-1 text-base w-full min-w-0"
 
 
+@dataclass(frozen=True)
+class SensorBrands:
+    """The applicator's brands as the route read them, and the one a new
+    sensor starts on: drawn with the pop-up, so it opens full."""
+
+    brands: tuple
+    new_id: int | None
+
+
+def sensor_brands_for(brands, current_sensor) -> SensorBrands:
+    """A new sensor starts on the brand of the one in place, or the first."""
+    new_id = current_sensor.brand.id if current_sensor and current_sensor.brand else None
+    if new_id is None and brands:
+        new_id = brands[0].id
+    return SensorBrands(tuple(brands), new_id)
+
+
 def sensor_brand_chips(brands, selected_id, *, managing=False, error=None):
     """The brands to choose from, as chips (a radio each), and `+`, which
     unfolds the way to add one or delete one (code §11.2.16). Swapped whole by
@@ -315,8 +333,9 @@ def _display(at: datetime, editing: bool):
     )
 
 
-def ApplicatorModal(modal_id: str, now_local: datetime, *, post_url: str, error_id: str, values=None, delete_modal_id=None):
-    """The applicator as a pop-up: a new sensor, or `values` to correct it."""
+def ApplicatorModal(modal_id: str, now_local: datetime, *, post_url: str, error_id: str, values=None, delete_modal_id=None, sensor_brands: SensorBrands | None = None):
+    """The applicator as a pop-up: a new sensor, or `values` to correct it.
+    `sensor_brands`: its brands, drawn with it; without them it asks for them."""
     editing = delete_modal_id is not None
     at = to_local(values.changed_at) if values else now_local
     arm = values.arm if values else None
@@ -333,14 +352,19 @@ def ApplicatorModal(modal_id: str, now_local: datetime, *, post_url: str, error_
         else None,
         cls="applicator_brand",
     )
-    # The brands come on their own (they are the same in every pop-up that
-    # has the applicator): GET /log/sensor/brands, with the one to choose.
-    brands = Div(
-        hx_get=f"{SENSOR_BRANDS_URL}?selected={(values.sensor_brand_id or 'none') if values else 'current'}",
-        hx_trigger="load",
-        hx_swap="outerHTML",
-        cls="applicator_brands",
-    )
+    # The brands come with the pop-up when its route read them; otherwise on
+    # their own: GET /log/sensor/brands, with the one to choose.
+    if sensor_brands is not None:
+        brands = sensor_brand_chips(
+            sensor_brands.brands, values.sensor_brand_id if values else sensor_brands.new_id
+        )
+    else:
+        brands = Div(
+            hx_get=f"{SENSOR_BRANDS_URL}?selected={(values.sensor_brand_id or 'none') if values else 'current'}",
+            hx_trigger="load",
+            hx_swap="outerHTML",
+            cls="applicator_brands",
+        )
     device = Div(
         _display(at, editing),
         brands,

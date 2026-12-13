@@ -1094,8 +1094,9 @@ html.composer-focused #floating_island * {
             0 1px 0 rgb(255 255 255 / 0.9);
     }
     .clock_display {
-        @apply relative flex items-center justify-between mx-auto;
-        width: 13rem;
+        @apply relative flex flex-col mx-auto;
+        gap: 0.35rem;
+        width: 15rem;
         padding: 0.55rem 0.9rem;
         border-radius: 0.9rem;
         color: white;
@@ -1313,6 +1314,327 @@ html.composer-focused #floating_island * {
     .clock_brand .meter_brand_logo {
         height: 1.1rem;
     }
+    /* The display's top line (time and morning) and its second line: why
+       WOKE came on and, on finger-check days, a drop that blinks like an
+       alarm set. */
+    .clock_display_top {
+        @apply flex items-center justify-between;
+    }
+    .clock_lcd_row {
+        @apply flex items-center justify-between;
+        min-height: 0.8rem;
+        font-size: 0.62rem;
+        color: white;
+    }
+    .clock_lcd_check {
+        @apply inline-flex items-center;
+        gap: 0.25rem;
+    }
+    .clock_drop {
+        width: 0.55rem;
+        height: 0.75rem;
+        fill: currentColor;
+    }
+    [data-checked] .clock_lcd_check {
+        opacity: 0.35;
+    }
+    /* The keys of the face: hard, raised, they sink when pressed. */
+    .clock_btn {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.6rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        line-height: 1;
+        padding: 0.5rem 0.6rem;
+        border-radius: 0.5rem;
+        color: var(--color-muted);
+        cursor: pointer;
+        background: linear-gradient(180deg, var(--color-surface), var(--color-control));
+        box-shadow: 0 2px 0 var(--color-line), 0 3px 5px rgb(43 38 34 / 0.12), inset 0 1px 0 white;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .clock_btn[aria-pressed="true"] {
+        color: white;
+        background: var(--color-ink);
+        box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.4);
+        transform: translateY(1px);
+    }
+    .clock_btn:focus-visible {
+        outline: 2px solid rgb(43 38 34 / 0.3);
+        outline-offset: 2px;
+    }
+    .clock_btn:disabled {
+        cursor: default;
+        opacity: 0.75;
+    }
+    .clock_chip {
+        padding: 0.42rem 0.5rem;
+        font-size: 0.56rem;
+    }
+    .clock_ghost {
+        background: transparent;
+        box-shadow: inset 0 0 0 1.5px var(--color-line);
+    }
+    .clock_ghost[aria-expanded="true"] {
+        color: var(--color-ink);
+        box-shadow: inset 0 0 0 1.5px var(--color-ink);
+    }
+    .clock_seg {
+        @apply flex;
+        gap: 0.3rem;
+    }
+    .clock_seg_tight {
+        gap: 0.22rem;
+    }
+    .clock_seg_tight .clock_chip {
+        padding: 0.42rem 0.38rem;
+    }
+    .clock_chips {
+        @apply flex flex-wrap justify-center;
+        gap: 0.35rem;
+    }
+    .clock_tag {
+        font-size: 0.5rem;
+        letter-spacing: 0.08em;
+        opacity: 0.7;
+    }
+    .clock_hint {
+        font-size: 0.62rem;
+        line-height: 1.2;
+        color: var(--color-muted);
+    }
+    .clock_center {
+        @apply text-center;
+    }
+    .clock_center_row {
+        @apply flex justify-center;
+    }
+    /* The day row: WOKE, and the day question (or what stayed open) on the right. */
+    .clock_dayrow {
+        align-items: flex-start;
+    }
+    .clock_woke {
+        margin-top: 1rem;
+    }
+    .clock_daywrap {
+        @apply flex flex-col items-end;
+        gap: 0.7rem;
+    }
+    .clock_dayq {
+        @apply flex flex-col items-end;
+        gap: 0.4rem;
+    }
+    .clock_dayq .clock_hint {
+        @apply text-right;
+    }
+    .clock_dayq .clock_seg > .clock_btn:not(.clock_chip) {
+        min-width: 2.2rem;
+    }
+    /* A part that unfolds under what asked for it. Closed it takes no room:
+       the padding is on the child, never on the grid item. */
+    .clock_drawer {
+        display: grid;
+        grid-template-rows: 0fr;
+        opacity: 0;
+        margin-top: -0.85rem;
+    }
+    .clock_drawer[data-open] {
+        grid-template-rows: 1fr;
+        opacity: 1;
+        margin-top: 0;
+    }
+    .clock_drawer_in {
+        min-height: 0;
+        overflow: hidden;
+    }
+    .clock_drawer_body {
+        @apply flex flex-col items-center;
+        gap: 0.5rem;
+    }
+    .clock_drawer .clock_drawer {
+        margin-top: -0.5rem;
+    }
+    .clock_drawer .clock_drawer[data-open] {
+        margin-top: 0;
+    }
+    /* A follow-up question: a sunk tray under the keys. */
+    .clock_box {
+        @apply flex flex-col items-center;
+        gap: 0.45rem;
+        margin: 0.1rem 0 0.15rem;
+        padding: 0.45rem 0.5rem 0.5rem;
+        border-radius: 0.9rem;
+        background: color-mix(in srgb, var(--color-control) 55%, transparent);
+        box-shadow: inset 0 1px 3px rgb(80 60 40 / 0.14);
+    }
+    .clock_groups {
+        @apply flex flex-col self-stretch;
+        gap: 0.4rem;
+    }
+    .clock_group {
+        @apply grid items-center self-stretch;
+        grid-template-columns: 4.6rem 1fr;
+        gap: 0.4rem;
+    }
+    .clock_group_label {
+        @apply text-right;
+        font-size: 0.52rem;
+    }
+    .clock_group .clock_chips {
+        justify-content: flex-start;
+    }
+    .clock_stepper {
+        @apply flex flex-col items-center;
+        gap: 0.4rem;
+    }
+    .clock_stepper_row {
+        @apply flex items-center;
+        gap: 0.35rem;
+    }
+    .clock_step {
+        width: 1.9rem;
+        padding: 0.4rem 0;
+        font-size: 0.8rem;
+    }
+    .clock_minilcd {
+        @apply text-center;
+        min-width: 4.2rem;
+        padding: 0.42rem 0.5rem;
+        border-radius: 0.5rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.7rem;
+        color: white;
+        background: radial-gradient(ellipse at 50% 45%, rgb(43 38 34 / 0.94), rgb(43 38 34 / 0.84));
+        box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.35);
+    }
+    .clock_minilcd[data-empty] {
+        color: rgb(255 255 255 / 0.4);
+    }
+    /* Something else: the field and its list, floating over what is under
+       it while the field is in use, as in the Food forms (§9.1). */
+    .clock_search {
+        @apply relative flex flex-col self-stretch;
+    }
+    .clock_results {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 100%;
+        margin-top: 0.25rem;
+        z-index: 30;
+        max-height: 11rem;
+        overscroll-behavior: contain;
+    }
+    /* A drawer once unfolded stops clipping, so that list can float out. */
+    .clock_drawer[data-settled] > .clock_drawer_in {
+        overflow: visible;
+    }
+    /* What was picked in the search field, under it. */
+    .clock_picked:empty {
+        display: none;
+    }
+    .clock_input {
+        @apply flex-1 min-w-0 outline-none;
+        font-size: 16px; /* no zoom on iOS (§2) */
+        padding: 0.3rem 0.55rem;
+        border-radius: 0.6rem;
+        color: var(--color-ink);
+        background: var(--color-surface);
+        box-shadow: inset 0 1px 3px rgb(80 60 40 / 0.2);
+    }
+    .clock_input::placeholder {
+        font-size: 0.8rem;
+    }
+    /* LOGGED: a knob that turns a sixth of a turn with each tap. */
+    .clock_knob_wrap {
+        @apply flex flex-col items-center;
+        gap: 0.3rem;
+    }
+    .clock_knob {
+        @apply relative cursor-pointer;
+        width: 5.2rem;
+        height: 9rem;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .clock_knob_cap {
+        @apply absolute rounded-full;
+        left: 50%;
+        top: 50%;
+        width: 2.7rem;
+        height: 2.7rem;
+        margin: -1.35rem 0 0 -1.35rem;
+        background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--color-ink) 55%, white), var(--color-ink) 70%);
+        box-shadow:
+            0 3px 6px rgb(43 38 34 / 0.4),
+            inset 0 1px 0 rgb(255 255 255 / 0.3),
+            0 0 0 0.3rem color-mix(in srgb, var(--color-ink) 12%, var(--color-control));
+        transform: rotate(var(--rot, -90deg));
+    }
+    .clock_knob:not([data-touched]) .clock_knob_cap {
+        opacity: 0.4;
+    }
+    .clock_knob:focus-visible .clock_knob_cap {
+        outline: 2px solid rgb(43 38 34 / 0.3);
+        outline-offset: 4px;
+    }
+    .clock_knob_pointer {
+        @apply absolute;
+        left: 50%;
+        top: 0.25rem;
+        width: 0.2rem;
+        height: 0.8rem;
+        margin-left: -0.1rem;
+        border-radius: 0.1rem;
+        background: white;
+    }
+    .clock_knob_mark {
+        @apply absolute;
+        left: 50%;
+        top: 50%;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.5rem;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        color: var(--color-muted);
+        transform: translate(-50%, -50%) rotate(calc(-90deg + var(--i) * 60deg)) translateY(-2.5rem) rotate(calc(90deg - var(--i) * 60deg));
+    }
+    .clock_knob_mark[data-on] {
+        color: var(--color-ink);
+    }
+    /* FINGER CHECK: a key with a pilot light, lit while the check is due. */
+    .clock_finger {
+        @apply inline-flex items-center;
+        gap: 0.35rem;
+        padding: 0.5rem 0.6rem;
+        color: var(--color-ink);
+    }
+    .clock_finger .clock_drop {
+        width: 0.6rem;
+        height: 0.8rem;
+    }
+    .clock_led {
+        @apply rounded-full;
+        width: 0.4rem;
+        height: 0.4rem;
+        background: var(--color-blood);
+        box-shadow: 0 0 5px var(--color-blood);
+    }
+    .clock_finger[aria-pressed="true"] .clock_led {
+        background: color-mix(in srgb, var(--color-ink) 25%, white);
+        box-shadow: none;
+    }
+    @keyframes clock_blink {
+        50% { opacity: 0.25; }
+    }
+    @keyframes clock_in {
+        from { opacity: 0; transform: translateY(-4px); }
+        to { opacity: 1; transform: none; }
+    }
+    @keyframes clock_pop {
+        0% { transform: scale(0.6); opacity: 0; }
+        70% { transform: scale(1.06); }
+        100% { transform: none; opacity: 1; }
+    }
     .clock_leg {
         @apply absolute block;
         z-index: 0;
@@ -1356,8 +1678,22 @@ html.composer-focused #floating_island * {
         .clock_switch_knob {
             transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
         }
-        .clock_note {
+        .clock_note,
+        .clock_drawer {
             transition: grid-template-rows 220ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 220ms ease, margin-top 220ms ease;
+        }
+        .clock_drawer[data-open] .clock_box {
+            animation: clock_in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        .clock_knob_cap {
+            transition: transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        .clock_chip[data-new] {
+            animation: clock_pop 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        .clock_sheet:not([data-checked]) .clock_lcd_check,
+        .clock_finger:not([aria-pressed="true"]) .clock_led {
+            animation: clock_blink 1.4s steps(1) infinite;
         }
     }
     /* The weight in the history (§9.14): a quiet row over the macros, and its
@@ -2095,10 +2431,9 @@ html.composer-focused #floating_island * {
     to { transform: none; }
 }
 /* The cart rises from the bottom (frontend_conventions.md §10 and §14,
-   static/js/cart_button.js): the cart's container (#cart_body) has a
-   view-transition name of its own and comes up from the bottom at its real
-   size, passing behind the island, while the page left gives way to the
-   cart's background. Leaving the cart is the same backwards. */
+   static/js/cart_button.js): the cart's container (#cart_body) comes up
+   from the bottom at its real size, in the real page and so under the
+   island, while the page left fades away. Leaving, it sinks first. */
 @keyframes db-cart-rise {
     from { transform: translateY(100vh); }
 }
@@ -2107,9 +2442,6 @@ html.composer-focused #floating_island * {
 }
 @keyframes db-cart-fade-out {
     to { opacity: 0; }
-}
-@keyframes db-cart-fade-in {
-    from { opacity: 0; }
 }
 
 /* The assistant is thinking (frontend_conventions.md §9.11): three dots that
@@ -2193,42 +2525,25 @@ html.composer-focused #floating_island * {
     #main_content[data-swipe="prev"] > * {
         animation: db-slide-from-left 260ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
     }
-    /* The cart reached from its button: the page left and the cart's
-       background crossfade at the start, while the container rises from the
-       bottom at its real size. Its own entry is this, so its rise is off. */
-    html[data-vt="cart"]::view-transition-old(root) {
+    /* The cart reached from its button: a copy of the page left fades away
+       in a layer of its own (cart_button.js), over the cart's page and under
+       the island, so the island keeps its live glass, while the container
+       rises. Nothing in the copy plays its entry again. */
+    .db_cart_leaving {
+        z-index: 40;
+        pointer-events: none;
         animation: db-cart-fade-out 220ms ease-out both;
     }
-    html[data-vt="cart"]::view-transition-new(root) {
-        animation: db-cart-fade-in 220ms ease-out both;
+    .db_cart_leaving * {
+        animation: none !important;
     }
-    /* The island stays above everything: the cart's picture has a hole the
-       island's shape (cart_button.js, --db-cart-clip). */
-    html[data-vt="cart"]::view-transition-group(cart-sheet),
-    html[data-vt="cart-out"]::view-transition-group(cart-sheet) {
-        clip-path: var(--db-cart-clip, none);
-    }
-    html[data-vt="cart"]::view-transition-new(cart-sheet) {
+    html[data-cart-rise] #cart_body {
         animation: db-cart-rise 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
     }
-    /* Leaving the cart: the same backwards. */
-    html[data-vt="cart-out"]::view-transition-old(cart-sheet) {
+    /* Leaving the cart: the container sinks, and the page reached comes
+       when it has gone. */
+    html[data-cart-sink] #cart_body {
         animation: db-cart-sink 480ms cubic-bezier(0.5, 0, 0.75, 0) both;
-    }
-    html[data-vt="cart-out"]::view-transition-old(root) {
-        animation: db-cart-fade-out 220ms ease-in 260ms both;
-    }
-    html[data-vt="cart-out"]::view-transition-new(root) {
-        animation: db-cart-fade-in 220ms ease-in 260ms both;
-    }
-    /* The cart button waits, hidden, while the cart sinks, and fades in
-       once it has gone (cart_button.js), so it never shows over the cart. */
-    html[data-cart-wait] #cart_button {
-        opacity: 0;
-        transition: none;
-    }
-    html[data-vt="cart-out"] #cart_button {
-        transition-duration: 220ms;
     }
     #main_content[data-enter="cart"] > * {
         animation: none;
@@ -2260,9 +2575,20 @@ html.composer-focused #floating_island * {
     [data-stagger="true"] > :nth-child(6) { animation-delay: 200ms; }
     [data-stagger="true"] > :nth-child(n+7) { animation-delay: 240ms; }
 
-    /* What a folded section shows when it opens. */
-    details[open] > :not(summary) {
+    /* What a folded section shows when the user opens it (entry_motion.js):
+       not when its card is repainted already open. */
+    details[data-opening][open] > :not(summary) {
         animation: db-rise-in 200ms ease-out backwards;
+    }
+
+    /* A repaint is not an arrival (§10, entry_motion.js): the rows of a list
+       that is searched, filtered or reloaded, and the blocks a page repaints
+       on their own (a recipe's summary), show at once. */
+    #food-list[data-repainted] > *,
+    #food-list > [data-repainted],
+    [data-stagger="true"][data-repainted] > *,
+    [data-stagger="true"] > [data-repainted] {
+        animation: none;
     }
 
     /* The pop-up card grows in with its dimmed layer (components/modal.py). */

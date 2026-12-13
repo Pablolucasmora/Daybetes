@@ -204,13 +204,19 @@ def _food_list_content(connection, view: FoodView, recipe_meal_types, *, search:
     ):
         query = urlencode({"search": clean_search, "filter": view.filter, "own_empty": "" if entries else "1"})
         off_nodes = [
+            # Said while it is on its way, so the results do not appear out
+            # of nothing below the user's own; they come in as they arrive
+            # (entry_motion.js), not as a repaint.
             Div(
+                "Searching other sources…",
                 id="food_other_sources",
                 hx_get=f"/food/list/sources?{query}",
                 hx_trigger="load",
                 hx_swap="outerHTML",
                 data_skip_page_loading="true",
-                cls="hidden",
+                data_arrives="true",
+                role="status",
+                cls="md:w-md lg:w-md w-xs mt-2 py-2 text-xs text-gray-500 motion-safe:animate-pulse",
             )
         ]
 

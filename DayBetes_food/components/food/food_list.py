@@ -307,6 +307,7 @@ def _mode_tabs(group: str, tabs: tuple[tuple[str, str], ...], *, selected_value:
                     ),
                     hx_get="/food/list",
                     hx_target="#food-list",
+                    data_arrives="true",  # new rows enter (entry_motion.js)
                     hx_swap="innerHTML",
                     hx_include=_FOOD_LIST_INCLUDE,
                     **{
@@ -387,6 +388,7 @@ def ReviewBanner(view: FoodView, review_count: int):
         data_skip_page_loading="true",
         hx_get="/food/list",
         hx_target="#food-list",
+        data_arrives="true",  # new rows enter (entry_motion.js)
         hx_swap="innerHTML",
         hx_include=_FOOD_LIST_INCLUDE,
         **{
@@ -434,6 +436,7 @@ def Filters(view: FoodView = FoodView()):
                 data_skip_page_loading="true",
                 hx_get="/food/list",
                 hx_target="#food-list",
+                data_arrives="true",  # new rows enter (entry_motion.js)
                 hx_swap="innerHTML",
                 hx_include=_FOOD_LIST_INCLUDE,
                 **{
@@ -577,6 +580,7 @@ def FoodFiltersModal():
                     "Confirm",
                     hx_get="/food/list",
                     hx_target="#food-list",
+                    data_arrives="true",  # new rows enter (entry_motion.js)
                     hx_swap="innerHTML",
                     hx_include=(
                         "#food_search_input, #food_filter, #food_search_mode, #food_food_mode, "
@@ -617,6 +621,7 @@ def _search_box(view: FoodView):
             """,
             hx_get="/food/list",
             hx_target="#food-list",
+            data_arrives="true",  # new rows enter (entry_motion.js)
             hx_trigger="input changed delay:300ms",
             # A newer search drops the one still running.
             hx_sync="this:replace",
@@ -716,7 +721,6 @@ def QuickCreateButtons(center=None):
                         hx_target="#main_content",
                         hx_swap="innerHTML",
                         hx_push_url="true",
-                        **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
                     ),
                     Button(
                         Div(
@@ -927,7 +931,6 @@ def FoodCard(food, open_url: str | None = None):
         hx_trigger="click[!event.target.closest('[data-no-open]')]",
         # Fetched while the finger rests on it (frontend_conventions.md §12).
         data_preload="true",
-        **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
         # Long press or right click: actions pop-up (§9.3.1, static/js/food_actions.js).
         data_food_actions="true",
         cls="web_container food_entry rounded-2xl flex items-center justify-between cursor-pointer",
@@ -956,7 +959,6 @@ def _external_food_card(name, subtitle, carbs, fats, proteins, form_query, direc
             cls="flex flex-col min-w-0",
         ),
         **open_attrs,
-        **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
         cls="web_container food_entry rounded-2xl flex items-center justify-between cursor-pointer",
     )
 

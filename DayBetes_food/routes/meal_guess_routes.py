@@ -80,8 +80,8 @@ def _write(request: Request, action, modal: str | None = None):
 def setup_meal_guess_routes(rt):
     @rt("/history/guess/reminder")
     def get(request: Request):
-        """The line of the home page: asked for by the page once it is there, and
-        again after an import."""
+        """The line of the home page, asked for again after an import (the
+        page draws it with itself)."""
         user_id = get_current_user_id()
         if not user_id:
             return app_error_response(request, AuthenticationError, "Your session has expired.")
@@ -118,6 +118,8 @@ def setup_meal_guess_routes(rt):
 
     @rt("/history/guess/day")
     def post(request: Request, day: str = "", odd: str = "", skip: str = ""):
+        # `odd` stays for marks made before 2026-12-13: the card no longer asks it,
+        # the morning check-in does (frontend §9.26).
         def action(connection, user_id):
             if not odd and not skip:
                 raise ValidationError("Nothing to change.")
@@ -128,7 +130,9 @@ def setup_meal_guess_routes(rt):
                 odd=_parse_yes_no(odd) if odd else None,
                 skipped=_parse_yes_no(skip) if skip else None,
             )
-            return "Day skipped" if skip == "yes" else None
+            if skip == "yes":
+                return "Day skipped"
+            return "Asking again" if skip == "no" else None
 
         return _write(request, action)
 

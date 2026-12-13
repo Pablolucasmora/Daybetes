@@ -1650,6 +1650,7 @@ def _search_load_more_node(
             hx_target="this",
             hx_disabled_elt="this",
             data_skip_page_loading="true",
+            data_arrives="true",
             cls="web_button rounded-full px-4 py-1.5 mt-1 text-xs font-semibold text-muted",
         )
     return Div(
@@ -1659,6 +1660,7 @@ def _search_load_more_node(
         hx_swap="outerHTML",
         hx_target="this",
         data_skip_page_loading="true",
+        data_arrives="true",
         cls="w-full text-center text-xs text-gray-500 py-2",
     )
 

@@ -95,7 +95,6 @@ def _diabot_item():
             transition-shadow duration-300 ease-in-out
         """,
         data_nav_item="assistant",
-        **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
     )
 
 
@@ -110,17 +109,6 @@ def ReviewDot(count: int):
 
 
 def FloatingIsland():
-    show_cart_js = """
-        var b = document.querySelector('#cart_button');
-        if(!b) return;
-        b.style.visibility = '';
-        b.style.opacity = '';
-        b.style.pointerEvents = '';
-        b.classList.remove('invisible','opacity-0','pointer-events-none');
-        requestAnimationFrame(function(){ b.classList.add('opacity-100'); });
-    """
-    scroll_top_js = "window.scrollTo({ top: 0, behavior: 'auto' });"
-
     return Div(
         # With DiaBot the island bulges around it, in one glass with no seam
         # (frontend_conventions.md §9.11; .island_* in input.css): its shadow,
@@ -150,11 +138,11 @@ def FloatingIsland():
                     opacity-0
                 """,
             ),
-            BlockIsland("Menu", icon="/images/ui/menu.svg", value="menu", hx_get="/menu", data_preload="true", hx_target="#main_content", hx_swap="innerHTML", hx_push_url="true", **{"hx-on:click": show_cart_js}),
-            BlockIsland("History", icon="/images/ui/stats.svg", value="history", hx_get="/history", data_preload="true", hx_target="#main_content", hx_push_url="true", **{"hx-on:click": scroll_top_js}),
+            BlockIsland("Menu", icon="/images/ui/menu.svg", value="menu", hx_get="/menu", data_preload="true", hx_target="#main_content", hx_swap="innerHTML", hx_push_url="true"),
+            BlockIsland("History", icon="/images/ui/stats.svg", value="history", hx_get="/history", data_preload="true", hx_target="#main_content", hx_push_url="true"),
             DiaBotIsland() if ASSISTANT_ENABLED else "",
             Div(
-                BlockIsland("Food", icon="/images/ui/food.svg", value="food", hx_get="/food", data_preload="true", hx_target="#main_content", hx_push_url="true", **{"hx-on:click": show_cart_js}),
+                BlockIsland("Food", icon="/images/ui/food.svg", value="food", hx_get="/food", data_preload="true", hx_target="#main_content", hx_push_url="true"),
                 # Asked for apart: render_page never reads the database (§1.4).
                 Div(
                     id="island_review_dot",
@@ -162,11 +150,19 @@ def FloatingIsland():
                     hx_trigger="load, dbReviewChanged from:body",
                     hx_swap="innerHTML",
                     data_skip_page_loading="true",
+                    # Kept in this browser, so a reload draws it at once.
+                    hx_on__after_swap="try{localStorage.setItem('db_review_dot',this.innerHTML)}catch(e){}",
                     cls="absolute top-1.5 right-3 md:right-5 z-20 pointer-events-none",
+                ),
+                # The dot this browser saw last, before the first paint (§9.3);
+                # the request above corrects it if it changed.
+                Script(
+                    "try{var d=localStorage.getItem('db_review_dot');"
+                    "if(d)document.getElementById('island_review_dot').innerHTML=d;}catch(e){}"
                 ),
                 cls="relative",
             ),
-            BlockIsland("Settings", icon="/images/ui/settings.svg", value="settings", hx_get="/settings", data_preload="true", hx_target="#main_content", hx_push_url="true", **{"hx-on:click": scroll_top_js}),
+            BlockIsland("Settings", icon="/images/ui/settings.svg", value="settings", hx_get="/settings", data_preload="true", hx_target="#main_content", hx_push_url="true"),
             cls="""
                 relative
                 flex items-center justify-center
@@ -227,8 +223,8 @@ def Cart(display=True):
     """The floating cart button (frontend_conventions.md §14): a pill with
     what is in the cart. Its text is refreshed after every save (dbDataChanged,
     preload.js) and whenever it shows again (dbCartShown, cart_button.js); the
-    cart's container rises from the bottom and sinks when the cart is left (a
-    view transition, §10)."""
+    cart's container rises from the bottom and sinks when the cart is left
+    (cart_button.js, §10)."""
     base_classes = """
         fixed bottom-32 md:bottom-35
         right-4 md:right-auto md:left-1/2 md:translate-x-29
@@ -260,16 +256,21 @@ def Cart(display=True):
             cls="truncate",
         ),
         # The last text this browser saw, written before the first paint so a
-        # reload does not show "Cart" first (cart_button.js keeps it, §14).
+        # reload does not show "Cart" first; and hidden at once if the quick
+        # mode hid it last time, so it does not flash (cart_button.js keeps
+        # both, §14).
         Script(
             "try{var t=localStorage.getItem('db_cart_text');"
-            "if(t)document.getElementById('cart_summary').innerHTML=t;}catch(e){}"
+            "if(t)document.getElementById('cart_summary').innerHTML=t;"
+            "if(localStorage.getItem('db_cart_quick_hidden')==='1')"
+            "document.getElementById('cart_button').classList.add('invisible','opacity-0','pointer-events-none');"
+            "}catch(e){}"
         ),
         cls=base_classes,
         id="cart_button",
         role="button",
         hx_get="/cart",
         hx_target="#main_content",
-        hx_swap="innerHTML transition:true",
+        hx_swap="innerHTML",
         hx_push_url="true",
     )
