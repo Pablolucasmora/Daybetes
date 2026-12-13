@@ -862,7 +862,7 @@ def study_log_page(
             Button("Back", type="button", cls="web_button self-start px-3 py-1.5 text-sm", onclick=back_js("/menu")),
             cls="w-full flex justify-start",
         ),
-        H1("Study log", cls="text-xl font-bold"),
+        H1("All logs", cls="text-xl font-bold"),
         P(f"What the app does not get from the sensor or the watch. Last {days} days.", cls="text-sm text-gray-600 text-center"),
         Div(
             study_log_body(rows, open_periods, now_local, suggestions, today_daily, current_sensor),
@@ -920,30 +920,40 @@ def glucometer_log_page(rows, now_local: datetime, days: int):
     )
 
 
-def menu_study_block(now_local: datetime, today_daily=None, current_sensor=None):
-    """The menu's `Study` block, at the top: the glucometer, the morning check-in,
+def menu_study_block(now_local: datetime, today_daily=None, current_sensor=None, *, morning_check_in: bool = True):
+    """The menu's `My day` block, at the top: the glucometer, the morning check-in,
     the sensor with the days it has left, the scale, and the way to the rest. From 6:00,
     while this morning's check-in is missing, it opens by itself once a day
-    (static/js/study_log.js)."""
+    (static/js/study_log.js). With the check-in turned off (`morning_check_in`,
+    frontend §9.18) it has no button, does not open and has no pop-up."""
     check_in_done = today_daily is not None
     auto = (
         {"data_check_in_auto": new_modal_id(StudyLogKind.DAILY), "data_check_in_day": now_local.date().isoformat()}
-        if check_in_due(now_local, check_in_done)
+        if morning_check_in and check_in_due(now_local, check_in_done)
         else {}
     )
     small_cls = "web_button w-full py-2.5 text-sm font-medium flex flex-col items-center gap-0.5"
+    glucometer = _add_button(StudyLogKind.GLUCOMETER, hint=Span("finger prick", cls="text-[11px] text-gray-500 font-normal"))
+    if not morning_check_in:
+        # Alone in its row, the meter takes the whole width.
+        glucometer = Div(glucometer, cls="col-span-2")
+    kinds = (StudyLogKind.GLUCOMETER, StudyLogKind.DAILY, StudyLogKind.SENSOR, StudyLogKind.WEIGHT)
+    if not morning_check_in:
+        kinds = tuple(kind for kind in kinds if kind is not StudyLogKind.DAILY)
     return (
         Div(
-            P("Study", cls="web_section_label px-1"),
+            P("My day", cls="web_section_label px-1"),
             Div(
-                _add_button(StudyLogKind.GLUCOMETER, hint=Span("finger prick", cls="text-[11px] text-gray-500 font-normal")),
+                glucometer,
                 Button(
                     Span("Check-in" + (" ✓" if check_in_done else "")),
                     Span("done today" if check_in_done else "this morning", cls="text-[11px] text-gray-500 font-normal"),
                     type="button",
                     cls="web_button w-full py-3 text-sm font-medium flex flex-col items-center gap-1",
                     onclick=open_modal_js(new_modal_id(StudyLogKind.DAILY)),
-                ),
+                )
+                if morning_check_in
+                else None,
                 Button(
                     Span("Weight"),
                     Span("on the scale", cls="text-[11px] text-gray-500 font-normal"),
@@ -966,9 +976,7 @@ def menu_study_block(now_local: datetime, today_daily=None, current_sensor=None)
             **auto,
         ),
         Div(
-            *_new_modals(
-                now_local, None, today_daily, kinds=(StudyLogKind.GLUCOMETER, StudyLogKind.DAILY, StudyLogKind.SENSOR, StudyLogKind.WEIGHT)
-            ),
+            *_new_modals(now_local, None, today_daily, kinds=kinds),
             SensorHistoryModal(),
             _modal_slot(),
         ),

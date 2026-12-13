@@ -12,7 +12,8 @@
 //
 // The server keeps a preloaded response 10 s in the browser cache, varying on
 // `X-Data-Version` (main.py). That number goes up after every successful save,
-// so a page preloaded before a change is never shown after it.
+// so a page preloaded before a change is never shown after it. Each rise is
+// also told to the page as `dbDataChanged`.
 (function () {
   if (window.__dbPreload) return;
   window.__dbPreload = true;
@@ -90,6 +91,11 @@
   document.addEventListener("htmx:afterRequest", function (event) {
     var detail = event.detail || {};
     var verb = String((detail.requestConfig && detail.requestConfig.verb) || "get").toLowerCase();
-    if (verb !== "get" && detail.successful) dataVersion += 1;
+    if (verb !== "get" && detail.successful) {
+      dataVersion += 1;
+      // Whatever shows a summary of the data listens for it: the cart
+      // button's text (frontend_conventions.md §14).
+      document.body.dispatchEvent(new CustomEvent("dbDataChanged"));
+    }
   });
 })();

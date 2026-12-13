@@ -1265,9 +1265,9 @@ def FoodDetailPage(
                     cls="flex items-center gap-2",
                 ),
                 Div(
-                    Span("To plate", cls="text-xs text-gray-600"),
+                    Span("On your plate", cls="text-xs text-gray-600"),
                     Label(
-                        "Amount to plate",
+                        "Amount on your plate",
                         **{"for": plate_value_id},
                         style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;",
                     ),
@@ -1277,7 +1277,7 @@ def FoodDetailPage(
                         name="plate_value",
                         inputmode="decimal",
                         value="100",
-                        aria_label="Amount to plate",
+                        aria_label="Amount on your plate",
                         cls="web_input bg-white/60 rounded-lg border border-gray-300 px-2 py-1 w-16 md:w-20 text-base",
                         oninput=f"dbFoodDetailPlateRefresh('{root_id}')",
                         onchange=f"dbFoodDetailPlateRefresh('{root_id}')",
@@ -1287,7 +1287,7 @@ def FoodDetailPage(
                         "%",
                         type="button",
                         id=plate_unit_btn_id,
-                        aria_label="Toggle to plate unit",
+                        aria_label="Switch between % and grams",
                         onclick=f"dbFoodDetailTogglePlateUnit('{root_id}')",
                         cls="""
                             web_button px-2 py-1 text-sm min-w-10
@@ -1320,16 +1320,18 @@ def FoodDetailPage(
                 if recipe_mode
                 else None,
                 P(
-                    f"Total amount (plate amount): {default_amount:.1f} ({default_amount:.1f}) {base_unit}",
+                    f"You eat {default_amount:.1f} of {default_amount:.1f} {base_unit}",
                     id=plate_equivalent_id,
                     data_detail_plate_equivalent="true",
                     cls="text-xs text-gray-600",
                 ),
                 P(
-                    f"Will be saved: {0.0:.1f} {base_unit}",
+                    f"Left over: {0.0:.1f} {base_unit}",
                     id=leftovers_id,
                     data_detail_leftovers="true",
                     cls="text-xs text-gray-600",
+                    # Only with something left over (food_detail.js), like where it goes.
+                    style="display:none;",
                 ),
                 # Where the rest goes, and in how many equal containers (frontend
                 # §9.4, measurement §4.8.5); food_detail.js shows it with a rest.

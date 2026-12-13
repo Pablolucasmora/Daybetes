@@ -16,6 +16,7 @@ This package contains all route setup functions for different modules:
 - study_log_routes: Study logs (glucometer, check-in, context, periods…)
 - shortcut_routes: The iPhone shortcut that logs a gel or a drink (token, no session)
 - undo_routes: Undo the last change that can be undone, and its middleware
+- welcome_routes: The welcome of a new account
 """
 
 from .assistant_routes import setup_assistant_routes
@@ -33,8 +34,10 @@ from .fitness_routes import setup_fitness_routes
 from .meal_guess_routes import setup_meal_guess_routes
 from .study_log_routes import setup_study_log_routes
 from .undo_routes import setup_undo_routes
+from .welcome_routes import setup_welcome_routes
 
 __all__ = [
+    'setup_welcome_routes',
     'setup_glucose_routes',
     'setup_fitness_routes',
     'setup_meal_guess_routes',

@@ -15,10 +15,15 @@ from DayBetes_food.components.food.tags import system_tag_for_label
 from DayBetes_food.components.guide import GuideModalBody, GuidePage
 from DayBetes_food.domain.guide import guide_topics_for
 from DayBetes_food.components.settings.logging_settings import logging_settings_block
+from DayBetes_food.components.settings.my_day_settings import MORNING_CHECK_IN_URL, morning_check_in_row
+from DayBetes_food.components.settings.onboarding_settings import FOOD_REVIEW_URL, INSULIN_METHOD_URL, onboarding_settings_block
 from DayBetes_food.components.settings.tags_settings import tag_settings_row, tags_settings_list, tags_settings_page
 from DayBetes_food.components.ui import render_page, render_fragment
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import (
+    get_onboarding,
+    set_food_review,
+    set_insulin_method,
     create_tag,
     delete_tag,
     get_tag,
@@ -37,6 +42,8 @@ from DayBetes_food.database.queries import (
     get_meal_type_schedule,
     set_logging_prefs,
     set_auto_insulin_min_carbs,
+    get_morning_check_in,
+    set_morning_check_in,
     upsert_meal_type_window,
     delete_meal_type_window,
 )
@@ -47,7 +54,8 @@ from DayBetes_food.domain.insulin import (
     parse_insulin_units,
     parse_shot_local,
 )
-from DayBetes_food.domain.constants import LoggingField, LoggingMode, LoggingPreset
+from DayBetes_food.domain.constants import InsulinMethod, LoggingField, LoggingMode, LoggingPreset
+from DayBetes_food.domain.onboarding import parse_yes_no, reviews_new_foods
 from DayBetes_food.domain.logging_fields import FIELD_GROUP, LoggingPrefs, prefs_for_preset, prefs_with_field
 from DayBetes_food.domain.meal_type_schedule import (
     AUTO_ASSIGNABLE_MEAL_TYPES,
@@ -103,7 +111,33 @@ from DayBetes_food.services.shortcut import new_shortcut_token
 def setup_settings_routes(rt):
     @rt("/settings")
     def get(req):
-        return render_page(req, settings_main(current_user=req.state.user), show_cart=True)
+        user_id = get_current_user_id()
+        morning_check_in = True
+        if user_id:
+            with get_connection() as connection:
+                morning_check_in = get_morning_check_in(connection, int(user_id))
+        return render_page(req, settings_main(current_user=req.state.user, morning_check_in=morning_check_in), show_cart=True)
+
+    @rt(MORNING_CHECK_IN_URL)
+    def post(req: Request, enabled: str = "", modal: str = ""):
+        """The morning check-in on or off (frontend §9.18). From Settings the
+        answer is the row read again; from the alarm clock's `Don't ask me
+        again` (`modal`), `studyLogChanged` closes the clock and repaints the
+        page, as a saved log does."""
+        if req.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(req, AuthenticationError, _NO_SESSION)
+        if enabled not in ("true", "false"):
+            return app_error_response(req, ValidationError, "Choose on or off.")
+        with get_connection() as connection:
+            set_morning_check_in(connection, int(user_id), enabled == "true")
+            stored = get_morning_check_in(connection, int(user_id))
+        if modal:
+            notice = "No more check-ins. Settings brings them back."
+            return HTMLResponse("", headers={"HX-Trigger": json.dumps({"studyLogChanged": {"modal": modal, "notice": notice}})})
+        return render_fragment(morning_check_in_row(stored))
 
     # Guide of the data-quality fields (frontend_conventions.md §9.12).
 
@@ -270,7 +304,41 @@ def setup_settings_routes(rt):
             min_carbs = get_auto_insulin_min_carbs(connection, int(user_id))
             overrides = get_meal_type_schedule(connection, int(user_id))
             logging_prefs = get_logging_prefs(connection, int(user_id))
-        return render_page(req, meals_settings_page(min_carbs, overrides, logging_prefs), show_cart=False)
+            onboarding = get_onboarding(connection, int(user_id))
+        return render_page(req, meals_settings_page(min_carbs, overrides, logging_prefs, onboarding), show_cart=False)
+
+    def _save_onboarding(req: Request, save):
+        """Shared by the two rows of what the welcome asked (frontend §9.28):
+        `save(connection, user_id)` writes, or raises ValidationError."""
+        if req.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(req, AuthenticationError, _NO_SESSION)
+        with get_connection() as connection:
+            try:
+                save(connection, int(user_id))
+            except ValidationError as error:
+                return app_error_response(req, ValidationError, str(error))
+            onboarding = get_onboarding(connection, int(user_id))
+            prefs = get_logging_prefs(connection, int(user_id))
+        return render_fragment(
+            onboarding_settings_block(onboarding.insulin_method, reviews_new_foods(onboarding.food_review, prefs))
+        )
+
+    @rt(INSULIN_METHOD_URL)
+    def post(req: Request, insulin_method: str = ""):
+        def save(connection, user_id):
+            method = parse_enum(InsulinMethod, insulin_method, field="insulin_method")
+            if method is None:
+                raise ValidationError("Choose how you take insulin.")
+            set_insulin_method(connection, user_id, method)
+
+        return _save_onboarding(req, save)
+
+    @rt(FOOD_REVIEW_URL)
+    def post(req: Request, review: str = ""):
+        return _save_onboarding(req, lambda connection, user_id: set_food_review(connection, user_id, parse_yes_no(review, "review")))
 
     def _save_logging(req: Request, change, open_group=None):
         """Shared by the three logging routes (frontend §9.27): `change` turns

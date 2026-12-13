@@ -3,6 +3,7 @@ import json
 from fasthtml.common import *
 from fasthtml.svg import Path as SvgPath, Svg
 
+from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.components.cart.cart_shared import (
     check_icon as _check_icon,
     CHECKBOX_CLS,
@@ -305,7 +306,7 @@ def EventHeader(event, save_recipe=()):
                     name="event_name",
                     value=event.name or "",
                     maxlength=str(INTAKE_EVENT_NAME_MAX_LENGTH),
-                    placeholder="Name this meal" if is_eaten(event) else f"Intake event #{event.id}",
+                    placeholder="Name this meal",
                     aria_label="Event name",
                     cls="""
                         w-full font-extrabold text-[22px] leading-tight text-ink
@@ -340,7 +341,7 @@ def EventHeader(event, save_recipe=()):
                         # code_conventions.md, decision 2026-09-11).
                         Option("Meal type", value="", selected=(event.meal_type is None), disabled=True),
                         *[
-                            Option(meal_type.value.capitalize(), value=meal_type.value, selected=(event.meal_type is meal_type))
+                            Option(MEAL_TYPE_LABELS.get(meal_type.value, meal_type.value), value=meal_type.value, selected=(event.meal_type is meal_type))
                             for meal_type in MealType
                         ],
                         id=meal_type_id,
@@ -1096,7 +1097,7 @@ def PlateHeader(event, plate, display_name, card_target, has_portions=False, wit
     )
 
 
-def PlateOffsetRow(event, plate, card_target, label: str = "Offset"):
+def PlateOffsetRow(event, plate, card_target, label: str = "When eaten"):
     """The plate's offset with `Apply all` (frontend §9.5)."""
     offset_input_id = f"plate_offset_{plate.id}"
     return Div(
@@ -1537,7 +1538,7 @@ def IngredientSettingsModal(
     timing = _settings_group(
         "Timing",
         Div(
-            Label("Offset", cls="text-xs text-gray-600 w-24 shrink-0", **{"for": f"{offset_input_id}_minutes"}),
+            Label("When eaten", cls="text-xs text-gray-600 w-24 shrink-0", **{"for": f"{offset_input_id}_minutes"}),
             OffsetControl(
                 event,
                 offset_input_id,
@@ -1845,7 +1846,7 @@ def RecipeGroupModal(
         else _settings_group(
             "Timing",
             Div(
-                Label("Offset", cls="text-xs text-gray-600 w-24 shrink-0", **{"for": f"{offset_input_id}_minutes"}),
+                Label("When eaten", cls="text-xs text-gray-600 w-24 shrink-0", **{"for": f"{offset_input_id}_minutes"}),
                 OffsetControl(
                     event,
                     offset_input_id,
@@ -2500,7 +2501,7 @@ def CartCard(event, portions, plates=(), rapid_pens=(), preparation=None, inject
         None if show_eating_out else eating_out_toggle,
         None if show_notes else NotesSection(event),
         *[
-            PlateOffsetRow(event, plate, card_target, f"Offset · {plate_labels[plate.id]}")
+            PlateOffsetRow(event, plate, card_target, f"When eaten · {plate_labels[plate.id]}")
             for plate in plates
             if not prefs.shows(LoggingField.OFFSET, plate.offset_minutes)
         ],

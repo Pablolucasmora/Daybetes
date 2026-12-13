@@ -3,7 +3,9 @@
 //   at the pace of the hours, so it goes on across the gaps (frontend §10).
 //   Markers fade in as it passes.
 // - In the History, a finger on the chart shows "value · HH:MM" at that point,
-//   or "New sensor · warming up" inside a warm-up, plus a dose within 10 min.
+//   or "New sensor · warming up" inside a warm-up, plus a dose and a
+//   glucometer reading within 10 min.
+// - In the History, a tap on a pill, the strip or a drop focuses it (§9.24).
 // - The Glucose / Macros / Fitness tabs of the History card, page only. The open
 //   one stays while the History is open (from day to day, or back from a meal
 //   or a workout); coming in again starts at Glucose (frontend §9.14).
@@ -123,12 +125,19 @@
         }
         X = x(best[0]); Y = y(best[1]); label = best[1] + " · " + hhmm(best[0]);
       }
-      // A dose within 10 min of the finger, as its dot may carry no units.
-      var dose = null;
-      (data.doses || []).forEach(function (d) {
-        if (Math.abs(d[0] - t) <= 1 / 6 && (dose === null || Math.abs(d[0] - t) < Math.abs(dose[0] - t))) dose = d;
-      });
+      // What is within 10 min of the finger and the chart draws without its
+      // number: a dose (basal is not drawn at all) and a glucometer reading.
+      var nearest = function (list) {
+        var found = null;
+        (list || []).forEach(function (d) {
+          if (Math.abs(d[0] - t) <= 1 / 6 && (found === null || Math.abs(d[0] - t) < Math.abs(found[0] - t))) found = d;
+        });
+        return found;
+      };
+      var dose = nearest(data.doses);
       if (dose) label += " · " + dose[1] + " " + dose[2];
+      var meter = nearest(data.meters);
+      if (meter) label += " · Glucometer " + meter[1];
       tip.style.display = "";
       line.setAttribute("x1", X); line.setAttribute("x2", X);
       dot.style.display = Y === null ? "none" : "";
@@ -139,15 +148,90 @@
       bg.setAttribute("x", left); bg.setAttribute("width", width); text.setAttribute("x", left + width / 2);
     }
     area.addEventListener("pointermove", move);
-    area.addEventListener("pointerdown", move);
-    area.addEventListener("click", function (event) { event.stopPropagation(); });
+    // A tap (a press that did not slide) may focus a glucometer drop.
+    var down = null;
+    area.addEventListener("pointerdown", function (event) {
+      down = [event.clientX, event.clientY];
+      move(event);
+    });
+    area.addEventListener("click", function (event) {
+      event.stopPropagation();
+      if (down && Math.abs(event.clientX - down[0]) + Math.abs(event.clientY - down[1]) > 8) return;
+      if (svg.__dbTap) svg.__dbTap(event);
+    });
     area.addEventListener("pointerleave", function () { tip.style.display = "none"; });
+  }
+
+  // Focus on tap, History only (frontend §9.24): a pill, a stretch of the strip
+  // or a drop shows its stretch and the text of the panel under the chart.
+  // Tapping it again, or a place of the chart with nothing to focus, goes back.
+  function focus(box) {
+    var svg = box.querySelector("svg");
+    if (!svg || svg.__dbFocus) return;
+    var data = JSON.parse(box.getAttribute("data-glucose-chart") || "{}");
+    if (!data.focus) return;
+    svg.__dbFocus = true;
+    var span = data.w - data.padL - data.padR;
+    var x = function (t) { return data.padL + (t / 24) * span; };
+    var panel = box.parentElement ? box.parentElement.querySelector(".glucose_focus_panel") : null;
+    var band = svg.querySelector(".glucose_focus_band");
+    var clip = svg.querySelector(".glucose_focus_clip");
+    var line = svg.querySelector(".glucose_focus_line");
+    var current = null;
+
+    function show(key) {
+      current = key && key !== current ? key : null;
+      svg.classList.toggle("glucose_focusing", !!current);
+      svg.querySelectorAll(".glucose_target").forEach(function (target) {
+        target.classList.toggle("glucose_target_on", target.getAttribute("data-focus") === current);
+      });
+      svg.querySelectorAll("[data-focus-layer]").forEach(function (layer) {
+        layer.style.display = layer.getAttribute("data-focus-layer") === current ? "" : "none";
+      });
+      var stretch = current ? data.focus[current] : null;
+      var open = !!(stretch && stretch[1] > stretch[0]);
+      if (open) {
+        var left = x(stretch[0]), width = x(stretch[1]) - left;
+        [band, clip].forEach(function (rect) {
+          if (rect) { rect.setAttribute("x", left); rect.setAttribute("width", width); }
+        });
+      }
+      if (band) band.style.display = open ? "" : "none";
+      if (line) line.style.display = open ? "" : "none";
+      if (panel) {
+        panel.hidden = !current;
+        panel.querySelectorAll("[data-focus-panel]").forEach(function (block) {
+          block.hidden = block.getAttribute("data-focus-panel") !== current;
+        });
+      }
+    }
+
+    svg.addEventListener("click", function (event) {
+      var target = event.target.closest("[data-focus]");
+      event.stopPropagation();
+      if (target && svg.contains(target)) show(target.getAttribute("data-focus"));
+      else if (current) show(null);
+    });
+    // From the scrub (it lies over the drops): the nearest drop within 10.
+    svg.__dbTap = function (event) {
+      var rect = svg.getBoundingClientRect();
+      var px = ((event.clientX - rect.left) / rect.width) * data.w;
+      var py = ((event.clientY - rect.top) / rect.height) * (rect.height / rect.width) * data.w;
+      var best = null, bestD = 10;
+      (data.drops || []).forEach(function (drop) {
+        var d = Math.hypot(drop[1] - px, drop[2] - py);
+        if (d <= bestD) { best = drop[0]; bestD = d; }
+      });
+      if (best) show(best === current ? null : best);
+      else if (current) show(null);
+    };
   }
 
   function init(root) {
     (root || document).querySelectorAll("[data-glucose-chart]").forEach(function (box) {
       draw(box);
       scrub(box);
+      focus(box);
     });
   }
 

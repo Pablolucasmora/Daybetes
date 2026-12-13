@@ -66,6 +66,7 @@ from DayBetes_food.routes import (
     setup_meal_guess_routes,
     setup_study_log_routes,
     setup_undo_routes,
+    setup_welcome_routes,
 )
 from DayBetes_food.routes.undo_routes import undo_middleware
 from DayBetes_food.routes.http_methods import check_single_method_routes, single_method_rt
@@ -411,6 +412,7 @@ setup_fitness_routes(rt)
 setup_meal_guess_routes(rt)
 setup_study_log_routes(rt)
 setup_undo_routes(rt)
+setup_welcome_routes(rt)
 
 # Only when configured: without a key its URLs are 404 (code_conventions.md §8.12).
 if ASSISTANT_ENABLED:

@@ -1,5 +1,7 @@
 from fasthtml.common import *
 from DayBetes_food.config import ASSISTANT_ENABLED
+from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
+from DayBetes_food.domain.intake_event import CartSummary
 
 def BlockIsland(text, icon="/images/ui/menu.svg", name="nav", value="home", **hx):
     # Put network-triggering htmx attrs on the radio input to avoid
@@ -182,6 +184,8 @@ def FloatingIsland():
     )
 
 def IslandLogo():
+    """The logo at the top of the home page, in the flow: it scrolls away with
+    the page instead of covering it (frontend_conventions.md §9.2)."""
     return Div(
         Img(id="logo", src="/images/ui/Logo_DayBetes.webp", alt="DayBetes logo",
             cls="""
@@ -193,20 +197,48 @@ def IslandLogo():
         cls="""
             web_glass
             rounded-4xl
-            px-10 py-3 md:mt-2 lg:mt-2 mt-0 m-6 z-50
-            fixed top-[calc(env(safe-area-inset-top)+0.75rem)]
+            px-10 py-3 mx-6 mb-2
+            mt-[calc(env(safe-area-inset-top)+0.75rem)] md:mt-[calc(env(safe-area-inset-top)+1.25rem)]
         """
     )
 
+def cart_pill_text(summary: CartSummary) -> str:
+    """What the cart button says (frontend_conventions.md §14, option B)."""
+    if summary.meals == 0:
+        return "Cart · empty"
+    if summary.meals > 1:
+        return f"{summary.meals} meals"
+    label = MEAL_TYPE_LABELS.get(summary.meal_type or "", "Meal")
+    if summary.meal_type in (None, "untyped"):
+        label = "Meal"
+    if summary.items == 0:
+        return f"{label} · empty"
+    return f"{label} · {summary.items} item{'' if summary.items == 1 else 's'}"
+
+
+def CartSummaryText(summary: CartSummary):
+    """The text of the cart button, asked for apart (GET /cart/summary): the
+    page itself never reads the database (code_conventions §1.4)."""
+    empty = summary.meals == 0
+    return Span(cart_pill_text(summary), cls="text-muted" if empty else "")
+
+
 def Cart(display=True):
-    base_classes="""
-        fixed md:bottom-35 lg:bottom-35 bottom-32
-        left-1/2 -translate-x-1/2 md:translate-x-29
-        lg:translate-x-29 translate-x-20
+    """The floating cart button (frontend_conventions.md §14): a pill with
+    what is in the cart. Its text is refreshed after every save (dbDataChanged,
+    preload.js) and whenever it shows again (dbCartShown, cart_button.js); the
+    cart's container rises from the bottom and sinks when the cart is left (a
+    view transition, §10)."""
+    base_classes = """
+        fixed bottom-32 md:bottom-35
+        right-4 md:right-auto md:left-1/2 md:translate-x-29
         transition-opacity duration-[100ms] ease-out
         web_button
-        md:p-4 lg:p-4 p-3
-        rounded-3xl md:rounded-4xl lg:rounded-4xl md:w-22 lg:w-22
+        flex items-center gap-2
+        px-4 py-2.5 md:px-5 md:py-3
+        rounded-full md:rounded-full lg:rounded-full
+        max-w-[70vw] whitespace-nowrap
+        text-sm font-semibold
         opacity-100
     """
 
@@ -214,14 +246,30 @@ def Cart(display=True):
         base_classes += " invisible opacity-0 pointer-events-none"
 
     return Div(
-        Img(src="/images/ui/cart.svg", alt="", cls="w-6 h-6 justify-self-center"),
-        P("Cart", cls="""
-            hidden md:block mt-1
-            text-[10px] text-center font-bold uppercase tracking-tighter
-        """),
+        Img(src="/images/ui/cart.svg", alt="", cls="w-5 h-5 shrink-0"),
+        # Its own target and no URL: the button's hx-* attributes are inherited.
+        Span(
+            Span("Cart"),
+            id="cart_summary",
+            hx_get="/cart/summary",
+            hx_trigger="load, dbDataChanged from:body, dbCartShown from:body",
+            hx_target="this",
+            hx_swap="innerHTML",
+            hx_push_url="false",
+            data_skip_page_loading="true",
+            cls="truncate",
+        ),
+        # The last text this browser saw, written before the first paint so a
+        # reload does not show "Cart" first (cart_button.js keeps it, §14).
+        Script(
+            "try{var t=localStorage.getItem('db_cart_text');"
+            "if(t)document.getElementById('cart_summary').innerHTML=t;}catch(e){}"
+        ),
         cls=base_classes,
         id="cart_button",
+        role="button",
         hx_get="/cart",
         hx_target="#main_content",
-        hx_push_url="true"
+        hx_swap="innerHTML transition:true",
+        hx_push_url="true",
     )

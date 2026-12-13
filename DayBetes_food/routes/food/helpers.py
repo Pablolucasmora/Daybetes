@@ -22,7 +22,10 @@ from DayBetes_food.domain.assistant import (
     parse_tool_use_id,
     recipe_draft,
 )
+from DayBetes_food.domain.onboarding import reviews_new_foods
 from DayBetes_food.database.queries import (
+    get_logging_prefs,
+    get_onboarding,
     list_planned_intake_events,
     get_assistant_message,
     list_catalog_items,
@@ -1693,7 +1696,15 @@ def _external_page(connection, user_id: int, source: PrefillSource, search: str,
         connection, user_id, search, limit=SEARCH_PAGE_SIZE + 1, offset=(page - 1) * SEARCH_PAGE_SIZE
     )
     load_more = _external_load_more(source, search, page + 1, recipe_query) if len(rows) > SEARCH_PAGE_SIZE else None
-    return cards_fn(rows[:SEARCH_PAGE_SIZE], recipe_query), load_more
+    # Without review a tap creates the food (frontend §9.28); a recipe's
+    # ingredient search keeps its form, which adds it to the recipe.
+    direct = not recipe_query and not user_reviews_new_foods(connection, user_id)
+    return cards_fn(rows[:SEARCH_PAGE_SIZE], recipe_query, direct), load_more
+
+
+def user_reviews_new_foods(connection, user_id: int) -> bool:
+    """The review rule in force for the user (code_conventions.md §11.2.23)."""
+    return reviews_new_foods(get_onboarding(connection, user_id).food_review, get_logging_prefs(connection, user_id))
 
 
 def _recipe_ingredient_nodes(

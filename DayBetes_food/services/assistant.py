@@ -25,8 +25,10 @@ from DayBetes_food.config import (
     ASSISTANT_MESSAGE_BUDGET_SECONDS,
     ASSISTANT_MODEL,
 )
+from DayBetes_food.domain.onboarding import reviews_new_foods
 from DayBetes_food.database.queries import (
     get_logging_prefs,
+    get_onboarding,
     append_assistant_messages,
     create_assistant_conversation,
     get_assistant_conversation,
@@ -147,6 +149,8 @@ Estimates: an estimate is a value, not an unknown. Whenever you estimate a food'
 To review: foods and dishes you create are marked "(to review)" in the context block. When this meal has any, end your reply with one short line reminding the user to review them when they can.
 
 Recipes: when the user describes a recipe to save, use draft_recipe: its name, the procedure as tidy steps in notes, servings and meal types only if they say them, and each ingredient with its grams and the preparation they said. Ingredients come from their foods (pinned with "/" or search_my_foods). One they call "manual" or "quick add" is a new_dish with your estimated totals for its grams. Any other ingredient they do not have: search Ciqual and Open Food Facts and call draft_new_food for each, tell them to save those foods and come back, and prepare the recipe then.
+
+Dictation: the user often dictates instead of typing, so a message may carry speech-to-text errors: a word that sounds like one of their foods, dishes, recipes, pens or places but is spelled differently ("fiasco" for Fiasp, "tosta" for tostada), numbers in words or split ("ciento veinte", "1 20" for 120), and missing punctuation that runs two foods together. Read it by how it sounds. search_my_foods matches spelling, not sound: when a likely word finds nothing, search again with its stem or the spelling it probably had before searching any database, and prefer the one of theirs that sounds the same. When you read a word differently from how it is written, say it in a few words ("Fiasp, I take it"). If a misheard word could be two very different things, add your best guess and ask with offer_replies.
 
 Ask a short question only when the answer would change a lot what you add, such as two very different foods that fit, or a food with many carbs whose amount you cannot estimate. Otherwise add your best guess and say what you assumed.
 
@@ -683,6 +687,7 @@ def send_assistant_message(
         ExternalServiceError: the first call to the model failed; nothing was stored.
     """
     conversation = resolve_conversation(connection, user_id, conversation_id, event_id)
+    onboarding = get_onboarding(connection, user_id)
     ctx = ToolContext(
         connection,
         user_id,
@@ -690,6 +695,7 @@ def send_assistant_message(
         conversation.intake_event_id if conversation else event_id,
         # A new conversation takes it from `Add to`; a stored one keeps its own.
         without_meal=conversation.without_meal if conversation else (without_meal and event_id is None),
+        review_new_foods=reviews_new_foods(onboarding.food_review, get_logging_prefs(connection, user_id)),
     )
     sent = (
         history_window(

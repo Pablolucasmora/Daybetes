@@ -3,8 +3,9 @@ the `Glucose` tab of the History and the day list with everything logged.
 
 The SVG is drawn here; static/js/glucose_chart.js draws the line in, gives the
 scrub tooltip, uploads the export and repaints the card. Reference mockup:
-plan/bocetos/grafica_glucosa.html (C2 and P3)."""
+plan/bocetos/grafica_glucosa_v3.html (the clean chart of 2026-12-12)."""
 
+import dataclasses
 import json
 from dataclasses import dataclass
 from datetime import datetime
@@ -12,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from fasthtml.common import *
 
-from DayBetes_food.components.fitness import icon_svg, kind_icon, workout_row
+from DayBetes_food.components.fitness import duration, icon_svg, kind_icon, workout_row, workout_title
 from DayBetes_food.components.modal import ModalLayer, close_modal_js, modal_confirm_button, modal_secondary_button, open_modal_js
 from DayBetes_food.domain.constants import CgmReadingKind, InsulinType, MealType, StudyLogKind
 from DayBetes_food.domain.glucose import (
@@ -158,46 +159,457 @@ _LEVEL_PILL = {
 }
 
 
-# What was taken for sport or for a low, in the lane of the meals (§9.24).
-_FUEL_FILL = {MealType.EXERCISE: "var(--color-sport)", MealType.RESCUE: "var(--color-warning)"}
-_SLEEP_SHADE = "rgb(140 196 224 / .2)"
-_WORKOUT_SHADE = "rgb(95 158 120 / .26)"
-_STRETCH_SHADE = "rgb(95 158 120 / .11)"
+# What was taken for sport or for a low (§9.24): not a meal of the day.
+_FUEL_TYPES = (MealType.EXERCISE, MealType.RESCUE)
+_GROUP_HOURS = 2  # eaten within 2 h of a meal goes in its pill (plan/causas.md §8)
+_GAP_LABEL_HOURS = 2.5  # a gap this long says "no data"
+_STRIP_Y, _STRIP_H = 15, 5
+_PILL_H = 15
+_DROP_MERGE_PX = 8
+_ROOM = 3  # px between two pills
+_DOT_R = 3.5
 
 
-def _shades(frame: _Frame, glucose_day) -> list[str]:
-    """Sleep and sport behind the line, with a small icon above (§9.24)."""
-    spans = [(x.start, x.end, _SLEEP_SHADE, "moon", "var(--color-sleep-deep)") for x in glucose_day.sleep]
-    spans += [(x.start, x.end, _STRETCH_SHADE, None, None) for x in glucose_day.stretches]
-    spans += [(x.start, x.end, _WORKOUT_SHADE, kind_icon(x.kind), "var(--color-sport-deep)") for x in glucose_day.workouts]
-    parts = []
-    # A new sensor has its own mark and words up there.
-    taken = [
-        (frame.x(_hours(glucose_day, m.at)) - 8, frame.x(_hours(glucose_day, m.at)) + (125 if frame.h > 200 else 8))
-        for m in glucose_day.marks
-        if m.kind == StudyLogKind.SENSOR.value
-    ]
-    for start, end, fill, icon, colour in spans:
-        a, b = frame.x(_hours(glucose_day, start)), frame.x(_hours(glucose_day, end))
+@dataclass(frozen=True)
+class _Focus:
+    """What a tap on one thing of the chart shows (§9.24, focus on tap): its
+    stretch in hours, the hours of its doses and the lines of the panel."""
+
+    key: str
+    a: float
+    b: float
+    title: str
+    lines: tuple[str, ...] = ()
+    doses: tuple[float, ...] = ()
+
+
+@dataclass(frozen=True)
+class _Day:
+    """What the focus texts read: the line and the historic readings, in hours."""
+
+    glucose_day: object
+    points: list[tuple[float, int]]
+    historic: list[tuple[float, int]]
+
+    def h(self, at: datetime) -> float:
+        return _hours(self.glucose_day, at)
+
+    def at(self, hours: float) -> int | None:
+        value = _value_at(self.points, hours)
+        return None if value is None else round(value)
+
+    def inside(self, a: float, b: float) -> list[tuple[float, int]]:
+        return [p for p in self.historic if a <= p[0] <= b]
+
+
+def _hhmm(hours: float) -> str:
+    minutes = round(hours * 60)
+    return f"{minutes // 60 % 24:02d}:{minutes % 60:02d}"
+
+
+def _gap_words(minutes: float) -> str:
+    total = round(abs(minutes))
+    if total < 60:
+        return f"{total} min"
+    return f"{total // 60} h" + (f" {total % 60} min" if total % 60 else "")
+
+
+def _units(doses) -> str:
+    if any(d.units is None for d in doses):
+        return "?"
+    return f"{sum(d.units for d in doses):g}U"
+
+
+def _change(day: _Day, a: float, b: float, tail: str = "") -> str | None:
+    """`Glucose 150 → 112` between two hours, with what is known."""
+    v0, v1 = day.at(a), day.at(b)
+    if v0 is None and v1 is None:
+        return None
+    if v1 is None:
+        return f"Glucose {v0} at the start"
+    if v0 is None:
+        return f"Glucose {v1}{tail}"
+    return f"Glucose {v0} → {v1}{tail}"
+
+
+def _lowest(day: _Day, a: float, b: float) -> str | None:
+    """The lowest of a stretch, its two ends included, so it never reads under
+    the start; not said when it is the start or the end."""
+    ends = [(t, day.at(t)) for t in (a, b)]
+    points = day.inside(a, b) + [(t, v) for t, v in ends if v is not None]
+    if not points:
+        return None
+    t, v = min(points, key=lambda p: p[1])
+    if any(v == end for _, end in ends):
+        return None
+    return f"Lowest {v} at {_hhmm(t)}"
+
+
+def _meal_focus(day: _Day, group, doses) -> _Focus:
+    a = day.h(group[0].start)
+    end = max(day.h(m.end) for m in group)
+    b = min(end + 0.5, 24)
+    title = group[0].title + (f" + {len(group) - 1} more" if len(group) > 1 else "") + f" · {_hhmm(a)}"
+    lines = []
+    if len(group) > 1:
+        lines.append(" · ".join(f"{m.start:%H:%M} {m.title}" + (f" {m.carbs:.0f}g" if m.carbs is not None else "")
+                                for m in group))
+    elif group[0].carbs is not None:
+        lines.append(f"{group[0].carbs:.0f}g carbs")
+    titles = {m.id: m.title for m in group}
+    for dose in sorted(doses, key=lambda d: d.at):
+        role = "correction" if dose.meal.is_correction else "late" if dose.meal.is_late else "bolus"
+        minutes = dose.meal.minutes
+        where = "at the meal" if minutes == 0 else f"{_gap_words(minutes)} {'before' if minutes < 0 else 'after'}"
+        if len(group) > 1:
+            where += f" {titles[dose.meal.meal_id]}"
+        lines.append(f"{dose.at:%H:%M} · {_units([dose])} {role} · {where}")
+    pieces = []
+    start = day.at(a)
+    if start is not None:
+        pieces.append(f"Start {start}")
+    inside = day.inside(a, b)
+    if inside:
+        t, v = max(inside, key=lambda p: p[1])
+        pieces.append(f"peak {v} at {_hhmm(t)}, {_gap_words((t - a) * 60)} after")
+    last = day.at(end)
+    if last is not None:
+        pieces.append(f"{last} at {_hhmm(end)}")
+    lines.append(" · ".join(pieces) if pieces else "No sensor data in this stretch")
+    return _Focus("", a, b, title, tuple(lines), tuple(day.h(d.at) for d in doses))
+
+
+def _taken_focus(day: _Day, meal, label: str) -> _Focus:
+    """A rescue or a gel: its carbs and the glucose then and 30 min later."""
+    a = day.h(meal.start)
+    lines = [f"{meal.title}" + (f" · {meal.carbs:.0f}g" if meal.carbs is not None else "")]
+    change = _change(day, a, a + 0.5, " after 30 min")
+    if change:
+        lines.append(change)
+    return _Focus("", a, min(a + 1, 24), f"{label} · {_hhmm(a)}", tuple(lines))
+
+
+def _dose_focus(day: _Day, injection) -> _Focus:
+    a = day.h(injection.at)
+    units = _units([injection])
+    if injection.insulin_type is InsulinType.BASAL:
+        return _Focus("", a, a, f"Basal {units} · {_hhmm(a)}", (), (a,))
+    lines = ["Logged as a correction" if injection.is_logged_correction else "No meal near"]
+    v0, v2 = day.at(a), day.at(a + 2)
+    if v0 is not None or v2 is not None:
+        lines.append(" · ".join(x for x in (f"Glucose {v0} at the dose" if v0 is not None else None,
+                                            f"{v2} 2 h later" if v2 is not None else None) if x))
+    return _Focus("", a, min(a + 3, 24), f"Rapid {units} · {_hhmm(a)}", tuple(lines), (a,))
+
+
+def _span_focus(day: _Day, title: str, start: datetime, end: datetime, extra: list[str]) -> _Focus:
+    a, b = day.h(start), day.h(end)
+    lines = [duration((end - start).total_seconds() / 60)] if not extra else []
+    lines += extra
+    for line in (_change(day, a, b), _lowest(day, a, b)):
+        if line:
+            lines.append(line)
+    return _Focus("", a, b, f"{title} · {start:%H:%M}–{end:%H:%M}", tuple(lines))
+
+
+def _sleep_focus(day: _Day, sleep) -> _Focus:
+    a, b = day.h(sleep.start), day.h(sleep.end)
+    lines = [duration((sleep.end - sleep.start).total_seconds() / 60)]
+    inside = day.inside(a, b)
+    if inside:
+        in_range = round(100 * sum(GLUCOSE_LOW <= v <= GLUCOSE_HIGH for _, v in inside) / len(inside))
+        low, high = min(inside, key=lambda p: p[1]), max(inside, key=lambda p: p[1])
+        lines.append(f"In range {in_range}% · lowest {low[1]} at {_hhmm(low[0])} · highest {high[1]} at {_hhmm(high[0])}")
+    else:
+        lines.append("No sensor data in this stretch")
+    return _Focus("", a, b, f"Sleep · {sleep.start:%H:%M}–{sleep.end:%H:%M}", tuple(lines))
+
+
+def _workout_lines(workout) -> list[str]:
+    first = duration(workout.minutes)
+    if workout.distance_m:
+        first += f" · {workout.distance_m / 1000:.1f} km" if workout.distance_m >= 1000 else f" · {workout.distance_m} m"
+    lines = [first]
+    if workout.gels:
+        lines.append(f"{workout.gels} gel" + ("s" if workout.gels > 1 else ""))
+    return lines
+
+
+def _target(key: str | None, inner: str) -> str:
+    """A thing that can be focused: its group carries the key and fades with
+    the rest when something else is focused."""
+    if key is None:
+        return inner
+    return f'<g class="glucose_target" data-focus="{key}">{inner}</g>'
+
+
+def _strip(frame: _Frame, day: _Day, focuses: list[_Focus] | None, top: float) -> list[str]:
+    """The thin strip above the curve: sleep and sport as stretches with a small
+    icon above, a gel as a ring and a new sensor as a disc (§9.24). With
+    `focuses`, each one is tappable on a strip of about 24 px."""
+    glucose_day = day.glucose_day
+    width = frame.w - frame.pad_l - frame.pad_r
+    mid = _STRIP_Y + _STRIP_H / 2
+    parts = [f'<rect x="{frame.pad_l:g}" y="{_STRIP_Y}" width="{_f(width)}" height="{_STRIP_H}" rx="{_STRIP_H / 2:g}" '
+             f'fill="{_INK}" fill-opacity=".05"/>']
+    spans = [(x.start, x.end, "var(--color-ice-deep)", ".85", "moon", "var(--color-sleep-deep)",
+              lambda x=x: _sleep_focus(day, x)) for x in glucose_day.sleep]
+    spans += [(x.start, x.end, "var(--color-sport)", ".35", None, None,
+               lambda x=x: _span_focus(day, "Active", x.start, x.end, [])) for x in glucose_day.stretches]
+    spans += [(x.start, x.end, "var(--color-sport)", ".9", kind_icon(x.kind), "var(--color-sport-deep)",
+               lambda x=x: _span_focus(day, workout_title(x), x.start, x.end, _workout_lines(x)))
+              for x in glucose_day.workouts]
+    taken: list[tuple[float, float]] = []
+    for start, end, colour, opacity, icon, icon_colour, make in spans:
+        a, b = frame.x(day.h(start)), frame.x(day.h(end))
         if b <= a:
             continue
-        parts.append(f'<rect x="{_f(a)}" y="{_f(frame.pad_t - 4)}" width="{_f(b - a)}" '
-                     f'height="{_f(frame.plot_b - frame.pad_t + 4)}" rx="{min(5, (b - a) / 2):.1f}" fill="{fill}"/>')
-        left = min(max((a + b) / 2 - 6, frame.pad_l), frame.w - frame.pad_r - 12)
-        if icon is None or any(left < end_x and left + 12 > start_x for start_x, end_x in taken):
+        key = None
+        if focuses is not None:
+            key = f"s{len(focuses)}"
+            focuses.append(dataclasses.replace(make(), key=key))
+        inner = (f'<rect class="glucose_marker" x="{_f(a)}" y="{_STRIP_Y}" width="{_f(max(b - a, _STRIP_H))}" '
+                 f'height="{_STRIP_H}" rx="{_STRIP_H / 2:g}" fill="{colour}" fill-opacity="{opacity}"/>')
+        left = min(max((a + b) / 2 - 5.5, frame.pad_l), frame.w - frame.pad_r - 11)
+        if icon is not None and not any(left < e and left + 11 > s for s, e in taken):
+            taken.append((left, left + 11))
+            inner += f'<g class="glucose_marker">{icon_svg(icon, size=11, colour=icon_colour, at=(left, 1))}</g>'
+        if key is not None:
+            hit = max(b - a, 14)
+            inner += (f'<rect x="{_f((a + b) / 2 - hit / 2)}" y="0" width="{_f(hit)}" height="{_f(top)}" '
+                      'fill="transparent"/>')
+        parts.append(_target(key, inner))
+    for meal in glucose_day.meals:
+        if meal.meal_type is MealType.EXERCISE:
+            x = frame.x(day.h(meal.start))
+            # A gel during a workout is told by the workout: it is the one tapped.
+            during = any(w.start <= meal.start <= w.end for w in glucose_day.workouts)
+            key = None
+            if focuses is not None and not during:
+                key = f"s{len(focuses)}"
+                focuses.append(dataclasses.replace(_taken_focus(day, meal, "Gel"), key=key))
+            inner = (f'<circle class="glucose_marker" cx="{_f(x)}" cy="{mid:g}" r="2.6" fill="#fff" '
+                     'stroke="var(--color-sport-deep)" stroke-width="1.3"/>')
+            if key is not None:
+                inner += f'<circle cx="{_f(x)}" cy="{mid:g}" r="9" fill="transparent"/>'
+            parts.append(_target(key, inner))
+    for mark in glucose_day.marks:
+        if mark.kind == StudyLogKind.SENSOR.value:
+            parts.append(f'<g class="glucose_marker" transform="translate({_f(frame.x(day.h(mark.at)))},{mid:g})">'
+                         f'<circle r="4.6" fill="#fff" stroke="{_INK}" stroke-opacity=".5" stroke-width="1.2"/>'
+                         f'<circle r="1.6" fill="{_INK}" fill-opacity=".5"/></g>')
+    return parts
+
+
+@dataclass(frozen=True)
+class _Pill:
+    """One item of the lane: parts of (text, fill, ink), left to right."""
+
+    hours: float
+    parts: tuple[tuple[str, str, str], ...]
+    insulin: bool  # carries rapid insulin (the ink dot of the short form)
+    focus: _Focus
+    hollow: bool = False  # basal: white with an ink border
+
+
+def _lane_items(day: _Day) -> list[_Pill]:
+    """Meals with the rapid doses joined to them (study §4.7), what was eaten in
+    the 2 h after a meal in its same pill, rescues, rapid doses with no meal
+    and basal doses."""
+    glucose_day = day.glucose_day
+    drawn = [i for i in glucose_day.injections if not i.awaiting]
+    rapid = [i for i in drawn if i.insulin_type is InsulinType.RAPID]
+    by_meal: dict[int, list] = {}
+    loose = []
+    for injection in rapid:
+        if injection.meal is not None:
+            by_meal.setdefault(injection.meal.meal_id, []).append(injection)
+        else:
+            loose.append(injection)
+    day_meals = sorted((m for m in glucose_day.meals if m.meal_type not in _FUEL_TYPES), key=lambda m: m.start)
+    groups: list[list] = []
+    for meal in day_meals:
+        if groups and (meal.start - groups[-1][0].start).total_seconds() <= _GROUP_HOURS * 3600:
+            groups[-1].append(meal)
+        else:
+            groups.append([meal])
+    known = {m.id for m in glucose_day.meals}
+    loose += [i for meal_id, doses in by_meal.items() if meal_id not in known for i in doses]
+    items = []
+    for group in groups:
+        carbs = [m.carbs for m in group if m.carbs is not None]
+        doses = [i for m in group for i in by_meal.get(m.id, [])]
+        parts = [(f"{sum(carbs):.0f}g" if carbs else "meal", "var(--color-macro-carbs)", _INK)]
+        if doses:
+            parts.append((_units(doses), _INK, "#fff"))
+        items.append(_Pill(day.h(group[0].start), tuple(parts), bool(doses), _meal_focus(day, group, doses)))
+    for meal in glucose_day.meals:
+        if meal.meal_type is MealType.RESCUE:
+            carbs = f"{meal.carbs:.0f}g" if meal.carbs is not None else "rescue"
+            items.append(_Pill(day.h(meal.start), ((carbs, "var(--color-warning)", "#fff"),), False,
+                               _taken_focus(day, meal, "Rescue")))
+    for injection in loose:
+        items.append(_Pill(day.h(injection.at), ((_units([injection]), _INK, "#fff"),), True, _dose_focus(day, injection)))
+    for injection in drawn:
+        if injection.insulin_type is InsulinType.BASAL:
+            items.append(_Pill(day.h(injection.at), ((_units([injection]), "#fff", _INK),), False,
+                               _dose_focus(day, injection), hollow=True))
+    return sorted(items, key=lambda item: item.hours)
+
+
+def _text_w(text: str) -> float:
+    return len(text) * 5.5 + 9
+
+
+def _pill_svg(px: float, lane: float, parts, uid: str, n: int, *, dot: bool = False, hollow: bool = False) -> str:
+    """A pill of one or two parts, cut round by its own clip; `dot`: the ink dot
+    that says a short pill carries insulin; `hollow`: an ink border (basal)."""
+    width = sum(_text_w(p[0]) for p in parts)
+    top = lane - _PILL_H / 2
+    clip = f"{uid}p{n}"
+    s = [f'<g class="glucose_marker glucose_dose"><clipPath id="{clip}"><rect x="{_f(px)}" y="{_f(top)}" '
+         f'width="{_f(width)}" height="{_PILL_H}" rx="{_PILL_H / 2:g}"/></clipPath><g clip-path="url(#{clip})">']
+    x = px
+    for text, fill, ink in parts:
+        w = _text_w(text)
+        s.append(f'<rect x="{_f(x)}" y="{_f(top)}" width="{_f(w + 0.5)}" height="{_PILL_H}" fill="{fill}"/>'
+                 f'<text x="{_f(x + w / 2)}" y="{_f(lane + 3.3)}" text-anchor="middle" font-size="9.5" font-weight="700" '
+                 f'fill="{ink}">{text}</text>')
+        x += w
+    s.append("</g>")
+    if hollow:
+        s.append(f'<rect x="{_f(px + 0.6)}" y="{_f(top + 0.6)}" width="{_f(width - 1.2)}" height="{_PILL_H - 1.2:g}" '
+                 f'rx="{(_PILL_H - 1.2) / 2:g}" fill="none" stroke="{_INK}" stroke-width="1.2"/>')
+    if dot:
+        s.append(f'<circle cx="{_f(x + 4)}" cy="{_f(lane)}" r="2.4" fill="{_INK}"/>')
+    s.append("</g>")
+    return "".join(s)
+
+
+def _lane(frame: _Frame, items: list[_Pill], lane: float, uid: str, *, focus: bool) -> list[str]:
+    """The one row under the curve. A pill that would step on another keeps
+    only its carbs (and an ink dot for insulin), then becomes a dot, moved
+    just enough to keep the gap; none leaves the card (§9.24). The basal goes
+    last, in the room the others leave: it explains no moment of the curve."""
+    left_edge, right_edge = frame.pad_l, frame.w - frame.pad_r
+    taken: list[tuple[float, float]] = []
+
+    def free(x0: float, x1: float) -> bool:
+        return all(x1 + _ROOM <= a or x0 >= b + _ROOM for a, b in taken)
+
+    def dot_at(cx: float) -> float:
+        # The nearest free place, looking right then left, never off the card.
+        for step in range(0, 120, 2):
+            for x in (cx + step, cx - step):
+                x = min(max(x, left_edge + _DOT_R), right_edge - _DOT_R)
+                if free(x - _DOT_R, x + _DOT_R):
+                    return x
+        return min(max(cx, left_edge + _DOT_R), right_edge - _DOT_R)
+
+    order = [n for n, item in enumerate(items) if not item.hollow] + [n for n, item in enumerate(items) if item.hollow]
+    drawn: dict[int, str] = {}
+    for n in order:
+        item = items[n]
+        key = item.focus.key if focus else None
+        cx = frame.x(item.hours)
+        short = (item.parts[0],)
+        for form, dot in ((item.parts, False), (short, item.insulin and len(item.parts) > 1)):
+            width = sum(_text_w(p[0]) for p in form) + (7 if dot else 0)
+            px = min(max(cx - width / 2, left_edge), right_edge - width)
+            if free(px, px + width):
+                taken.append((px, px + width))
+                drawn[n] = _target(key, _pill_svg(px, lane, form, uid, n, dot=dot, hollow=item.hollow))
+                break
+        else:
+            x = dot_at(cx)
+            taken.append((x - _DOT_R, x + _DOT_R))
+            look = f'fill="#fff" stroke="{_INK}" stroke-width="1.2"' if item.hollow else f'fill="{item.parts[0][1]}"'
+            inner = f'<circle class="glucose_marker glucose_dose" cx="{_f(x)}" cy="{_f(lane)}" r="{_DOT_R}" {look}/>'
+            if key is not None:
+                inner += f'<circle cx="{_f(x)}" cy="{_f(lane)}" r="8" fill="transparent"/>'
+            drawn[n] = _target(key, inner)
+    return [drawn[n] for n in sorted(drawn)]
+
+
+def _drops(frame: _Frame, day: _Day, focuses: list[_Focus] | None) -> tuple[list[str], list]:
+    """Glucometer readings: a small white drop with the colour of its value, no
+    number; two closer than 8 px are drawn as one, and focus together (§9.24).
+    Returns the SVG and, for the tap, `[key, x, y]` of each drop."""
+    groups: list[tuple[float, float, list]] = []
+    for mark in day.glucose_day.marks:
+        if mark.kind != StudyLogKind.GLUCOMETER.value or mark.value is None:
             continue
-        taken.append((left, left + 12))
-        parts.append(f'<g class="glucose_marker">{icon_svg(icon, size=12, colour=colour, at=(left, 4))}</g>')
+        x, y = frame.x(day.h(mark.at)), frame.y(mark.value)
+        near = next((g for g in groups if abs(x - g[0]) < _DROP_MERGE_PX and abs(y - g[1]) < _DROP_MERGE_PX), None)
+        if near is not None:
+            near[2].append(mark)
+        else:
+            groups.append((x, y, [mark]))
+    parts, taps = [], []
+    for x, y, marks in groups:
+        colour = _LEVEL_FILL.get(glucose_level(marks[0].value), _INK)
+        key = None
+        if focuses is not None:
+            key = f"d{len(focuses)}"
+            hours = [day.h(m.at) for m in marks]
+            lines = []
+            for mark, h in zip(marks, hours):
+                sensor = day.at(h)
+                lines.append(f"{mark.at:%H:%M} · {mark.value} mg/dL · sensor {'—' if sensor is None else sensor}")
+            focuses.append(_Focus(key, max(min(hours) - 0.25, 0), min(max(hours) + 0.25, 24),
+                                  f"Glucometer · {marks[0].at:%H:%M}", tuple(lines)))
+            taps.append([key, round(x, 1), round(y, 1)])
+        parts.append(_target(key, f'<g class="glucose_marker" transform="translate({_f(x)},{_f(y - 1)}) scale(.72)">'
+                                  f'<path d="{_DROP}" fill="#fff" stroke="{colour}" stroke-width="2"/></g>'))
+    return parts, taps
+
+
+def _focus_layers(frame: _Frame, day: _Day, focuses: list[_Focus], lane: float) -> list[str]:
+    """What each focus adds over the curve, hidden until tapped: the scans of
+    its stretch, a thin line from each dose to the curve and a dot without
+    number at its peak. The band and the marked curve are one each, moved by
+    the script to the stretch (static/js/glucose_chart.js)."""
+    scans = [(day.h(r.at), r.value) for r in day.glucose_day.readings if r.kind is CgmReadingKind.SCAN]
+    parts = []
+    for focus in focuses:
+        s = [f'<g class="glucose_focus" data-focus-layer="{focus.key}" style="display:none">']
+        for t, v in scans:
+            if focus.a <= t <= focus.b:
+                s.append(f'<circle cx="{_f(frame.x(t))}" cy="{_f(frame.y(v))}" r="1.8" fill="{_INK}" fill-opacity=".55"/>')
+        for t in focus.doses:
+            value = day.at(t)
+            top = frame.y(value) if value is not None else frame.pad_t
+            x = frame.x(t)
+            s.append(f'<line x1="{_f(x)}" x2="{_f(x)}" y1="{_f(lane - _PILL_H / 2 - 1)}" y2="{_f(top)}" '
+                     f'stroke="{_INK}" stroke-opacity=".45" stroke-width="1"/>')
+            if value is not None:
+                s.append(f'<circle cx="{_f(x)}" cy="{_f(top)}" r="2.2" fill="{_INK}"/>')
+        inside = day.inside(focus.a, focus.b) if focus.b > focus.a else []
+        if inside:
+            t, v = max(inside, key=lambda p: p[1])
+            colour = _LEVEL_FILL.get(glucose_level(v), _INK)
+            s.append(f'<circle cx="{_f(frame.x(t))}" cy="{_f(frame.y(v))}" r="3" fill="{colour}" stroke="#fff" '
+                     'stroke-width="1.5"/>')
+        s.append("</g>")
+        parts.append("".join(s))
     return parts
 
 
 def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: float | None = None) -> tuple[str, dict]:
-    """The SVG and the data the scrub needs (static/js/glucose_chart.js)."""
+    """The SVG and the data the script needs (static/js/glucose_chart.js): the
+    scrub and, with `scrub` (the History), the focus on tap with the lines of
+    its panel in `panels`. `now_hours` is kept for the callers: the last point
+    marks the now (§9.24)."""
     points = _line_points(glucose_day)
+    historic = [(_hours(glucose_day, r.at), r.value) for r in glucose_day.readings if r.kind is CgmReadingKind.HISTORIC]
+    day = _Day(glucose_day, points, historic)
     peak = max((v for _, v in points), default=0)
-    frame = _Frame(w=345, h=250 if tall else 200, y_max=min(max(260, peak + 20), 400))
+    frame = _Frame(w=345, h=236 if tall else 182, pad_t=26, lanes=28, y_max=min(max(220, peak + 20), 400))
     pb, pt = frame.plot_b, frame.pad_t
+    lane = pb + 17
+    scrub_top = pt - 4  # above it, the strip is tapped and not read
     width = frame.w - frame.pad_l - frame.pad_r
+    focuses: list[_Focus] | None = [] if scrub else None
     stop = lambda g: (frame.y(g) - pt) / (pb - pt)  # noqa: E731
     s = [
         f'<svg class="glucose_chart" viewBox="0 0 {frame.w:g} {frame.h:g}" role="img" aria-label="Glucose of the day">',
@@ -211,141 +623,65 @@ def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: fl
         f'<stop offset="{stop(GLUCOSE_LOW - 1):.3f}" stop-color="var(--color-glucose-low)"/>'
         f'<stop offset="{stop(GLUCOSE_VERY_LOW + 1):.3f}" stop-color="var(--color-glucose-low)"/>'
         f'<stop offset="{stop(GLUCOSE_VERY_LOW - 1):.3f}" stop-color="var(--color-glucose-very-low)"/></linearGradient>',
-        f'<linearGradient id="{uid}e" x1="0" x2="1"><stop offset="0" stop-color="var(--color-macro-carbs)" stop-opacity=".3"/>'
-        f'<stop offset=".6" stop-color="var(--color-macro-carbs)" stop-opacity=".22"/>'
-        f'<stop offset="1" stop-color="var(--color-macro-carbs)" stop-opacity="0"/></linearGradient>',
-        f'<linearGradient id="{uid}el" x1="0" x2="1"><stop offset="0" stop-color="var(--color-macro-carbs)" stop-opacity=".8"/>'
-        f'<stop offset=".55" stop-color="var(--color-macro-carbs)" stop-opacity=".6"/>'
-        f'<stop offset="1" stop-color="var(--color-macro-carbs)" stop-opacity="0"/></linearGradient>',
         f'<pattern id="{uid}h" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'
-        f'<line x1="0" y1="0" x2="0" y2="5" stroke="{_INK}" stroke-opacity=".09" stroke-width="2"/></pattern>',
+        f'<line x1="0" y1="0" x2="0" y2="5" stroke="{_INK}" stroke-opacity=".07" stroke-width="2"/></pattern>',
         f'<clipPath id="{uid}c"><rect x="{frame.pad_l:g}" y="0" width="{_f(width)}" height="{frame.h:g}"/></clipPath>',
+    ]
+    if scrub:
+        s.append(f'<clipPath id="{uid}f"><rect class="glucose_focus_clip" x="0" y="0" width="0" height="{frame.h:g}"/></clipPath>')
+    s += [
         "</defs>",
         # The range band and its two limits.
         f'<rect x="{frame.pad_l:g}" y="{_f(frame.y(GLUCOSE_HIGH))}" width="{_f(width)}" '
         f'height="{_f(frame.y(GLUCOSE_LOW) - frame.y(GLUCOSE_HIGH))}" rx="6" fill="rgb(190 224 198 / .38)"/>',
     ]
-    s += _shades(frame, glucose_day)
     for g in (GLUCOSE_LOW, GLUCOSE_HIGH):
         s.append(
             f'<line x1="{frame.pad_l:g}" x2="{_f(frame.w - frame.pad_r)}" y1="{_f(frame.y(g))}" y2="{_f(frame.y(g))}" '
             f'stroke="{_INK}" stroke-opacity=".12" stroke-dasharray="3 4"/>'
             f'<text class="glucose_axis" x="{_f(frame.w - frame.pad_r + 5)}" y="{_f(frame.y(g) + 3)}">{g}</text>'
         )
-    if now_hours is not None and now_hours < 24:
-        s.append(
-            f'<rect x="{_f(frame.x(now_hours))}" y="{_f(pt - 4)}" width="{_f(frame.w - frame.pad_r - frame.x(now_hours))}" '
-            f'height="{_f(pb - pt + 4)}" fill="#fff" fill-opacity=".35"/>'
-        )
+    s += _strip(frame, day, focuses, scrub_top)
     s.append(f'<g clip-path="url(#{uid}c)">')
+    if scrub:
+        s.append(f'<rect class="glucose_focus_band" x="0" y="{_f(pt - 2)}" width="0" height="{_f(pb - pt + 2)}" '
+                 f'fill="{_INK}" fill-opacity=".06" style="display:none"/>')
 
-    sensors = [m for m in glucose_day.marks if m.kind == StudyLogKind.SENSOR.value]
     warmups = []
-    for mark in sensors:
+    for mark in glucose_day.marks:
+        if mark.kind != StudyLogKind.SENSOR.value:
+            continue
         a, b = _hours(glucose_day, mark.at), _hours(glucose_day, mark.warmup_end)
         warmups.append([round(a, 4), round(b, 4)])
-        s.append(f'<rect x="{_f(frame.x(a))}" y="{_f(pt - 4)}" width="{_f(max(frame.x(b) - frame.x(a), 0))}" '
-                 f'height="{_f(pb - pt + 4)}" fill="url(#{uid}h)"/>')
-        s.append(f'<line x1="{_f(frame.x(a))}" x2="{_f(frame.x(a))}" y1="{_f(pt - 6)}" y2="{_f(pb)}" stroke="{_INK}" '
-                 'stroke-opacity=".28" stroke-dasharray="1 3" stroke-linecap="round"/>')
-
-    # Meal windows: a real end is solid; an estimated end fades out (measurement §14.4).
-    for meal in glucose_day.meals:
-        if meal.meal_type in _FUEL_FILL:
-            continue
-        a, b = _hours(glucose_day, meal.start), _hours(glucose_day, meal.end)
-        fill = "rgb(232 167 127 / .28)" if not meal.estimated_end else f"url(#{uid}e)"
-        s.append(f'<rect class="glucose_marker" x="{_f(frame.x(a))}" y="{_f(pt - 6)}" '
-                 f'width="{_f(max(frame.x(b) - frame.x(a), 3))}" height="{_f(pb - pt + 6)}" rx="3" fill="{fill}"/>')
-
-    # Insulin: rapid a little above basal (two rows), a line up to the curve.
-    lane_meal, lane_rapid, lane_basal = pb + 13, pb + 31, pb + 47
-    drawn = [i for i in glucose_day.injections if not i.awaiting]
-    for injection in drawn:
-        t = _hours(glucose_day, injection.at)
-        value = _value_at(points, t)
-        top = frame.y(value) + 3 if value is not None else pt
-        basal = injection.insulin_type is InsulinType.BASAL
-        lane = lane_basal if basal else lane_rapid
-        dash = ' stroke-dasharray="2 3"' if basal or not injection.from_pen or value is None else ""
-        s.append(f'<line class="glucose_marker glucose_dose_line" x1="{_f(frame.x(t))}" x2="{_f(frame.x(t))}" '
-                 f'y1="{_f(lane - 8)}" '
-                 f'y2="{_f(top)}" stroke="{_INK}" stroke-opacity="{".3" if basal else ".42"}" stroke-width="1"{dash}/>')
-
+        s.append(f'<rect x="{_f(frame.x(a))}" y="{_f(pt - 2)}" width="{_f(max(frame.x(b) - frame.x(a), 0))}" '
+                 f'height="{_f(pb - pt + 2)}" fill="url(#{uid}h)"/>')
+    segments = _segments(points)
+    for before, after in zip(segments, segments[1:]):
+        a, b = before[-1][0], after[0][0]
+        if b - a >= _GAP_LABEL_HOURS:
+            s.append(f'<text class="glucose_axis" x="{_f(frame.x((a + b) / 2))}" y="{_f(frame.y(125) + 3)}" '
+                     'text-anchor="middle">no data</text>')
     if points:
-        s.append(f'<path d="{_path(frame, _segments(points))}" class="glucose_line" stroke="url(#{uid}r)"/>')
-        last_historic = max((r.at for r in glucose_day.readings if r.kind is CgmReadingKind.HISTORIC), default=None)
-        for reading in glucose_day.readings:
-            if reading.kind is CgmReadingKind.SCAN and (last_historic is None or reading.at <= last_historic):
-                s.append(f'<circle class="glucose_marker" cx="{_f(frame.x(_hours(glucose_day, reading.at)))}" '
-                         f'cy="{_f(frame.y(reading.value))}" r="1.5" fill="{_INK}" fill-opacity=".38"/>')
-        for injection in drawn:
-            t = _hours(glucose_day, injection.at)
-            value = _value_at(points, t)
-            if value is not None:
-                s.append(f'<circle class="glucose_marker glucose_dose_touch" cx="{_f(frame.x(t))}" '
-                         f'cy="{_f(frame.y(value))}" r="2.6" '
-                         f'fill="#fff" stroke="{_INK}" stroke-width="1.4"/>')
+        d = _path(frame, segments)
+        s.append(f'<path d="{d}" class="glucose_line" stroke="url(#{uid}r)"/>')
+        if scrub:
+            # The focused stretch of the curve, at full colour over the faded line.
+            s.append(f'<path d="{d}" class="glucose_focus_line" stroke="url(#{uid}r)" fill="none" stroke-width="2.6" '
+                     f'stroke-linecap="round" stroke-linejoin="round" clip-path="url(#{uid}f)" style="display:none"/>')
     s.append("</g>")
-
-    for mark in sensors:
-        a = _hours(glucose_day, mark.at)
-        label = (f'<text x="10" y="3.5" font-size="9.5" font-weight="600" fill="var(--color-muted)">new sensor · warm-up</text>'
-                 if tall else "")
-        s.append(f'<g class="glucose_marker" transform="translate({_f(frame.x(a))},{_f(pt - 12)})">'
-                 f'<circle r="6.5" fill="#fff" stroke="{_INK}" stroke-opacity=".55" stroke-width="1.4"/>'
-                 f'<circle r="2.3" fill="{_INK}" fill-opacity=".55"/>{label}</g>')
-    for mark in glucose_day.marks:
-        if mark.kind != StudyLogKind.GLUCOMETER.value:
-            continue
-        label = (f'<text x="8" y="2" font-size="10" font-weight="700" fill="var(--color-blood)">{mark.value}</text>'
-                 if tall else "")
-        s.append(f'<g class="glucose_marker" transform="translate({_f(frame.x(_hours(glucose_day, mark.at)))},'
-                 f'{_f(frame.y(mark.value) - 2)})"><path d="{_DROP}" fill="var(--color-blood)" stroke="#fff" '
-                 f'stroke-width="1.4"/>{label}</g>')
-
-    # Lanes: meals, then rapid, then basal.
-    for meal in glucose_day.meals:
-        a, b = _hours(glucose_day, meal.start), _hours(glucose_day, meal.end)
-        w = max(frame.x(b) - frame.x(a), 6)
-        colour = "var(--color-macro-carbs)" if not meal.estimated_end else f"url(#{uid}el)"
-        opacity = ' fill-opacity=".75"' if not meal.estimated_end else ""
-        carbs = f"{meal.carbs:.0f}g" if meal.carbs is not None else ""
-        if meal.meal_type in _FUEL_FILL:
-            # A gel or a rescue: its colour says it, without a window or a label.
-            w, colour, opacity, carbs = 6, _FUEL_FILL[meal.meal_type], ' fill-opacity=".85"', ""
-        s.append(f'<g class="glucose_marker"><rect x="{_f(frame.x(a))}" y="{_f(lane_meal - 4)}" width="{_f(w)}" '
-                 f'height="8" rx="4" fill="{colour}"{opacity}/>'
-                 f'<text x="{_f(frame.x(a) + w + 3)}" y="{_f(lane_meal + 3.5)}" font-size="9.5" font-weight="600" '
-                 f'fill="{_INK}">{carbs}</text></g>')
-    for insulin_type, lane in ((InsulinType.RAPID, lane_rapid), (InsulinType.BASAL, lane_basal)):
-        in_lane = [i for i in drawn if i.insulin_type is insulin_type]
-        centres = [frame.x(_hours(glucose_day, i.at)) for i in in_lane]
-        lane_end = -1e9
-        for index, injection in enumerate(in_lane):
-            label = "?" if injection.units is None else f"{injection.units:g}U"
-            basal = insulin_type is InsulinType.BASAL
-            pw = len(label) * 6 + 10
-            cx = centres[index]
-            px = min(max(cx - pw / 2, 0), frame.w - pw)
-            crowded = px < lane_end + 3 or any(
-                px - 4 <= other <= px + pw + 4 for j, other in enumerate(centres) if j != index
-            )
-            if crowded:
-                # The pill would step on another dose of its lane: a dot, the
-                # units in the scrub and in the day list (§9.24).
-                s.append(f'<circle class="glucose_marker glucose_dose" cx="{_f(cx)}" cy="{_f(lane)}" r="3" '
-                         f'fill="{"#fff" if basal else _INK}" stroke="{_INK}" '
-                         f'stroke-opacity="{".45" if basal else "0"}"/>')
-                continue
-            lane_end = px + pw
-            s.append(f'<g transform="translate({_f(px)},{_f(lane)})"><g class="glucose_marker glucose_dose">'
-                     f'<rect y="-7" width="{pw}" height="14" rx="7" fill="{"#fff" if basal else _INK}" stroke="{_INK}" '
-                     f'stroke-opacity="{".35" if basal else "0"}"/><text x="{pw / 2:g}" y="3.3" text-anchor="middle" '
-                     f'font-size="9" font-weight="700" fill="{_INK if basal else "#fff"}">{label}</text></g></g>')
+    drops, taps = _drops(frame, day, focuses)
+    s += drops
 
     s.append(f'<line x1="{frame.pad_l:g}" x2="{_f(frame.w - frame.pad_r)}" y1="{_f(pb + 4)}" y2="{_f(pb + 4)}" '
              f'stroke="{_INK}" stroke-opacity=".08"/>')
+    items = _lane_items(day)
+    if focuses is not None:
+        items = [dataclasses.replace(item, focus=dataclasses.replace(item.focus, key=f"p{n}"))
+                 for n, item in enumerate(items)]
+        focuses += [item.focus for item in items]
+    s += _lane(frame, items, lane, uid, focus=scrub)
+    if focuses:
+        s += _focus_layers(frame, day, focuses, lane)
     if glucose_day.last is not None and points:
         t, v = points[-1]
         colour = _LEVEL_FILL.get(glucose_level(v), _INK)
@@ -355,13 +691,14 @@ def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: fl
         s.append(f'<text class="glucose_axis" x="{_f(frame.x(hour))}" y="{_f(frame.h - 4)}" text-anchor="middle">'
                  f'{hour % 24:02d}</text>')
     if scrub and points:
-        s.append(f'<g class="glucose_tip" style="display:none"><line class="glucose_tip_line" y1="{_f(pt - 6)}" '
-                 f'y2="{_f(pb)}" stroke="{_INK}" stroke-opacity=".35"/><circle class="glucose_tip_dot" r="4.5" '
-                 f'fill="#fff" stroke="{_INK}" stroke-width="2"/><rect class="glucose_tip_bg" height="20" rx="10" '
+        s.append(f'<g class="glucose_tip" style="display:none;pointer-events:none"><line class="glucose_tip_line" '
+                 f'y1="{_f(pt - 6)}" y2="{_f(pb)}" stroke="{_INK}" stroke-opacity=".35"/><circle class="glucose_tip_dot" '
+                 f'r="4.5" fill="#fff" stroke="{_INK}" stroke-width="2"/><rect class="glucose_tip_bg" height="20" rx="10" '
                  f'y="{_f(pt - 22)}"/><text class="glucose_tip_text" y="{_f(pt - 8)}" text-anchor="middle"></text></g>'
-                 f'<rect class="glucose_scrub" x="{frame.pad_l:g}" y="0" width="{_f(width)}" height="{_f(pb)}" '
-                 'fill="transparent"/>')
+                 f'<rect class="glucose_scrub" x="{frame.pad_l:g}" y="{_f(scrub_top)}" width="{_f(width)}" '
+                 f'height="{_f(pb - scrub_top)}" fill="transparent"/>')
     s.append("</svg>")
+    drawn = [i for i in glucose_day.injections if not i.awaiting]
     data = {
         "w": frame.w, "padL": frame.pad_l, "padR": frame.pad_r, "padT": pt, "plotB": pb,
         "yMin": frame.y_min, "yMax": frame.y_max,
@@ -373,7 +710,16 @@ def glucose_svg(glucose_day, *, tall: bool, scrub: bool, uid: str, now_hours: fl
              "basal" if i.insulin_type is InsulinType.BASAL else "rapid"]
             for i in drawn
         ],
+        "meters": [
+            [round(_hours(glucose_day, m.at), 4), m.value]
+            for m in glucose_day.marks
+            if m.kind == StudyLogKind.GLUCOMETER.value and m.value is not None
+        ],
     }
+    if focuses:
+        data["focus"] = {f.key: [round(f.a, 4), round(f.b, 4)] for f in focuses}
+        data["drops"] = taps
+        data["panels"] = [[f.key, f.title, list(f.lines)] for f in focuses]
     return "".join(s), data
 
 
@@ -432,19 +778,33 @@ def _import_chip():
 
 
 def _legend(glucose_day):
-    def item(colour: str, text: str, border: bool = False):
-        return Div(
-            Span(cls=f"inline-block w-2.5 h-1.5 rounded-sm mr-1 {colour}{' border border-ink/40' if border else ''}"),
-            text,
-        )
+    def item(colour: str, text: str):
+        return Div(Span(cls=f"inline-block w-2.5 h-1.5 rounded-sm mr-1 {colour}"), text)
 
-    items = [item("bg-macro-carbs", "meals"), item("bg-ink", "rapid"), item("bg-white", "basal", border=True)]
+    items = [item("bg-macro-carbs", "meals"), item("bg-ink", "rapid"), item("bg-white border border-ink", "basal")]
     if glucose_day.workouts or glucose_day.stretches:
         items.append(item("bg-sport", "sport"))
     if glucose_day.sleep:
         items.append(item("bg-ice-deep", "sleep"))
     layout = "text-left grid grid-cols-2 gap-x-3" if len(items) > 3 else "text-right flex flex-col"
     return Div(*items, cls=f"text-[11px] text-muted gap-y-0.5 {layout}")
+
+
+def _focus_panel(panels):
+    """Under the History chart, the text of what is focused (§9.24): one block
+    per thing that can be tapped, hidden until static/js/glucose_chart.js shows it."""
+    if not panels:
+        return ()
+    blocks = [
+        Div(
+            P(title, cls="text-[12.5px] font-semibold text-ink"),
+            *[P(line, cls="text-[11.5px] text-muted tabular-nums leading-snug") for line in lines],
+            data_focus_panel=key,
+            hidden=True,
+        )
+        for key, title, lines in panels
+    ]
+    return (Div(*blocks, cls="glucose_focus_panel rounded-2xl bg-control px-3 py-2", aria_live="polite", hidden=True),)
 
 
 def _stat_tiles(glucose_day):
@@ -546,7 +906,12 @@ def glucose_card(glucose_day, now_local: datetime, *, place: str):
     is_today = glucose_day.day == now_local.date()
     now_hours = (now_local - glucose_day.start).total_seconds() / 3600 if is_today else None
     tall = place == "history"
-    svg, data = glucose_svg(glucose_day, tall=tall, scrub=tall, uid=f"g{place}", now_hours=now_hours)
+    # One id per place and day: the History keeps the neighbouring days in the
+    # page, and a clip or gradient id shared between two charts paints wrong.
+    uid = f"g{place}{glucose_day.day:%Y%m%d}"
+    svg, data = glucose_svg(glucose_day, tall=tall, scrub=tall, uid=uid, now_hours=now_hours)
+    # The panel texts go into the page, not into the chart's data.
+    panels = data.pop("panels", [])
     refresh = f"/glucose/card?day={glucose_day.day.isoformat()}&place={place}"
     # In the History a finger on the chart reads it, so it does not turn the page (frontend §13).
     swipe = {"data-no-swipe": "true"} if tall else {}
@@ -569,6 +934,7 @@ def glucose_card(glucose_day, now_local: datetime, *, place: str):
         history_tabs("glucose"),
         Div(_now_block(glucose_day, now_local, big=False), _import_chip(), cls="flex items-start justify-between"),
         chart,
+        *_focus_panel(panels),
         *_zone_note(glucose_day),
         _stat_tiles(glucose_day),
         id=GLUCOSE_CARD_ID,

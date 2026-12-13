@@ -163,6 +163,7 @@ def _base_html_shell(content_html: str) -> str:
     <script src="{asset_busted("/js/guide.js")}" defer></script>
     <script src="{asset_busted("/js/cart_eaten.js")}" defer></script>
     <script src="{asset_busted("/js/assistant.js")}" defer></script>
+    <script src="{asset_busted("/js/welcome.js")}" defer></script>
     <style>
       html {{
         background-color: var(--color-page);

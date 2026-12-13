@@ -57,6 +57,17 @@ ROUGH_CARBS_MAX_G = 1000.0
 
 
 @dataclass(frozen=True)
+class CartSummary:
+    """What the floating cart button says (frontend_conventions.md §14): how
+    many meals are planned and, with exactly one, its type and how many rows
+    it has (a base recipe counts as one row, as the cart draws it)."""
+
+    meals: int
+    meal_type: str | None = None
+    items: int = 0
+
+
+@dataclass(frozen=True)
 class IntakeEventRead:
     """Full read model of a meal event.
 

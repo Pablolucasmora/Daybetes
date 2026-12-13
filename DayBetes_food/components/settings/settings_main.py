@@ -3,6 +3,8 @@ from DayBetes_food.components.data_sources import ciqual_attribution, off_attrib
 from DayBetes_food.components.navigation import back_js
 from DayBetes_food.components.settings.subpage import SUBPAGE_CLS, SubpageHeader
 from DayBetes_food.components.settings.logging_settings import logging_settings_block
+from DayBetes_food.components.settings.my_day_settings import morning_check_in_row
+from DayBetes_food.components.settings.onboarding_settings import onboarding_settings_block
 from DayBetes_food.components.injection_zone import (
     INJECTION_ZONE_IMAGE_BY_ZONE,
     injection_zone_image,
@@ -16,6 +18,7 @@ from DayBetes_food.domain.meal_type_schedule import (
     AUTO_ASSIGNABLE_MEAL_TYPES,
     resolve_meal_type_window,
 )
+from DayBetes_food.domain.onboarding import reviews_new_foods
 from DayBetes_food.time_utils import to_local
 from DayBetes_food.config import CSRF_COOKIE_NAME
 from DayBetes_food.components.modal import (
@@ -27,7 +30,7 @@ from DayBetes_food.components.modal import (
 import re
 
 
-def settings_main(current_user=None):
+def settings_main(current_user=None, morning_check_in: bool = True):
     username = (current_user or {}).get("username") or "Usuario"
     email = (current_user or {}).get("email") or ""
     return Div(
@@ -86,6 +89,7 @@ def settings_main(current_user=None):
                 hx_swap="innerHTML",
                 hx_push_url="true",
             ),
+            morning_check_in_row(morning_check_in),
             Button(
                 "Tags",
                 type="button",
@@ -247,7 +251,7 @@ def insulin_threshold_block(min_carbs: int):
     )
 
 
-def meals_settings_page(min_carbs: int, overrides: dict, logging_prefs):
+def meals_settings_page(min_carbs: int, overrides: dict, logging_prefs, onboarding=None):
     """Settings > Meals (frontend_conventions.md §9.21): what decides how a meal is
     born and filled, starting with how much the user logs (§9.27). `overrides`
     are the user's own meal type slots (get_meal_type_schedule), the rest take
@@ -263,6 +267,10 @@ def meals_settings_page(min_carbs: int, overrides: dict, logging_prefs):
     return Div(
         SubpageHeader("Meals"),
         logging_settings_block(logging_prefs),
+        onboarding_settings_block(
+            onboarding.insulin_method if onboarding else None,
+            reviews_new_foods(onboarding.food_review if onboarding else None, logging_prefs),
+        ),
         insulin_threshold_block(min_carbs),
         Div(
             P("Meal type schedule", cls="web_section_label"),

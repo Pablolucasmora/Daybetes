@@ -5,8 +5,10 @@
 // - The switch sets `symptoms` (yes / no); NOTE unfolds the note.
 // - The display shows the current time and the morning chosen (the date
 //   input laid over it opens the picker), with the glucometer's digits.
-// - Opening it (`dbModalOpened`), the clock rings: it shakes on its legs for a
-//   moment, the bells more. Not with reduced motion (§10).
+// - When it opens by itself in the morning (the menu marks its layer with
+//   `data-clock-ring`, static/js/study_log.js), the clock rings: it shakes on
+//   its legs for a moment, the bells more. Opened by hand it does not. Not
+//   with reduced motion (§10).
 (function () {
   if (window.__dbClockReady) return;
   window.__dbClockReady = true;
@@ -135,11 +137,14 @@
     }
 
     if (dialog) {
-      dialog.addEventListener("dbModalOpened", function () {
+      dialog.addEventListener("dbModalOpened", function (event) {
         paintTime();
-        ring();
+        var layer = event.target;
+        if (layer && layer.hasAttribute && layer.hasAttribute("data-clock-ring")) {
+          layer.removeAttribute("data-clock-ring");
+          ring();
+        }
       });
-      if (dialog.open) ring();
     }
     paintAll();
   }
