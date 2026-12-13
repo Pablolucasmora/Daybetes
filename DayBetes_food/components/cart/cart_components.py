@@ -1883,6 +1883,18 @@ def RecipeGroupModal(
     )
 
 
+def recipe_group_summary(items) -> str:
+    """The line under a base recipe's name: how many ingredients and, as a loose
+    ingredient shows it (`_preparation_summary`), its timing. It is set in
+    `Adjust` for all of them, so it is shown when they share it."""
+    count = len(items)
+    parts = [f"Base recipe · {count} ingredient{'s' if count != 1 else ''}"]
+    offsets = {item["sample"].offset_minutes for item in items}
+    if len(offsets) == 1 and (offset := offsets.pop()):
+        parts.append(f"{int(offset):+d} min")
+    return " · ".join(parts)
+
+
 def RecipeGroupRow(event, plate, name: str, items, plate_labels, preparation, prefs=SHOW_ALL):
     """A base recipe in a plate as one row (frontend §9.5): its name, how many
     ingredients, its grams (changing them scales every ingredient), its carbs,
@@ -1903,7 +1915,7 @@ def RecipeGroupRow(event, plate, name: str, items, plate_labels, preparation, pr
             Div(
                 Div(name, cls="text-[15px] font-bold leading-snug"),
                 Span(
-                    f"Base recipe · {count} ingredient{'s' if count != 1 else ''}",
+                    recipe_group_summary(items),
                     cls="text-[12.5px] text-muted",
                 ),
                 cls="flex flex-col min-w-0 flex-1",

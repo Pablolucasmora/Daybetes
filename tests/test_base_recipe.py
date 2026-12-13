@@ -173,3 +173,16 @@ def test_a_new_form_starts_caffeine_and_alcohol_at_zero():
 
 def test_an_edit_form_keeps_an_unknown_value_empty():
     assert [value for *_, value in _caffeine_alcohol("", "", new=False)] == ["", ""]
+
+
+def test_a_base_recipe_row_shows_the_timing_its_ingredients_share():
+    """Its offset is set in Adjust for all of them (frontend §9.5)."""
+    from DayBetes_food.components.cart.cart_components import recipe_group_summary
+
+    def items(*offsets):
+        return [{"sample": SimpleNamespace(offset_minutes=offset)} for offset in offsets]
+
+    assert recipe_group_summary(items(15, 15)) == "Base recipe · 2 ingredients · +15 min"
+    assert recipe_group_summary(items(-10)) == "Base recipe · 1 ingredient · -10 min"
+    assert recipe_group_summary(items(0, 0)) == "Base recipe · 2 ingredients"
+    assert recipe_group_summary(items(None, 5)) == "Base recipe · 2 ingredients"
