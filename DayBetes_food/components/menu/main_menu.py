@@ -1,5 +1,6 @@
 from fasthtml.common import *
 from DayBetes_food.components.menu.layout import IslandLogo
+from DayBetes_food.components.injection_meal import MEAL_NOT_READ
 from DayBetes_food.components.menu.sections import quick_actions
 
 
@@ -17,6 +18,9 @@ def main_menu(
     guess_reminder=None,
     morning_check_in: bool = True,
     logging_mode=None,
+    injection_meals=MEAL_NOT_READ,
+    sensor_brands=None,
+    check_in=None,
 ):
     """The home page from the data the route read (code_conventions.md §1.4)."""
 
@@ -34,6 +38,9 @@ def main_menu(
                           guess_reminder=guess_reminder,
                           morning_check_in=morning_check_in,
                           logging_mode=logging_mode,
+                          injection_meals=injection_meals,
+                          sensor_brands=sensor_brands,
+                          check_in=check_in,
                       ),
                       cls="""
                       mt-2

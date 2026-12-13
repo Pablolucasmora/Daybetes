@@ -11,6 +11,9 @@ from DayBetes_food.domain.catalog import (
     CATALOG_COOKING_FACTOR_RANGE,
 )
 from DayBetes_food.domain.constants import (
+    IllnessTrend,
+    LoggedShare,
+    NotLoggedReason,
     NOVA_MAX,
     NOVA_MIN,
     YUKA_MAX,
@@ -1327,9 +1330,19 @@ def study_log_check_constraints() -> dict[str, dict[str, str]]:
         ),
         "daily_log": dict(
             [
-                ("ck_daily_log_sleep_quality", "sleep_quality >= 0 AND sleep_quality <= 4"),
-                ("ck_daily_log_stress", "stress >= 0 AND stress <= 4"),
-                ("ck_daily_log_mood", "mood >= 0 AND mood <= 4"),
+                ("ck_daily_log_sleep_quality", "sleep_quality IS NULL OR (sleep_quality >= 0 AND sleep_quality <= 4)"),
+                ("ck_daily_log_stress", "stress IS NULL OR (stress >= 0 AND stress <= 4)"),
+                ("ck_daily_log_illness_trend", f"illness_trend IS NULL OR illness_trend IN ({sql_in_list(IllnessTrend)})"),
+                ("ck_daily_log_logged", f"logged IS NULL OR logged IN ({sql_in_list(LoggedShare)})"),
+                (
+                    "ck_daily_log_not_logged_reason",
+                    f"not_logged_reason IS NULL OR (not_logged_reason IN ({sql_in_list(NotLoggedReason)}) "
+                    f"AND logged IS NOT NULL AND logged <> '{LoggedShare.ALL.value}')",
+                ),
+                (
+                    "ck_daily_log_moments",
+                    "moments IS NULL OR (cardinality(moments) > 0 AND array_position(moments, NULL) IS NULL)",
+                ),
                 _note_check("daily_log"),
             ]
         ),
@@ -1395,10 +1408,14 @@ _STUDY_LOG_COLUMNS = {
         note TEXT,""",
     "daily_log": """
         log_date DATE NOT NULL, -- the morning it was filled for (study 2.2 O, 2026-12-02)
-        sleep_quality SMALLINT NOT NULL, -- 0-4, the night that ends on log_date
-        stress SMALLINT NOT NULL, -- 0-4, the day before log_date
-        mood SMALLINT NOT NULL, -- 0-4, the day before log_date
-        symptoms BOOLEAN NOT NULL, -- symptoms of illness the day before
+        sleep_quality SMALLINT, -- 0-4, the night that ends on log_date; NULL = not answered
+        stress SMALLINT, -- 0-4, the day before log_date; NULL = not answered
+        woke_by_diabetes BOOLEAN NOT NULL DEFAULT FALSE, -- woke up in the night for the diabetes (2026-12-13)
+        usual_day BOOLEAN, -- the day before was a usual one; NULL = not answered
+        moments VARCHAR(30)[], -- hour contexts of the day before, without hours (ContextEventKind or own words)
+        illness_trend VARCHAR(20), -- IllnessTrend, only with an open illness
+        logged VARCHAR(20), -- LoggedShare of the day before
+        not_logged_reason VARCHAR(20), -- NotLoggedReason, only when not everything got logged
         note TEXT,""",
     "body_weight": """
         measured_at TIMESTAMPTZ NOT NULL,

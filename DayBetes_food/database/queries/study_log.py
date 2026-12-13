@@ -8,6 +8,7 @@ from the request (§11.9).
 """
 
 from dataclasses import fields as dataclass_fields
+from datetime import timedelta
 
 from psycopg import sql
 from psycopg.errors import UniqueViolation
@@ -15,7 +16,8 @@ from psycopg.errors import UniqueViolation
 from DayBetes_food.database.mappers import study_log_row_from_row
 from DayBetes_food.database.queries.sensor_brand import get_sensor_brand
 from DayBetes_food.database.queries.crud import _execute_query, _execute_query_many
-from DayBetes_food.domain.constants import StudyLogKind
+from DayBetes_food.domain.check_in import CarriedPeriod
+from DayBetes_food.domain.constants import IntakeEventState, MealType, PenDoseStatus, StudyLogKind
 from DayBetes_food.domain.study_log import (
     ContextEventValues,
     CurrentSensor,
@@ -57,11 +59,13 @@ def _columns(kind: StudyLogKind) -> list[str]:
 
 
 def _params(values) -> dict:
-    """Column -> value: enums travel as their code (§4.3)."""
-    return {
-        field.name: getattr(getattr(values, field.name), "value", getattr(values, field.name))
-        for field in dataclass_fields(values)
-    }
+    """Column -> value: enums travel as their code (§4.3), tuples as arrays."""
+    params = {}
+    for field in dataclass_fields(values):
+        value = getattr(values, field.name)
+        # A tuple of kinds is an array column (daily_log.moments).
+        params[field.name] = list(value) if isinstance(value, tuple) else getattr(value, "value", value)
+    return params
 
 
 def _select(kind: StudyLogKind) -> sql.Composed:
@@ -253,3 +257,135 @@ def list_log_suggestions(connection, user_id: int) -> dict:
         StudyLogKind.CONTEXT: list_log_kinds(connection, user_id, StudyLogKind.CONTEXT),
     }
 
+
+
+# --- The morning check-in's day question (study §2.2 O, 2026-12-13) ----------------
+
+
+def list_carried_periods(connection, user_id: int, log_date) -> list[CarriedPeriod]:
+    """The periods that were going on the day before `log_date`."""
+    rows = _execute_query_many(
+        connection,
+        """
+        SELECT t.id, t.kind, t.started_on, t.ended_on
+        FROM study_period t
+        WHERE t.users_id = %(user_id)s AND t.started_on <= %(yesterday)s
+          AND (t.ended_on IS NULL OR t.ended_on >= %(yesterday)s)
+        ORDER BY t.started_on, t.id;
+        """,
+        {"user_id": user_id, "yesterday": log_date - timedelta(days=1)},
+        commit=False,
+    )
+    return [CarriedPeriod(int(r["id"]), r["kind"], r["started_on"], r["ended_on"]) for r in rows]
+
+
+def list_unusual_days(connection, user_id: int, first_day, last_day) -> set:
+    """The days in [first_day, last_day] the morning check-in after them called
+    not usual (study §2.2 O): the check-in of a morning answers for the day before."""
+    rows = _execute_query_many(
+        connection,
+        "SELECT log_date - 1 AS day FROM daily_log WHERE users_id = %(user_id)s AND usual_day IS FALSE "
+        "AND log_date BETWEEN %(first)s AND %(last)s;",
+        {"user_id": user_id, "first": first_day + timedelta(days=1), "last": last_day + timedelta(days=1)},
+        commit=False,
+    )
+    return {row["day"] for row in rows}
+
+
+def set_period_end(connection, user_id: int, period_id: int, ended_on, commit: bool = True) -> None:
+    """Move the end of one period of the user (never before its start)."""
+    _execute_query(
+        connection,
+        "UPDATE study_period SET ended_on = GREATEST(%(ended_on)s, started_on), updated_at = CURRENT_TIMESTAMP "
+        "WHERE id = %(period_id)s AND users_id = %(user_id)s;",
+        {"ended_on": ended_on, "period_id": period_id, "user_id": user_id},
+        commit=commit,
+    )
+
+
+def count_day_kinds(connection, user_id: int, since) -> dict[str, int]:
+    """Periods started since `since`, by kind."""
+    rows = _execute_query_many(
+        connection,
+        "SELECT kind, COUNT(*) AS n FROM study_period WHERE users_id = %(user_id)s AND started_on >= %(since)s GROUP BY kind;",
+        {"user_id": user_id, "since": since},
+        commit=False,
+    )
+    return {r["kind"]: int(r["n"]) for r in rows}
+
+
+def count_hour_kinds(connection, user_id: int, since_day, since_at) -> dict[str, int]:
+    """Hour contexts since then, by kind: those logged with hours and those
+    marked in a check-in."""
+    rows = _execute_query_many(
+        connection,
+        """
+        SELECT kind, COUNT(*) AS n FROM (
+            SELECT kind FROM context_event WHERE users_id = %(user_id)s AND started_at >= %(since_at)s
+            UNION ALL
+            SELECT unnest(moments) FROM daily_log WHERE users_id = %(user_id)s AND log_date >= %(since_day)s
+        ) used GROUP BY kind;
+        """,
+        {"user_id": user_id, "since_day": since_day, "since_at": since_at},
+        commit=False,
+    )
+    return {r["kind"]: int(r["n"]) for r in rows}
+
+
+def list_context_kinds_between(connection, user_id: int, since, until) -> list[str]:
+    """The kinds of the context events that started between two instants."""
+    rows = _execute_query_many(
+        connection,
+        "SELECT DISTINCT kind FROM context_event WHERE users_id = %(user_id)s "
+        "AND started_at >= %(since)s AND started_at < %(until)s;",
+        {"user_id": user_id, "since": since, "until": until},
+        commit=False,
+    )
+    return [r["kind"] for r in rows]
+
+
+def first_night_activity(connection, user_id: int, since, until):
+    """The first dose or eaten meal between two instants: (at, units, rescue),
+    units None for a meal; None if there was neither. A dose counts from the
+    app or from the pen alone (a possible check only once confirmed), so the
+    nights without the app open count too."""
+    row = _execute_query(
+        connection,
+        """
+        SELECT at, units, rescue FROM (
+            SELECT shot_time AS at, units, FALSE AS rescue FROM insulin_injections
+            WHERE users_id = %(user_id)s AND shot_time >= %(since)s AND shot_time < %(until)s
+            UNION ALL
+            SELECT injected_at, units::real, FALSE FROM pen_injection
+            WHERE users_id = %(user_id)s AND injected_at >= %(since)s AND injected_at < %(until)s
+              AND (status <> %(possible_check)s OR confirmed)
+            UNION ALL
+            SELECT meal_time, NULL::real, meal_type IS NOT DISTINCT FROM %(rescue)s FROM intake_event
+            WHERE users_id = %(user_id)s AND state = %(consumed)s
+              AND meal_time >= %(since)s AND meal_time < %(until)s
+        ) night ORDER BY at LIMIT 1;
+        """,
+        {
+            "user_id": user_id,
+            "since": since,
+            "until": until,
+            "consumed": IntakeEventState.CONSUMED.value,
+            "possible_check": PenDoseStatus.POSSIBLE_CHECK.value,
+            "rescue": MealType.RESCUE.value,
+        },
+        commit=False,
+    )
+    if row is None:
+        return None
+    return row["at"], (float(row["units"]) if row["units"] is not None else None), bool(row["rescue"])
+
+
+def has_glucometer_reading(connection, user_id: int, since, until, reason) -> bool:
+    row = _execute_query(
+        connection,
+        "SELECT 1 AS ok FROM glucometer_reading WHERE users_id = %(user_id)s AND reason = %(reason)s "
+        "AND measured_at >= %(since)s AND measured_at < %(until)s LIMIT 1;",
+        {"user_id": user_id, "since": since, "until": until, "reason": reason.value},
+        commit=False,
+    )
+    return row is not None
