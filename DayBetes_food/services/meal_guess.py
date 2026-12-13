@@ -36,6 +36,7 @@ from DayBetes_food.domain.meal_guess import (
     DEFAULT_RULE,
     NOT_A_DAY_MEAL,
     Calibration,
+    DaySkip,
     MealRule,
     PossibleTime,
     RapidDose,
@@ -219,13 +220,15 @@ def _answered_item(stored: StoredAnswer, zone: ZoneInfo, glucose: dict) -> Guess
 
 def load_guess_card(
     connection, user_id: int, day: date, today: date, zone: ZoneInfo, window: ReadingsWindow | None = None
-) -> GuessCard | None:
-    """The card of a day, or None when it is not asked about."""
-    if day not in _asked_days(today):
+) -> GuessCard | DaySkip | None:
+    """The card of a day; a past day it does not ask about gets only its Skip
+    day (`DaySkip`), and today or a future day nothing."""
+    if day >= today:
         return None
-    card = next(iter(_cards(connection, user_id, [day], zone, window)), None)
+    card = next(iter(_cards(connection, user_id, [day], zone, window)), None) if day in _asked_days(today) else None
     if card is None:
-        return None
+        mark = list_meal_guess_days(connection, user_id, day, day).get(day, GuessDay())
+        return DaySkip(day, mark.is_skipped)
     items = [item if item.meal_type else replace(item, meal_type=meal_type_for_time(connection, user_id, item.at.time()))
              for item in card.items]
     return replace(card, items=items)

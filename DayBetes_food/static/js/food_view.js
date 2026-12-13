@@ -100,4 +100,14 @@
     }
     store(url, input ? input.value : "");
   });
+
+  // A new list (a search, a pill, a tab, a filter) starts at the top of the
+  // page, so its first results are in view; done just before it is drawn
+  // (frontend_conventions.md §5). Results of other sources, added below the
+  // list, leave the scroll where it is.
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var target = event.detail ? event.detail.target : null;
+    if (!target || target.id !== "food-list" || !event.detail.shouldSwap) return;
+    if (window.scrollY > 0) window.scrollTo(0, 0);
+  });
 })();

@@ -60,6 +60,15 @@ NOT_A_DAY_MEAL = (MealType.RESCUE, MealType.EXERCISE, MealType.DRINK)
 
 
 @dataclass(frozen=True)
+class DaySkip:
+    """A past day with no card: it can still be skipped, so it is not used to
+    learn the meal times (frontend §9.26)."""
+
+    day: date
+    skipped: bool
+
+
+@dataclass(frozen=True)
 class MealRule:
     """Limits of the rule. A dose opens a probable meal after `gap_minutes`
     without any, or when it is of `min_units` or more with the glucose at
