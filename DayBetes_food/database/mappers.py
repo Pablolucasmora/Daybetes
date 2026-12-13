@@ -528,6 +528,7 @@ def portion_detail_read_from_row(row: dict) -> PortionDetailRead:
             source=source,
             split_method=_enum_from_row(row, "split_method", FractionMethod),
             recipe_group=row.get("recipe_group"),
+            recipe_group_serving_g=row.get("recipe_group_serving_g"),
         )
     except KeyError as exc:
         raise InfrastructureError(f"Missing required field {exc} in portion_detail row") from exc

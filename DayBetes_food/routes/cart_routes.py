@@ -135,7 +135,7 @@ from DayBetes_food.services.change_food import change_portion_food
 from DayBetes_food.services.recipe_group import (
     delete_group,
     keep_group_part,
-    set_group_amount,
+    set_group_amount_in,
     set_group_amount_method,
     set_group_offset,
 )
@@ -1003,22 +1003,27 @@ def setup_cart_routes(rt):
     # ingredients of that plate with its `recipe_group`, read from the database.
 
     @rt("/cart/portion/{portion_id}/group/amount")
-    def post(request: Request, portion_id: PathId, amount_value: str = ""):
-        """New grams of a base recipe: every ingredient scales with it."""
+    def post(request: Request, portion_id: PathId, amount_value: str = "", amount_unit: str = AmountInputUnit.GRAMS.value):
+        """New amount of a base recipe, in its unit (servings when it kept them,
+        measurement §4.7): every ingredient scales with it."""
         if request.headers.get("HX-Request") != "true":
             return _error(request, AuthorizationError, _NOT_HTMX)
         user_id = get_current_user_id()
         if not user_id:
             return _error(request, AuthenticationError, _NO_SESSION)
         try:
-            grams = _to_float(amount_value)
+            unit = _parse_amount_unit(amount_unit)
+        except ValidationError as error:
+            return _error(request, ValidationError, str(error))
+        try:
+            value = _to_float(amount_value)
         except (TypeError, ValueError):
             return _error(request, ValidationError, "The amount is not a valid number.")
         with get_connection() as connection:
             try:
                 with connection.transaction():
                     portion, event_id, _ = lock_meal_portion(connection, int(user_id), portion_id)
-                    set_group_amount(connection, int(user_id), portion, grams)
+                    set_group_amount_in(connection, int(user_id), portion, value, unit)
                     resync_consumed_snapshot(connection, int(user_id), event_id)
             except NotFoundError:
                 return _error(request, NotFoundError, _INGREDIENT_GONE)

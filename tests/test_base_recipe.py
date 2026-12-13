@@ -24,8 +24,9 @@ def _source(carbs=10.0, fats=1.0, proteins=2.0):
     )
 
 
-def _portion(portion_id, amount, *, origin_id=1, group=None, plate_id=7, source=None):
+def _portion(portion_id, amount, *, origin_id=1, group=None, plate_id=7, source=None, serving=None):
     return SimpleNamespace(
+        recipe_group_serving_g=serving,
         id=portion_id,
         origin=PortionOrigin.CATALOG,
         origin_id=origin_id,
@@ -91,6 +92,42 @@ def test_the_grams_of_a_base_recipe_scale_every_ingredient(monkeypatch):
     )
     recipe_group.set_group_amount(None, 1, portions[0], 300.0)
     assert written == pytest.approx({1: 220.0, 2: 80.0})
+
+
+def test_a_base_recipe_kept_with_its_serving_takes_servings_in_the_cart(monkeypatch):
+    """Its serving was copied with its name when it was added (measurement §4.7)."""
+    from DayBetes_food.domain.constants import AmountInputUnit
+
+    portions = [
+        _portion(1, 150, origin_id=1, group="Bechamel", serving=100.0),
+        _portion(2, 50, origin_id=2, group="Bechamel", serving=100.0),
+    ]
+    written = {}
+    monkeypatch.setattr(recipe_group, "list_portions_by_event", lambda *args: portions)
+    monkeypatch.setattr(
+        recipe_group,
+        "update_portion_amount",
+        lambda connection, user_id, portion_id, amount, commit=True: written.__setitem__(portion_id, amount),
+    )
+    # 1.5 servings of 100 g: 150 g in all, shared out as 3 to 1.
+    recipe_group.set_group_amount_in(None, 1, portions[0], 1.5, AmountInputUnit.PORTION)
+    assert written == pytest.approx({1: 112.5, 2: 37.5})
+    # Added before it was kept, or without servings: grams only.
+    without = [_portion(3, 200, group="Bechamel")]
+    monkeypatch.setattr(recipe_group, "list_portions_by_event", lambda *args: without)
+    with pytest.raises(ValidationError):
+        recipe_group.set_group_amount_in(None, 1, without[0], 1.0, AmountInputUnit.PORTION)
+
+
+def test_the_cart_row_of_a_base_recipe_offers_servings_only_when_it_kept_them():
+    from fasthtml.common import Div, to_xml
+
+    from DayBetes_food.components.cart.cart_components import _group_amount_controls
+
+    with_serving = to_xml(Div(*_group_amount_controls("Bechamel", 1, "k", 150.0, 100.0, "#card")))
+    assert 'value="1,50"' in with_serving and 'name="amount_unit"' in with_serving and "serving (100g)" in with_serving
+    grams_only = to_xml(Div(*_group_amount_controls("Bechamel", 1, "k", 150.0, None, "#card")))
+    assert 'value="150"' in grams_only and "amount_unit" not in grams_only
 
 
 def test_a_base_recipe_needs_a_positive_amount(monkeypatch):

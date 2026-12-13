@@ -1233,6 +1233,11 @@ class DBSchema:
         recipe_group VARCHAR(255), -- The name of the base recipe this meal portion came with, copied when it was added: a copy, not a reference, since a recipe is not history (measurement 4.7, code §11.2.4). Part of the uniqueness key. NULL = not from a base recipe
         CONSTRAINT ck_portion_detail_recipe_group_only_for_event
             CHECK (recipe_group IS NULL OR intake_event_id IS NOT NULL),
+        recipe_group_serving_g REAL, -- Grams of one serving of that base recipe, copied with its name when it was added, so the cart can take servings (measurement 4.7). NULL = the recipe had no servings, it was added before 2026-12-13, or it is not from a base recipe
+        CONSTRAINT ck_portion_detail_recipe_group_serving_g_range
+            CHECK (recipe_group_serving_g IS NULL OR (recipe_group_serving_g > 0 AND recipe_group_serving_g <= 100000)),
+        CONSTRAINT ck_portion_detail_recipe_group_serving_g_needs_group
+            CHECK (recipe_group_serving_g IS NULL OR recipe_group IS NOT NULL),
 
         plate_id INTEGER
             CONSTRAINT fk_portion_detail_plate_id_intake_plate

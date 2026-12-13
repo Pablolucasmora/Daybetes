@@ -97,6 +97,13 @@ def parse_amount_grams(value) -> float:
     return float(value)
 
 
+def group_serving_g(portions: list["PortionDetailRead"]) -> float | None:
+    """Grams of one serving of the group, copied when the recipe was added
+    (measurement §4.7). Two additions with different servings keep the first one's; None
+    when none was copied (no servings, or added before 2026-12-13)."""
+    return next((float(p.recipe_group_serving_g) for p in portions if p.recipe_group_serving_g), None)
+
+
 def amount_to_grams(value: float, unit: AmountInputUnit, serving_grams: float | None) -> float:
     """Convert an amount typed in `unit` to grams (measurement_conventions.md 4.2, 11).
 
@@ -203,6 +210,8 @@ class PortionDetailRead:
     split_method: FractionMethod | None = None
     # Name of the base recipe it came with, a copy (measurement §4.7); None = not from one.
     recipe_group: str | None = None
+    # Grams of one serving of that recipe, copied with its name; None = no servings.
+    recipe_group_serving_g: float | None = None
 
 
 def check_cooked_weight(origin: PortionOrigin, cooking_factor: float | None, value: bool, *, current: bool = False) -> None:
@@ -249,6 +258,8 @@ class PortionDetailCreate:
     split_method: FractionMethod | None = None
     # Meal portions only: the base recipe it came with (measurement §4.7).
     recipe_group: str | None = None
+    # And the grams of one of its servings, when it has them (§4.7).
+    recipe_group_serving_g: float | None = None
 
 
 @dataclass(frozen=True)

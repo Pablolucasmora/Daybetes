@@ -61,6 +61,7 @@ from DayBetes_food.domain.portion_detail import (
     portion_carbs_margin,
     conservation_applies,
     ripeness_applies,
+    group_serving_g,
     source_has_no_macros,
 )
 from DayBetes_food.domain.recipe import RECIPE_NAME_MAX_LENGTH
@@ -1883,6 +1884,69 @@ def RecipeGroupModal(
     )
 
 
+def _group_amount_controls(name: str, anchor_id: int, item_key: str, grams: float, serving_g, card_target: str):
+    """The amount of a base recipe (frontend §9.5). With the grams of a serving
+    kept when it was added (measurement §4.7), in servings by default with the
+    unit selector of a loose ingredient; without them, in grams."""
+    post = {
+        "hx_post": f"/cart/portion/{anchor_id}/group/amount",
+        "hx_trigger": "change",
+        "hx_target": card_target,
+        "hx_swap": "outerHTML",
+    }
+    if not serving_g:
+        return (
+            Input(
+                type="text",
+                inputmode="decimal",
+                name="amount_value",
+                value=f"{grams:.0f}",
+                aria_label=f"Grams of {name}",
+                cls=f"{_QUIET_NUMBER_CLS} w-14 shrink-0 text-xl text-right",
+                onclick="this.select()",
+                **post,
+            ),
+            Span("g", cls="text-[15px] font-semibold shrink-0"),
+        )
+    display_id = f"group_display_{item_key}"
+    select_id = f"group_unit_{item_key}"
+    grams_id = f"group_grams_{item_key}"
+    return (
+        Input(
+            type="text",
+            inputmode="decimal",
+            id=display_id,
+            name="amount_value",
+            value=f"{grams / serving_g:.2f}".replace(".", ","),
+            aria_label=f"Amount of {name}",
+            cls=f"{_QUIET_NUMBER_CLS} w-12 shrink-0 text-xl text-right",
+            hx_include="closest form",
+            oninput=f"dbRecalcGrams('{display_id}','{select_id}','{grams_id}')",
+            onclick="this.select()",
+            **post,
+        ),
+        # Presentation only, not submitted: the server converts the value itself (§7.13).
+        Input(type="hidden", id=grams_id, value=f"{grams:.6f}"),
+        _pick(
+            Select(
+                *_unit_options(serving_g, "g"),
+                id=select_id,
+                name="amount_unit",
+                data_display_id=display_id,
+                data_grams_id=grams_id,
+                data_persist_key=f"cart_unit_{item_key}",
+                data_inline_select="true",
+                aria_label=f"Unit of {name}",
+                cls=_OVERLAY_SELECT_CLS,
+                onchange=f"dbRecalcDisplayFromGrams('{display_id}','{select_id}','{grams_id}')",
+            ),
+            "serving",
+            text_cls="text-[15px] font-semibold shrink-0",
+        ),
+        Span(f"{grams:.0f} g", cls="text-[12.5px] text-muted whitespace-nowrap"),
+    )
+
+
 def recipe_group_summary(items) -> str:
     """The line under a base recipe's name: how many ingredients and, as a loose
     ingredient shows it (`_preparation_summary`), its timing. It is set in
@@ -1910,6 +1974,7 @@ def RecipeGroupRow(event, plate, name: str, items, plate_labels, preparation, pr
     method = _group_amount_method(items)
     method_id = f"group_amount_method_{item_key}"
     count = len(items)
+    serving_g = group_serving_g([item["sample"] for item in items])
     return Div(
         Div(
             Div(
@@ -1924,20 +1989,7 @@ def RecipeGroupRow(event, plate, name: str, items, plate_labels, preparation, pr
             cls="flex items-start gap-0.5",
         ),
         Form(
-            Input(
-                type="text",
-                inputmode="decimal",
-                name="amount_value",
-                value=f"{grams:.0f}",
-                aria_label=f"Grams of {name}",
-                cls=f"{_QUIET_NUMBER_CLS} w-14 shrink-0 text-xl text-right",
-                hx_post=f"/cart/portion/{anchor_id}/group/amount",
-                hx_trigger="change",
-                hx_target=card_target,
-                hx_swap="outerHTML",
-                onclick="this.select()",
-            ),
-            Span("g", cls="text-[15px] font-semibold shrink-0"),
+            *_group_amount_controls(name, anchor_id, item_key, grams, serving_g, card_target),
             Span(f"{carbs:.1f} g carbs", cls="text-[12.5px] text-muted whitespace-nowrap"),
             Button(
                 "Adjust",

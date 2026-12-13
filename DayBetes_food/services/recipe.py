@@ -280,12 +280,11 @@ def add_recipe_to_meal(
         offset = auto_offset_minutes(event.meal_time if event else None, utc_now())
 
         single_plate = len(groups) == 1
-        factor = recipe_scale(
-            request.servings,
-            request.grams,
-            recipe.servings,
-            recipe_total_grams(portion.amount for _, portions in groups for portion in portions),
-        )
+        total_g = recipe_total_grams(portion.amount for _, portions in groups for portion in portions)
+        factor = recipe_scale(request.servings, request.grams, recipe.servings, total_g)
+        # A base recipe leaves the grams of a serving with its name, so the cart
+        # can take servings (§4.7); without servings, nothing.
+        group_serving_g = total_g / recipe.servings if recipe.is_base and recipe.servings and total_g > 0 else None
         # To plate (§4.7): this part of each ingredient goes to the meal, the rest
         # into new containers, as Keep part in fridge (§4.8.5).
         keep = request.to_plate
@@ -344,6 +343,7 @@ def add_recipe_to_meal(
                         is_cooked_weight=portion.is_cooked_weight,
                         # A base recipe leaves its name, a copy (measurement §4.7).
                         recipe_group=recipe.name if recipe.is_base else None,
+                        recipe_group_serving_g=group_serving_g,
                     ),
                     commit=False,
                 )
@@ -383,6 +383,12 @@ class BaseRecipeFood:
     @property
     def name(self) -> str:
         return self.recipe.name
+
+    @property
+    def group_serving_g(self) -> float | None:
+        """What its ingredients keep as a serving in a meal (§4.7): only a recipe
+        with servings has one (`serving_g` is then the whole recipe)."""
+        return self.serving_g if self.recipe.servings else None
 
 
 def base_recipe_food(connection, user_id: int, recipe_id: int) -> BaseRecipeFood | None:
@@ -430,6 +436,7 @@ def add_base_recipe_portions(
                 amount_method=portion.amount_method,
                 is_cooked_weight=portion.is_cooked_weight,
                 recipe_group=base.name,
+                recipe_group_serving_g=base.group_serving_g,
             ),
             commit=False,
         )
