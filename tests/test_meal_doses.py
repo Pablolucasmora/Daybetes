@@ -253,6 +253,27 @@ def test_a_skipped_day_leaves_a_line_to_ask_again_and_no_unusual_day(app_config)
     assert "Ask again" in html and '"skip": "no"' in html and "Breakfast?" not in html
 
 
+def test_every_past_day_can_be_skipped(app_config):
+    """Skip day also with everything answered and on a day without a card (§9.26)."""
+    from fasthtml.common import to_xml
+
+    from DayBetes_food.components.history.meal_guess import MealGuessCard, MealGuessModals
+    from DayBetes_food.domain.meal_guess import DaySkip
+    from DayBetes_food.services.meal_guess import GuessItem
+
+    yes = next(answer for answer in MealGuessAnswer if answer is not MealGuessAnswer.NOT_MEAL)
+    answered = GuessItem(at(9), at(9), 4.0, 151, meal_type=MealType.BREAKFAST, answer=yes, answer_id=5, event_id=7)
+    html = to_xml(MealGuessCard(_card(answered))).replace("&quot;", '"')
+    assert "Meals confirmed" in html and "Skip day" in html and "How?" in html
+
+    bare = DaySkip(date(2026, 6, 1), skipped=False)
+    html = to_xml(MealGuessCard(bare)).replace("&quot;", '"')
+    assert "Skip day" in html and '"skip": "yes"' in html and "2026-06-01" in html
+    assert MealGuessModals(bare) is None
+    html = to_xml(MealGuessCard(DaySkip(date(2026, 6, 1), skipped=True))).replace("&quot;", '"')
+    assert "Ask again" in html and '"skip": "no"' in html
+
+
 def test_a_meal_without_food_shows_its_guess_instead_of_zero_carbs(app_config):
     from fasthtml.common import to_xml
 

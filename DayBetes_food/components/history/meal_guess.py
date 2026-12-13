@@ -18,6 +18,7 @@ from DayBetes_food.components.modal import (
 )
 from DayBetes_food.domain.constants import MealGuessAnswer
 from DayBetes_food.domain.glucose import GLUCOSE_HIGH
+from DayBetes_food.domain.meal_guess import DaySkip
 from DayBetes_food.time_utils import to_local
 
 GUESS_PATH = "/history/guess"
@@ -233,7 +234,9 @@ def _how_modal(card):
 
 def MealGuessModals(card):
     """The pop-ups of the card, outside it (§8)."""
-    return None if card is None else Div(_other_time_modal(card), _how_modal(card), cls="contents")
+    if card is None or isinstance(card, DaySkip):
+        return None
+    return Div(_other_time_modal(card), _how_modal(card), cls="contents")
 
 
 def MealGuessCard(card):
@@ -242,6 +245,14 @@ def MealGuessCard(card):
     if card is None:
         return None
     day = card.day.isoformat()
+    if isinstance(card, DaySkip) and not card.skipped:
+        # Every past day can be skipped, also one it does not ask about (§9.26).
+        return Div(
+            Span("Meal guesses", cls="flex-1 text-sm text-muted"),
+            Button("Skip day", cls=_TEXT_BUTTON_CLS, **_post("/day", day=day, skip="yes")),
+            cls="web_container w-full rounded-3xl px-[18px] py-1 flex items-center gap-3",
+            data_history_panel="glucose macros",
+        )
     if card.skipped:
         # Where the card was, so a skip is taken back where it was made (§9.26).
         return Div(
@@ -259,7 +270,8 @@ def MealGuessCard(card):
         Ul(*rows, cls="flex flex-col border-t-2 border-ink"),
         Div(
             Button("Another time", type="button", cls=_TEXT_BUTTON_CLS, onclick=open_modal_js(OTHER_TIME_MODAL_ID)),
-            Button("Skip day", cls=_TEXT_BUTTON_CLS, **_post("/day", day=day, skip="yes")) if waiting else how,
+            Button("Skip day", cls=_TEXT_BUTTON_CLS, **_post("/day", day=day, skip="yes")),
+            None if waiting else how,
             cls="flex flex-wrap items-center gap-x-5 border-t border-line-soft pt-1",
         ),
     ]
