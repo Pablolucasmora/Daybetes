@@ -32,6 +32,7 @@ from DayBetes_food.domain.portion_detail import (
     PortionDetailRead,
     PortionDetailUpdate,
     conservation_applies,
+    cooking_applies,
     parse_amount_grams,
     ripeness_applies,
     validate_preparation_choice,
@@ -189,19 +190,26 @@ _NOT_A_FRUIT = "Ripeness can only be given to a fruit of a meal."
 
 
 _NOT_STARCHY = "Conservation is only kept for starchy foods, fruit and dishes."
+_NO_PREPARATION = "This food takes no cooking or conservation."
+
+
+def _origin_kind(connection, origin: PortionOrigin, origin_id: int) -> tuple[str | None, str | None]:
+    """The `catalog` category and subtype of a portion's food; a dish has neither
+    (its subtype does not decide anything here)."""
+    if origin is not PortionOrigin.CATALOG:
+        return None, None
+    row = _execute_query(
+        connection,
+        "SELECT c.category, c.subtype FROM catalog c WHERE c.id = %(id)s;",
+        {"id": origin_id},
+        commit=False,
+    )
+    return (row["category"], row["subtype"]) if row else (None, None)
 
 
 def _origin_category(connection, origin: PortionOrigin, origin_id: int) -> str | None:
     """The `catalog` category of a portion's food; a dish has none."""
-    if origin is not PortionOrigin.CATALOG:
-        return None
-    row = _execute_query(
-        connection,
-        "SELECT c.category FROM catalog c WHERE c.id = %(id)s;",
-        {"id": origin_id},
-        commit=False,
-    )
-    return row["category"] if row else None
+    return _origin_kind(connection, origin, origin_id)[0]
 
 
 def _ensure_ripeness_applies(connection, destination: PortionDestination, origin: PortionOrigin, origin_id: int) -> None:
@@ -256,10 +264,14 @@ def create_portion_detail(connection, user_id: int, payload: PortionDetailCreate
         _ensure_ripeness_applies(connection, destination, origin, payload.origin_id)
     # Copies (a container, a recipe, DiaBot) carry the conservation of where the
     # food came from; a food that does not keep one stores none (study §2.1).
-    if conservation is not None and not conservation_applies(
-        origin, _origin_category(connection, origin, payload.origin_id)
-    ):
-        conservation = None
+    # A food with no preparation (a coffee) stores neither cooking nor
+    # conservation, whatever the copy carried (study §2.1, 2026-12-12).
+    if cooking is not None or conservation is not None:
+        category, subtype = _origin_kind(connection, origin, payload.origin_id)
+        if not cooking_applies(origin, category, subtype):
+            cooking = conservation = None
+        elif conservation is not None and not conservation_applies(origin, category):
+            conservation = None
 
     offset_minutes = payload.offset_minutes
     eaten_at = payload.eaten_at
@@ -741,6 +753,11 @@ def update_portion_detail_fields(
     current = get_portion_detail(connection, user_id, portion_id)
     if resolved.get("ripeness") is not None and not ripeness_applies(current.destination, current.source.category):
         raise ValidationError(_NOT_A_FRUIT, fields={"ripeness": "not_a_fruit"})
+    if (resolved.get("cooking") is not None or resolved.get("conservation") is not None) and not cooking_applies(
+        current.origin, current.source.category, current.source.subtype
+    ):
+        field = "cooking" if resolved.get("cooking") is not None else "conservation"
+        raise ValidationError(_NO_PREPARATION, fields={field: "no_preparation"})
     if resolved.get("conservation") is not None and not conservation_applies(current.origin, current.source.category):
         raise ValidationError(_NOT_STARCHY, fields={"conservation": "not_starchy"})
     if _portion_plate_key(current) is not None:

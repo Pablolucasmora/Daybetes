@@ -80,6 +80,7 @@ def init_db():
             DBSchema.recipe(),
             DBSchema.user_favorites,
             DBSchema.linked_tags,
+            DBSchema.splash_button,
             DBSchema.intake_event(),
             DBSchema.insulin_injections(),
             DBSchema.insulin_injection_history,

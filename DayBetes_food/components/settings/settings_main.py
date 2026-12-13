@@ -5,6 +5,7 @@ from DayBetes_food.components.settings.subpage import SUBPAGE_CLS, SubpageHeader
 from DayBetes_food.components.settings.logging_settings import logging_settings_block
 from DayBetes_food.components.settings.my_day_settings import morning_check_in_row
 from DayBetes_food.components.settings.onboarding_settings import onboarding_settings_block
+from DayBetes_food.components.settings.splash_settings import splash_settings_block
 from DayBetes_food.components.injection_zone import (
     INJECTION_ZONE_IMAGE_BY_ZONE,
     injection_zone_image,
@@ -250,11 +251,11 @@ def insulin_threshold_block(min_carbs: int):
     )
 
 
-def meals_settings_page(min_carbs: int, overrides: dict, logging_prefs, onboarding=None):
+def meals_settings_page(min_carbs: int, overrides: dict, logging_prefs, onboarding=None, splash_buttons=()):
     """Settings > Meals (frontend_conventions.md §9.21): what decides how a meal is
     born and filled, starting with how much the user logs (§9.27). `overrides`
     are the user's own meal type slots (get_meal_type_schedule), the rest take
-    the default."""
+    the default; `splash_buttons` are list_splash_buttons."""
     rows = [
         meal_type_schedule_row(
             meal_type,
@@ -271,6 +272,7 @@ def meals_settings_page(min_carbs: int, overrides: dict, logging_prefs, onboardi
             reviews_new_foods(onboarding.food_review if onboarding else None, logging_prefs),
         ),
         insulin_threshold_block(min_carbs),
+        splash_settings_block(list(splash_buttons)),
         Div(
             P("Meal type schedule", cls="web_section_label"),
             P(

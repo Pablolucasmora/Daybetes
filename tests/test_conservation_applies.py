@@ -28,8 +28,9 @@ def test_a_dish_always_does():
     assert conservation_applies(PortionOrigin.MANUAL_INTAKE, None)
 
 
-def test_the_preparation_to_confirm_asks_only_cooking_of_chicken():
-    assert preparation_to_confirm_fields(PortionOrigin.CATALOG, "meat") == ("cooking",)
+def test_the_preparation_to_confirm_asks_nothing_of_chicken():
+    # Cooking only where it changes the glucose (study §2.1, 2026-12-12).
+    assert preparation_to_confirm_fields(PortionOrigin.CATALOG, "meat") == ()
     assert preparation_to_confirm_fields(PortionOrigin.CATALOG, "cereals") == ("cooking", "conservation")
 
 
@@ -43,13 +44,13 @@ def _row(category, destination=PortionDestination.INTAKE_EVENT, origin=PortionOr
     )
 
 
-def test_a_meal_row_of_meat_lacks_only_its_cooking():
-    assert missing_preparation_fields(_row("meat")) == ("cooking",)
+def test_a_meal_row_of_meat_lacks_nothing():
+    assert missing_preparation_fields(_row("meat")) == ()
     assert missing_preparation_fields(_row("legumes")) == ("cooking", "conservation")
 
 
 def test_a_recipe_ingredient_follows_the_same_rule():
-    assert missing_recipe_preparation_fields(_row("dairy", PortionDestination.RECIPE)) == ("cooking",)
+    assert missing_recipe_preparation_fields(_row("dairy", PortionDestination.RECIPE)) == ()
     assert missing_recipe_preparation_fields(_row(None, PortionDestination.RECIPE, PortionOrigin.MANUAL_INTAKE)) == (
         "cooking",
         "conservation",

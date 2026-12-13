@@ -55,6 +55,7 @@ from DayBetes_food.database.queries import (
     lock_intake_event_state,
     list_insulin_injections_for_event,
     list_planned_intake_events,
+    list_splash_buttons,
     update_intake_event_name,
     update_intake_event_notes,
     update_intake_event,
@@ -140,6 +141,7 @@ from DayBetes_food.services.recipe_group import (
     set_group_offset,
 )
 from DayBetes_food.services.recipe import save_event_as_recipe, save_plate_as_recipe
+from DayBetes_food.services.splash_button import SPLASH_GONE, add_splash_to_plate
 from DayBetes_food.errors import (
     AuthenticationError,
     AuthorizationError,
@@ -200,6 +202,7 @@ def _load_cart_main(connection):
         brands=list_insulin_brands(connection, int(user_id)),
         preparation=_preparation_to_confirm(connection, int(user_id), portions_by_event),
         prefs=get_logging_prefs(connection, int(user_id)),
+        splashes=list_splash_buttons(connection, int(user_id)),
     )
 
 
@@ -224,7 +227,10 @@ def _events_list_response(connection, user_id: int):
     rapid_pens = list_open_insulin_pens(connection, user_id, InsulinType.RAPID)
     preparation = _preparation_to_confirm(connection, user_id, portions_by_event)
     prefs = get_logging_prefs(connection, user_id)
-    return render_fragment(cart_events_list(events, portions_by_event, plates_by_event, rapid_pens, preparation, prefs))
+    splashes = list_splash_buttons(connection, user_id)
+    return render_fragment(
+        cart_events_list(events, portions_by_event, plates_by_event, rapid_pens, preparation, prefs, splashes)
+    )
 
 
 def _card_response(request: Request, connection, user_id: int, event_id: int):
@@ -246,7 +252,11 @@ def _card_response(request: Request, connection, user_id: int, event_id: int):
         injections = list_insulin_injections_for_event(connection, user_id, event_id)
         doses = load_meal_doses(connection, user_id, event_id, event.meal_time, current_timezone())
     prefs = get_logging_prefs(connection, user_id)
-    return render_fragment(CartCard(event, portions, plates, rapid_pens, preparation, injections, doses, prefs))
+    # An eaten meal draws no splash buttons (frontend §9.5): no need to read them.
+    splashes = () if event.state is IntakeEventState.CONSUMED else list_splash_buttons(connection, user_id)
+    return render_fragment(
+        CartCard(event, portions, plates, rapid_pens, preparation, injections, doses, prefs, splashes)
+    )
 
 
 def _removal_response(connection, user_id: int):
@@ -1461,6 +1471,28 @@ def setup_cart_routes(rt):
                     create_intake_plate(connection, IntakePlateCreate(intake_event_id=event_id), commit=False)
             except NotFoundError:
                 return _error(request, NotFoundError, _EVENT_GONE)
+            except ConflictError:
+                return _error(request, ConflictError, _EVENT_NOT_PLANNED)
+            return _card_response(request, connection, int(user_id), event_id)
+
+    @rt("/cart/plate/{plate_id}/splash/{splash_button_id}")
+    def post(request: Request, plate_id: PathId, splash_button_id: PathId):
+        """`+ <food> <g> g` under a plate: add that splash button's food with its
+        grams to the plate (frontend §9.5, code §11.2.24). It merges with the same
+        food and preparation, summing the grams (measurement §4.6.4)."""
+        if request.headers.get("HX-Request") != "true":
+            return _error(request, AuthorizationError, _NOT_HTMX)
+        user_id = get_current_user_id()
+        if not user_id:
+            return _error(request, AuthenticationError, _NO_SESSION)
+        with get_connection() as connection:
+            try:
+                with connection.transaction():
+                    prefs = get_logging_prefs(connection, int(user_id))
+                    event_id = add_splash_to_plate(connection, int(user_id), plate_id, splash_button_id, prefs)
+            except NotFoundError as error:
+                # The button's own message, or the plate's (plate_event_id).
+                return _error(request, NotFoundError, SPLASH_GONE if str(error) == SPLASH_GONE else _PLATE_GONE)
             except ConflictError:
                 return _error(request, ConflictError, _EVENT_NOT_PLANNED)
             return _card_response(request, connection, int(user_id), event_id)
