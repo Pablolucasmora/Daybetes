@@ -220,7 +220,7 @@ La tanda creada implícitamente con el primer alimento nace con el offset autoca
 | 1 | la primera palabra de su nombre (`Arroz`) |
 | 2 o más | la primera palabra de los dos primeros, separadas por coma (`Arroz, Pechuga`) |
 
-Se toma la **primera palabra** de cada nombre, no el nombre completo: `Arroz basmati Hacendado` aporta `Arroz`. El objetivo es un título corto y reconocible al releer el histórico, que es también la razón de preferir esto a un ordinal puro (`First`, `Second`): describe qué se comió, no en qué posición estaba.
+Se toma la **primera palabra** de cada nombre, no el nombre completo: `Arroz basmati Hacendado` aporta `Arroz`. Sin la puntuación que la cierre (2026-12-12): los nombres de Ciqual llevan comas, y `Plátano, pulpa, cruda` aporta `Plátano`, no `Plátano,`. El objetivo es un título corto y reconocible al releer el histórico, que es también la razón de preferir esto a un ordinal puro (`First`, `Second`): describe qué se comió, no en qué posición estaba.
 
 Por el mismo motivo, la tanda vacía **no se llama `First`** (corrige la primera redacción de esta sección, 2026-09-19): una tanda sin ingredientes puede ser la segunda o la tercera del evento, así que un ordinal sería falso. `Empty plate` describe lo único que se sabe de ella.
 
@@ -942,6 +942,7 @@ Relación entre `insulin_dose` e `insulin_injections` (decisiones del 2026-09-06
 - Mientras el usuario no toque la insulina de una comida `planned`, `insulin_dose` se recalcula cada vez que entra o sale un alimento o cambia su cantidad (también al guardar parte en la nevera): `TRUE` si los hidratos **servidos** de la comida llegan al umbral del usuario, `FALSE` si no. Cuentan los servidos y no los de `Eating`, que solo se conocen al confirmar, porque el bolo va antes de comer.
 - Un alimento con los hidratos desconocidos (`NULL`, no `0`) enciende la insulina: no se sabe que la comida esté por debajo.
 - El umbral es `users.auto_insulin_min_carbs`, en gramos enteros de `0` a `100` y `10` por defecto (`frontend_conventions.md` §9.21). Con `0` toda comida lleva insulina, como antes de esta regla.
+- Con `users.insulin_method = 'none'` (el usuario dijo que no se pone insulina, decisión del usuario del 2026-12-12) ninguna comida la enciende por sí sola, sea cual sea el umbral (`frontend_conventions.md` §9.28).
 - **En cuanto el usuario toca por primera vez cualquier campo de la insulina** —la casilla, el boli, la dosis o la zona, en el carrito o pidiéndoselo a DiaBot— `intake_event.insulin_dose_by_user` pasa a `TRUE` y el valor se queda como lo dejó. También lo fijan los flujos que deciden la insulina a propósito: rescate, atajo del iPhone y comida sin detalle.
 - Al encenderse sola, la comida recibe el boli por defecto como al marcar la casilla (§8.4).
 - No se recalcula al cambiar el umbral, ni en comidas `consumed`, ni al cambiar los macros de un alimento ya añadido: solo al cambiar los alimentos de la comida.
@@ -1174,7 +1175,7 @@ Un valor que falta queda vacío; nunca se convierte en cero. Las fotos no forman
 
 **Escáner.** El código se busca primero en la copia local; un código de 12 dígitos se busca también con un cero delante, porque OFF guarda así los UPC-A (y al revés). Si no está, se consulta la API de OFF para ese código, porque la copia es de una fecha concreta y puede no incluir productos nuevos o de otros países. Si tampoco aparece, el formulario se abre vacío, con el código y el aviso "Product not found".
 
-**Buscador.** Con al menos 3 caracteres, debajo de los alimentos del usuario aparece la sección "From Open Food Facts", con 8 productos por página, su propio `Load more`, su atribución y sin los códigos que el usuario ya ve en `catalog`. Al pulsar uno se abre el formulario precargado, que se revisa antes de guardar. Una marca o un subtipo nuevos que traiga la precarga cuentan como añadidos, sin tener que pulsar `Add`.
+**Buscador.** Con al menos 3 caracteres, debajo de los alimentos del usuario aparece la sección "From Open Food Facts", con 8 productos por página, su propio `Load more`, su atribución y sin los códigos que el usuario ya ve en `catalog`. Al pulsar uno se abre el formulario precargado, que se revisa antes de guardar; si el usuario no revisa los alimentos nuevos, se crea al momento con esos mismos valores (`frontend_conventions.md` §9.28). Una marca o un subtipo nuevos que traiga la precarga cuentan como añadidos, sin tener que pulsar `Add`.
 
 **Búsqueda por código.** Un término de solo dígitos, de 8 a 48, se busca también como código de barras: en `catalog`, además de por nombre y marca, y en `off_product`, solo por código. Hay que escribir el código completo. Si un código tiene 12 dígitos, o 13 con un cero inicial, se busca también en la otra forma (UPC-A). El buscador no llama a la API de OFF; para eso está el escáner, que también admite escribir el código a mano.
 

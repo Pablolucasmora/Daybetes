@@ -12,7 +12,7 @@ from DayBetes_food.components.injection_meal import NEW_MEAL_VALUE
 from DayBetes_food.components.history.meal_guess import MealGuessReminderSlot
 from DayBetes_food.components.menu.main_menu import main_menu
 from DayBetes_food.services.glucose import load_glucose_day
-from DayBetes_food.services.meal_doses import check_dose_meal, log_injection_with_new_meal
+from DayBetes_food.services.meal_doses import check_dose_meal, join_day_doses, log_injection_with_new_meal
 from DayBetes_food.components.scanner.scanner_main import scanner_main
 from DayBetes_food.components.modal import ModalFormError
 from DayBetes_food.components.ui import render_fragment, render_page
@@ -24,6 +24,9 @@ from DayBetes_food.database.queries import (
     get_catalog_item_by_barcode,
     get_current_sensor,
     get_daily_log,
+    get_logging_prefs,
+    get_morning_check_in,
+    get_onboarding,
     get_open_insulin_pen,
     list_insulin_brands,
     list_open_insulin_pens,
@@ -59,8 +62,16 @@ def setup_main_routes(rt):
         user, latest_event, portions, pens, brands, review_count = None, None, [], [], [], 0
         default_pen_id = None
         today_daily = current_sensor = card = None
+        morning_check_in = True
+        logging_mode = None
         if user_id:
             with get_connection() as connection:
+                # A new account answers the welcome first (frontend §9.28).
+                onboarding = get_onboarding(connection, int(user_id))
+                if not onboarding.welcomed:
+                    if req.headers.get("HX-Request") == "true":
+                        return HTMLResponse("", headers=hx_location("/welcome"))
+                    return RedirectResponse(url="/welcome", status_code=303)
                 user = get_user_by_id(connection, int(user_id))
                 events = list_planned_intake_events(connection, int(user_id))
                 latest_event = events[0] if events else None
@@ -73,16 +84,21 @@ def setup_main_routes(rt):
                 review_count = count_needs_review(connection, int(user_id))
                 # The study block shows whether this morning's check-in is done (frontend §9.18).
                 today_daily = get_daily_log(connection, int(user_id), local_now().date())
+                morning_check_in = get_morning_check_in(connection, int(user_id))
+                # Quick mode has no cart-based ways in (frontend §9.2, §9.27).
+                logging_mode = get_logging_prefs(connection, int(user_id)).mode
                 current_sensor = get_current_sensor(connection, int(user_id))
                 now_local = local_now()
-                card = glucose_card(
-                    load_glucose_day(connection, int(user_id), now_local.date(), current_timezone()), now_local, place="home"
-                )
+                # Doses joined to their meals: the chart glues them on (frontend §9.24).
+                glucose_day = load_glucose_day(connection, int(user_id), now_local.date(), current_timezone())
+                card = glucose_card(join_day_doses(connection, int(user_id), glucose_day), now_local, place="home")
         return render_page(
             req,
             main_menu(
                 user, latest_event, portions, pens, brands, review_count, default_pen_id=default_pen_id,
                 today_daily=today_daily,
+                morning_check_in=morning_check_in,
+                logging_mode=logging_mode,
                 current_sensor=current_sensor,
                 glucose_card=card,
                 guess_reminder=MealGuessReminderSlot() if user_id else None,

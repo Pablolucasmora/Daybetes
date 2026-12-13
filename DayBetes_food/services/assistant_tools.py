@@ -914,6 +914,8 @@ class ToolContext:
     conversation_id: int | None  # None until the first answer is stored
     event_id: int | None
     without_meal: bool = False
+    # Whether a food it creates waits for the user's review (frontend §9.28).
+    review_new_foods: bool = True
     meal_created: bool = field(default=False)
 
     def require_meal_allowed(self) -> None:
@@ -1260,7 +1262,7 @@ def _add_new_food(ctx: ToolContext, tool_input: dict) -> dict:
                 macros_confidence=None,
                 prefill_source=prefill_source,
                 prefill_source_id=prefill_id,
-                needs_review=True,
+                needs_review=ctx.review_new_foods,
             ),
             commit=False,
         )
@@ -1306,7 +1308,7 @@ def _add_new_dish(ctx: ToolContext, tool_input: dict) -> dict:
                 macros_source=draft.macros_source,
                 default_amount_method=draft.default_amount_method,
                 serving_method=ServingMethod.PACKAGE if _pieces(tool_input) else None,
-                needs_review=True,
+                needs_review=ctx.review_new_foods,
             ),
             commit=False,
         )

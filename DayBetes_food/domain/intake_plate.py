@@ -245,7 +245,8 @@ def derive_plate_name(ingredient_names: list[str]) -> str:
 
     It takes the first word of the names of the first two ingredients, in
     insertion order, separated by a comma ("Arroz basmati Hacendado" +
-    "Pechuga de pollo" -> "Arroz, Pechuga"). With a single ingredient, that
+    "Pechuga de pollo" -> "Arroz, Pechuga"), without the punctuation that ends
+    the word ("Plátano, pulpa" -> "Plátano"). With a single ingredient, that
     single word; with no ingredients, INTAKE_PLATE_EMPTY_NAME.
 
     It is a derived value that is not stored: it changes when ingredients are
@@ -254,7 +255,8 @@ def derive_plate_name(ingredient_names: list[str]) -> str:
     """
     first_words = []
     for name in ingredient_names:
-        word = (name or "").strip().split(" ")[0].strip()
+        # Without the punctuation that ends it: "Plátano, pulpa, cruda" -> "Plátano".
+        word = (name or "").strip().split(" ")[0].strip().rstrip(",;:.")
         if word:
             first_words.append(word)
         if len(first_words) == INTAKE_PLATE_NAME_INGREDIENTS:

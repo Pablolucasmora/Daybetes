@@ -24,7 +24,7 @@ from DayBetes_food.database.queries.crud import (
 from DayBetes_food.database.queries.insulin_injections import create_insulin_injection
 from DayBetes_food.database.queries.insulin_pen import DEFAULT_RAPID_PEN_SQL
 from DayBetes_food.domain.constants import IntakeEventState, InsulinType, InjectionZone, MealType
-from DayBetes_food.domain.intake_event import IntakeEventCreate, IntakeEventRead, IntakeEventUpdate, RoughMealCreate
+from DayBetes_food.domain.intake_event import CartSummary, IntakeEventCreate, IntakeEventRead, IntakeEventUpdate, RoughMealCreate
 from DayBetes_food.domain.insulin import InsulinInjectionCreate, validate_insulin_dose
 from DayBetes_food.errors import ConflictError, InfrastructureError, NotFoundError, ValidationError
 from DayBetes_food.time_utils import current_timezone, local_today, utc_now
@@ -617,6 +617,27 @@ def has_planned_intake_events(connection, user_id: int) -> bool:
         connection, query, {"user_id": user_id, "state": IntakeEventState.PLANNED.value}, commit=False
     )
     return bool(row and row.get("has_planned"))
+
+
+def get_cart_summary(connection, user_id: int) -> CartSummary:
+    """The meals in the cart for the floating cart button (frontend §14): one
+    row per planned meal, with its type and its rows as the cart draws them
+    (each loose portion, and each base recipe once)."""
+    query = """
+        SELECT ie.meal_type,
+               (SELECT count(*) FILTER (WHERE pd.recipe_group IS NULL) + count(DISTINCT pd.recipe_group)
+                FROM portion_detail pd
+                WHERE pd.intake_event_id = ie.id) AS items
+        FROM intake_event ie
+        WHERE ie.users_id = %(user_id)s AND ie.state = %(state)s AND ie.deleted_at IS NULL
+        ORDER BY ie.meal_time, ie.id;
+    """
+    rows = _execute_query_many(
+        connection, query, {"user_id": user_id, "state": IntakeEventState.PLANNED.value}, commit=False
+    )
+    if len(rows) != 1:
+        return CartSummary(meals=len(rows))
+    return CartSummary(meals=1, meal_type=rows[0]["meal_type"], items=int(rows[0]["items"] or 0))
 
 
 def find_eaten_meal_near(

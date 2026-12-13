@@ -1055,6 +1055,7 @@ Acordado con el usuario el 2026-11-12. Un chat en el que el usuario cuenta lo qu
 - Un añadido rápido estimado lleva `macros_source = ai_estimate` y la porción `amount_method = ai_estimate`. El peso es obligatorio.
 - **Estimaciones completas** (decisión del usuario del 2026-11-30; sustituye a la regla de dejar vacío lo que no estima, y a la del 2026-11-28 para la cafeína y el alcohol). Una estimación de la IA es un valor **estimado**, no desconocido (`measurement_conventions.md` §2 y §5.6). Cuando los valores los pone el modelo (`ai_estimate`), trae **todos** los nutrientes: hidratos, azúcares, grasa, saturadas, proteína, fibra, cafeína y alcohol. Un `0` estimado (el alcohol de una pizza) es un dato. Si falta alguno, la herramienta devuelve el error al modelo para que lo complete. Las kcal no se le piden: las calcula el servidor a partir de los demás (`measurement_conventions.md` §5.6), y si el modelo las da se ignoran. Vale para `add_estimate`, `add_new_food` y `draft_new_food` con fuente `estimate`, y `add_new_dish`, `draft_manual_intake` y los platos nuevos de `draft_recipe` con `macros_source = ai_estimate`. Con una etiqueta, una carta, Ciqual u OFF, lo que la fuente no trae sigue vacío: la IA no completa los huecos de otra fuente, porque `macros_source` es uno por alimento.
 - Las porciones de alimentos de la base llevan el `amount_method` de las reglas de U2, aunque el alimento tenga otro por defecto.
+- **Dictado por voz** (decisión del usuario del 2026-12-12). El usuario suele dictar con el teclado del móvil, y el texto llega con errores de transcripción: palabras que suenan como un alimento, una pluma o un sitio suyo pero están mal escritas ("fiasco" por Fiasp), números en letra o partidos, y sin puntuación. El asistente lee el mensaje por cómo suena. Como la búsqueda de sus alimentos compara texto y no sonido, si una palabra probable no da resultados, repite la búsqueda con su raíz o con su escritura probable antes de ir a Ciqual u OFF, y prefiere lo suyo que suene igual. Cuando interpreta una palabra distinta de como está escrita, lo dice en pocas palabras; si puede ser dos cosas muy distintas, añade su mejor opción y pregunta con `offer_replies`. No cambia el principio de **propone y el usuario confirma**: todo sigue pasando por el carrito.
 - **Preparación** (decisiones del usuario del 2026-11-12, solo lo que dice, y del 2026-11-13). Al añadir un alimento a una comida o a un borrador de receta, o al corregirlo, el asistente rellena `cooking`, `final_state`, `conservation`, `ripeness` (solo fruta, solo en comidas) y `is_cooked_weight` únicamente cuando el texto lo dice ("hervido", "a la plancha", "crudo", "pesado cocinado", "de la nevera"). Lo que no se dice queda vacío, como en "no se adivina" (§7.15), y si lo dicho no encaja con ningún valor de la lista, también. Tres reglas lo concretan:
   - Una preparación dicha para varios alimentos a la vez ("en una sartén con aceite: zanahoria, tomate y pechuga") se aplica a todos ellos.
   - "Sartén" o "plancha" es `griddle`; solo "frito" (o mucho aceite) es `fried`.
@@ -1103,7 +1104,7 @@ Con Ciqual y OFF, los macros y lo que traiga la fuente salen de su precarga de s
 
 **Alimentos provisionales** (decisión del usuario del 2026-11-21). Para que registrar fuera de casa, o con un envase en la mano, no obligue a dar de alta un alimento mientras se come.
 
-- En una conversación con comida, un alimento (`catalog`) o un plato (`manual_intake`) que el usuario no tiene se crea **automáticamente, sin pedir confirmación**, con `needs_review = TRUE` (§11.2.2), y se añade a la comida en el mismo paso (`add_new_food`, `add_new_dish`). Si el usuario ya tiene uno con ese nombre (y marca u origen), la herramienta lo rechaza y el asistente usa el suyo.
+- En una conversación con comida, un alimento (`catalog`) o un plato (`manual_intake`) que el usuario no tiene se crea **automáticamente, sin pedir confirmación**, con `needs_review = TRUE` (§11.2.2), y se añade a la comida en el mismo paso (`add_new_food`, `add_new_dish`). Si el usuario no revisa los alimentos nuevos (§11.2.23, decisión del usuario del 2026-12-12), nace con `needs_review = FALSE` (`ToolContext.review_new_foods`). Si el usuario ya tiene uno con ese nombre (y marca u origen), la herramienta lo rechaza y el asistente usa el suyo.
 - Sus datos salen, por este orden, de la foto de una etiqueta (`label`), de Ciqual (`reference_db`), de OFF (`open_food_facts`) o de la estimación del asistente (`ai_estimate`). `macros_source` dice siempre de cuál.
 - Un plato provisional nace de una petición de guardarlo o de **Repeticiones**, nunca de un añadido rápido sin más.
 - **Cambio de tipo** (decisión del usuario del 2026-11-21). Mientras está por revisar, un provisional puede pasar de alimento a plato o al revés (`services/provisional.py`), en una transacción: se crea el otro tipo con los mismos datos y `needs_review`, sus porciones (de comidas, recetas y tuppers), favoritos y etiquetas pasan a él, y el original se borra. La marca pasa a ser el origen y al revés; un alimento necesita categoría, que elige el usuario; se pierden código de barras, Nutri-Score, NOVA, factor de cocción y los campos de IG. No se permite si alguna porción se pesó cocinada, porque un plato no tiene factor de cocción. Un alimento ya revisado nunca cambia de tipo: puede estar publicado o en recetas de otros.
@@ -2012,6 +2013,35 @@ Decisión del usuario del 2026-12-12 (`frontend_conventions.md` §9.27). Son pre
 - Quitar una clave de `LoggingField` exige migrar antes las listas guardadas que la contengan (§12).
 - `intake_event.eating_out` pierde su `DEFAULT FALSE`: oculto, se guarda `NULL` ("no dicho"). Las filas anteriores no cambian (§12.7).
 
+#### 11.2.22 Check-in de la mañana de cada usuario
+
+Decisión del usuario del 2026-12-12 (`frontend_conventions.md` §9.18). Una preferencia más del usuario, en `users` por lo mismo que §11.2.21.
+
+- `morning_check_in BOOLEAN NOT NULL DEFAULT TRUE`: el inicio ofrece el check-in de la mañana (su botón, su pop-up y la apertura sola). Encendido para todos, también para los que ya existen, que es como estaban.
+- Sin `CHECK`: un booleano no tiene valores que limitar.
+- `POST /settings/morning_check_in` (`enabled` = `true` o `false`, el estado que se pide, así que repetirlo no lo deshace; otro valor, `ValidationError`). Exige `HX-Request` (`403`). Desde Settings devuelve la fila leída de nuevo (`outerHTML` sobre `#settings_morning_check_in`). Desde el despertador lleva además `modal`, el id del pop-up, y devuelve cuerpo vacío con `studyLogChanged` `{modal, notice}`, como un registro guardado (contrato de los registros del estudio, abajo).
+- Apagarlo no borra ni oculta los check-ins ya guardados.
+
+#### 11.2.23 Bienvenida, insulina y revisión de alimentos nuevos
+
+Decisiones del usuario del 2026-12-12 (`frontend_conventions.md` §9.28). Tres preferencias más del usuario, en `users` por lo mismo que §11.2.21. Las reglas puras están en `domain/onboarding.py`.
+
+- `welcomed_at TIMESTAMPTZ` (nulable): cuándo cerró la bienvenida; `NULL` es que el inicio le manda a `/welcome`. Al nacer la columna, el bootstrap pone `NOW()` a los usuarios que ya existen, una sola vez, para que no la vean; una cuenta nueva nace con `NULL`.
+- `insulin_method VARCHAR(10)` (nulable), con `ck_users_insulin_method` generado desde `InsulinMethod` (`pens`, `pump`, `none`; §4.4). `NULL` es "no dicho" y se trata como `pens`. Con `none`, `sync_auto_insulin_dose` no enciende la insulina de ninguna comida.
+- `food_review BOOLEAN` (nulable). `NULL` es "según el nivel" (`default_food_review`: solo `meals` con una lista distinta de `minimum`); un valor es lo que dijo el usuario y manda (`reviews_new_foods`).
+- Cerrar la bienvenida es un único `UPDATE` (`save_welcome`): `welcomed_at`, el modo y la lista del nivel (`logging_fields` vacío, como un preset), el método y la revisión. Cada respuesta es opcional (`WelcomeAnswers`): una vacía es `NULL`, y un nivel vacío es `quick` + `minimum`, porque el modo no admite `NULL`. Saltarla es no contestar nada.
+- **Alta con sesión.** Tras crear la cuenta, `/auth/register/submit` abre la misma sesión que un login (`create_session` y `touch_user_login` en una transacción, mismas cookies) y redirige a `/welcome`. Si esa sesión falla, la cuenta ya existe y se manda al login con su aviso. Cuando el alta exija verificar el correo, la sesión esperará a la verificación.
+
+| Acción | `hx-target` | `hx-swap` | Fragmento de éxito |
+|---|---|---|---|
+| `POST /welcome` (`level`, `insulin_method`, `food_review` = `yes`/`no`, todos opcionales) | `#welcome_error` | `innerHTML` | cuerpo vacío, `HX-Location` a `/menu` y `loggingModeChanged`. Un valor que no existe, `200` y su mensaje en el formulario (§9.5) |
+| `POST /welcome/skip` | `#welcome_error` | `innerHTML` | lo mismo, sin parámetros |
+| `POST /settings/meals/insulin_method` (`insulin_method`) | `#settings_meals_onboarding` | `outerHTML` | el bloque leído de nuevo; un valor que no vale, `422` |
+| `POST /settings/meals/food_review` (`review` = `yes`/`no`, el estado que se pide) | `#settings_meals_onboarding` | `outerHTML` | el bloque leído de nuevo |
+| `POST /food/create/catalog/direct` (`ciqual` o `barcode`, y `category` tras elegirla) | `#main_content` | `innerHTML` | cuerpo vacío, `HX-Location` a la ficha y `appNotice` `Added to your foods`; sin categoría, la fila de categorías; si le falta algo más o el producto no carga, `HX-Location` al formulario de siempre; un alimento con ese código que el usuario ya ve, `HX-Location` a su ficha |
+
+Todas exigen `HX-Request` (`403`). Crear sin revisión pasa por el mismo parser y la misma transacción que `POST /food/create/catalog` (`_parse_catalog_item_request`, `_resolve_catalog_refs`, `create_catalog_item`); es un `POST` porque escribe (§9.2).
+
 #### Contrato HTMX de la glucosa
 
 Tarjeta de glucosa del inicio y pestaña `Glucose` del histórico (`frontend_conventions.md` §9.2, §9.14 y §9.24; `routes/glucose_routes.py`). Cada acción exige `HX-Request` (`403` si falta).
@@ -2039,7 +2069,7 @@ Repetir una importación deja el mismo resultado; repetir una respuesta, tambié
 
 #### Contrato HTMX de los registros del estudio
 
-Página `Log` y bloque `Study` del menú (`frontend_conventions.md` §9.18, `routes/study_log_routes.py`). Cada acción exige `HX-Request` (`403` si falta). Un error de validación es `200` con `ModalFormError` en el pop-up; el resto, por el canal de error visible. `{kind}` es un `StudyLogKind`; uno desconocido es `404`.
+Página `Log` y bloque `My day` del menú (`frontend_conventions.md` §9.18, `routes/study_log_routes.py`). Cada acción exige `HX-Request` (`403` si falta). Un error de validación es `200` con `ModalFormError` en el pop-up; el resto, por el canal de error visible. `{kind}` es un `StudyLogKind`; uno desconocido es `404`.
 
 | Acción | `hx-target` | `hx-swap` | Fragmento de éxito |
 |---|---|---|---|

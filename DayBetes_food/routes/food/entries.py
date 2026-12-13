@@ -6,7 +6,12 @@ from fasthtml.common import *
 from DayBetes_food.routes.navigation import hx_location
 from DayBetes_food.auth.context import get_current_user_id
 from DayBetes_food.services.plate_selector import plate_selector_options
-from DayBetes_food.components.ui import render_page
+import json
+
+from DayBetes_food.components.ui import render_fragment, render_page
+from DayBetes_food.components.food.direct_food import DIRECT_CREATE_URL, DirectCategoryPicker
+from DayBetes_food.domain.nutrition import SMART_MACRO_FIELDS
+from DayBetes_food.integrations.open_food_facts import initial_state_for
 from DayBetes_food.http_errors import app_error_response, request_id
 from DayBetes_food.config import ASSISTANT_ENABLED
 from DayBetes_food.domain.assistant import DRAFT_MACROS_SOURCE
@@ -49,6 +54,7 @@ from DayBetes_food.domain.constants import (
     FoodCategory,
     FoodEntryType,
     PortionOrigin,
+    parse_enum,
     parse_optional_id,
 )
 from DayBetes_food.domain.nutrition import NutrientValues
@@ -803,6 +809,115 @@ def setup_entries_routes(rt):
                 return app_error_response(request, error, str(error))
         redirect = edit_return_path(parse_edit_return(return_to)) or f"/food/item/manual_intake/{manual_intake_id}"
         return HTMLResponse("", headers=hx_location(redirect))
+
+    def _direct_prefill_view(ciqual: str, barcode: str) -> dict | None:
+        """The create form's values of a Ciqual or Open Food Facts food, as its
+        form would show them; None when the product could not be loaded."""
+        ciqual_code = parse_ciqual_code(ciqual)
+        if ciqual_code is not None:
+            with get_connection() as connection:
+                food = get_ciqual_food(connection, ciqual_code)
+            if food is None:
+                raise NotFoundError("Ciqual food not found.")
+            return _prefill_view(prefill_from_ciqual_food(food), "", str(food.code), PrefillSource.CIQUAL)
+        code = parse_barcode((barcode or "").strip())
+        if code is None:
+            raise ValidationError("Choose a food.", fields={"barcode": "required"})
+        with get_connection() as connection:
+            product = get_off_product_by_code(connection, code)
+        if product:
+            return _prefill_view(prefill_from_off_product(code, product), code, product.code)
+        try:
+            prefill = fetch_product_prefill(code)
+        except ExternalServiceError:
+            return None
+        return _prefill_view(prefill, code, code) if prefill else None
+
+    @rt(DIRECT_CREATE_URL)
+    def post(request: Request, ciqual: str = "", barcode: str = "", category: str = ""):
+        """A Ciqual or Open Food Facts result used without review (frontend §9.28):
+        the food is created as its form would save it, and its page opens to log
+        it. Only a missing category stops it, for one tap; whatever else it lacks
+        (a subtype, a product that does not load, a value the form would reject)
+        opens the form, as with review."""
+        if request.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(request, AuthenticationError, "Your session has expired.")
+        source_vals = {"ciqual": ciqual} if ciqual else {"barcode": barcode}
+        form_url = f"/food/create/catalog/form?{urlencode(source_vals)}"
+        try:
+            chosen = parse_enum(FoodCategory, category, field="category")
+            view = _direct_prefill_view(ciqual, barcode)
+        except ValidationError as error:
+            return app_error_response(request, ValidationError, str(error))
+        if view is None:
+            return HTMLResponse("", headers=hx_location(form_url))
+        with get_connection() as connection:
+            existing = (
+                get_catalog_item_by_barcode(connection, int(user_id), view["barcode"]) if view["barcode"] else None
+            )
+            brands = get_food_brand_suggestions(connection, search="", limit=500)
+            subtypes = get_subtype_suggestions(connection, search="", limit=500)
+        if existing is not None:
+            return HTMLResponse("", headers=hx_location(f"/food/item/catalog/{existing.id}"))
+        if chosen is not None:
+            view["category"] = chosen.value
+            view["initial_state"] = initial_state_for(chosen).value
+        if not view["category"]:
+            return render_fragment(DirectCategoryPicker(view["name"], source_vals))
+        if not (view["subtype"] or "").strip():
+            return HTMLResponse("", headers=hx_location(form_url))
+        subtype_label = _closest_option(view["subtype"], subtypes)
+        brand_label = _closest_option(view["brand"], brands)
+        try:
+            req = _parse_catalog_item_request(
+                nutrients_source="fields",
+                name=view["name"],
+                brand=brand_label,
+                brand__added="true" if brand_label and brand_label not in brands else "",
+                category=view["category"],
+                subtype=subtype_label,
+                subtype__added="true" if subtype_label not in subtypes else "",
+                initial_state=view["initial_state"],
+                nutriscore=view["nutriscore"],
+                nova=str(view["nova"]),
+                yuka="",
+                default_portion=str(view["default_portion"]),
+                caffeine=str(view["caffeine"]),
+                alcohol=str(view["alcohol"]),
+                barcode=view["barcode"],
+                cooking_factor="",
+                macros_source=view["macros_source"],
+                default_amount_method="",
+                serving_method="",
+                macros_confidence="",
+                prefill_source=view["prefill_source"],
+                prefill_source_id=view["prefill_source_id"],
+                **{field: str(view[field]) for field in SMART_MACRO_FIELDS},
+            )
+        except ValidationError:
+            return HTMLResponse("", headers=hx_location(form_url))
+        with get_connection() as connection:
+            try:
+                with connection.transaction():
+                    brand_id, subtype = _resolve_catalog_refs(connection, int(user_id), req)
+                    created_id = create_catalog_item(
+                        connection, _catalog_create(req, int(user_id), brand_id, subtype), commit=False
+                    )
+                    set_user_favorite(connection, int(user_id), FoodEntryType.CATALOG, created_id, False, commit=False)
+            except ValidationError:
+                return HTMLResponse("", headers=hx_location(form_url))
+            except ConflictError as error:
+                return app_error_response(request, error, str(error))
+        return HTMLResponse(
+            "",
+            headers={
+                **hx_location(f"/food/item/catalog/{created_id}"),
+                "HX-Trigger": json.dumps({"appNotice": {"message": "Added to your foods"}}),
+            },
+        )
 
     @rt("/food/create/catalog")
     def post(

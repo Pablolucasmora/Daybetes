@@ -209,12 +209,7 @@
     var unit = root.getAttribute("data-detail-base-unit") || "g";
     var totalGrams = Math.max(0, baseGrams);
     refs.plateEquivalent.textContent =
-      "Total amount (plate amount): " +
-      formatValue(totalGrams, 1) +
-      " (" +
-      formatValue(plateGrams, 1) +
-      ") " +
-      unit;
+      "You eat " + formatValue(plateGrams, 1) + " of " + formatValue(totalGrams, 1) + " " + unit;
   }
 
   function updateLeftovers(root, refs, plateGrams, baseGrams) {
@@ -222,7 +217,8 @@
     var unit = root.getAttribute("data-detail-base-unit") || "g";
     var totalGrams = Math.max(0, baseGrams);
     var leftovers = Math.max(0, totalGrams - Math.max(0, plateGrams));
-    refs.leftovers.textContent = "Will be saved: " + formatValue(leftovers, 1) + " " + unit;
+    refs.leftovers.textContent = "Left over: " + formatValue(leftovers, 1) + " " + unit;
+    refs.leftovers.style.display = leftovers > 0.05 ? "" : "none";
     // Where the rest goes and in how many containers, only when there is a rest
     // (frontend §9.4).
     var choice = root.querySelector("[data-detail-leftovers-choice]");

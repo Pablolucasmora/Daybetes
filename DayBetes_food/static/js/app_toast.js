@@ -61,6 +61,12 @@
   window.dbShowAppNotice = function (message) {
     showToast(message, "success");
   };
+  // A success notice sent by the server with the response (`HX-Trigger`:
+  // {"appNotice": {"message": ...}}), for a response that goes elsewhere.
+  document.addEventListener("appNotice", function (event) {
+    var detail = event && event.detail ? event.detail : {};
+    showToast(detail.message || "", "success");
+  });
 
   function messageFromXhr(xhr) {
     if (!xhr) return "";

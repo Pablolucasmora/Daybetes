@@ -658,7 +658,10 @@ def setup_adding_routes(rt):
                 if "ripeness" in error.fields or "fridge" in str(error):
                     return render_fragment(P(str(error), cls="text-red-700"))
                 return render_fragment(P("Could not log this food: check the amounts.", cls="text-red-700"))
-            return HTMLResponse("", headers=hx_location("/food"))
+            # Food comes back without the meal in sight, so a notice says where
+            # the food went (frontend §9.4).
+            notice = {"appNotice": {"message": "Added to the meal"}}
+            return HTMLResponse("", headers={**hx_location("/food"), "HX-Trigger": json.dumps(notice)})
 
     @rt("/food/fridge/store/{entry_type}/{entry_id}")
     def post(

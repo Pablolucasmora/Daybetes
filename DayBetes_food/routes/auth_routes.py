@@ -73,7 +73,7 @@ def _client_ip(request: Request) -> str:
     return ""
 
 
-def _form_shell(title: str, action: str, csrf_token: str, fields_html: str, submit_text: str, alt_text: str, alt_href: str, error: str = "", status_code: int = 200):
+def _form_shell(title: str, action: str, csrf_token: str, fields_html: str, submit_text: str, alt_text: str, alt_href: str, error: str = "", status_code: int = 200, notice: str = ""):
     safe_title = escape(title)
     safe_action = escape(action)
     safe_csrf = escape(csrf_token or "")
@@ -82,9 +82,12 @@ def _form_shell(title: str, action: str, csrf_token: str, fields_html: str, subm
     safe_alt_href = escape(alt_href)
     safe_error = escape(error or "")
 
+    # A success notice is not an error: it does not go red.
     error_block = (
         f'<div class="text-sm text-red-700 text-center">{safe_error}</div>'
         if safe_error else
+        f'<div class="text-sm font-medium text-ink text-center">{escape(notice)}</div>'
+        if notice else
         '<div class="hidden"></div>'
     )
     alt_link = (
@@ -160,7 +163,10 @@ def _registration_form(request: Request, error: str = "", status_code: int = 200
     )
 
 
-def _login_form(request: Request, error: str = "", status_code: int = 200):
+ACCOUNT_CREATED_NOTICE = "Account created. Log in to continue."
+
+
+def _login_form(request: Request, error: str = "", status_code: int = 200, notice: str = ""):
     return _form_shell(
         title="Log in",
         action="/auth/login/submit",
@@ -177,6 +183,7 @@ def _login_form(request: Request, error: str = "", status_code: int = 200):
         alt_href="/auth/register" if REGISTRATION_ENABLED else "",
         error=error,
         status_code=status_code,
+        notice=notice,
     )
 
 
@@ -233,7 +240,7 @@ def _setup_registration_routes(rt):
 
         try:
             with get_connection() as connection:
-                create_user(
+                user_id = create_user(
                     connection,
                     CreateUserCommand(
                         email=email,
@@ -244,10 +251,33 @@ def _setup_registration_routes(rt):
         except ConflictError:
             return _redirect_with_error("/auth/register", "That email or username is already registered")
 
-        return RedirectResponse(
-            url="/auth/login?error=Account+created.+Log+in+to+continue",
-            status_code=303,
-        )
+        # Straight in, to the welcome (decision of the user, 2026-12-12): the
+        # same session as a login, opened only once the account exists. When
+        # sign-up needs a verified email, the session waits for it
+        # (code_conventions.md §5.2).
+        session_token = generate_token()
+        csrf_token = generate_token()
+        try:
+            with get_connection() as connection:
+                with connection.transaction():
+                    touch_user_login(connection, user_id, commit=False)
+                    create_session(
+                        connection,
+                        user_id=user_id,
+                        session_token=session_token,
+                        csrf_token=csrf_token,
+                        ip_hash=hash_token(_client_ip(request)),
+                        user_agent_hash=hash_token(request.headers.get("user-agent", "")),
+                        commit=False,
+                    )
+        except Exception:
+            # The account is there: logging in by hand still works.
+            logger.error("Session after sign-up failed for user_id=%s", user_id, exc_info=True)
+            return RedirectResponse(url="/auth/login?created=1", status_code=303)
+
+        response = RedirectResponse(url="/welcome", status_code=303)
+        set_auth_cookies(response, session_token=session_token, csrf_token=csrf_token)
+        return response
 
 
 def setup_auth_routes(rt):
@@ -256,7 +286,9 @@ def setup_auth_routes(rt):
         if getattr(req.state, "user", None):
             return RedirectResponse(url="/menu", status_code=303)
 
-        return _login_form(req, error=req.query_params.get("error", ""))
+        # A fixed text, not one from the URL: a link cannot make the page say anything.
+        notice = ACCOUNT_CREATED_NOTICE if req.query_params.get("created") == "1" else ""
+        return _login_form(req, error=req.query_params.get("error", ""), notice=notice)
 
     if REGISTRATION_ENABLED:
         _setup_registration_routes(rt)

@@ -16,9 +16,12 @@ from DayBetes_food.components.cart.cart_leftovers import (
 from DayBetes_food.components.modal import ModalFormError
 from DayBetes_food.components.cart.cart_shared import calculate_macro_summary_metrics
 from DayBetes_food.components.ui import render_fragment, render_page
+from DayBetes_food.components.menu.layout import CartSummaryText
+from DayBetes_food.domain.intake_event import CartSummary
 import math
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import (
+    get_cart_summary,
     get_logging_prefs,
     has_planned_intake_events,
     get_rescue_entries_suggestions,
@@ -482,6 +485,17 @@ def setup_cart_routes(rt):
             quick = get_logging_prefs(connection, int(user_id)).mode is LoggingMode.QUICK
             hidden = quick and not has_planned_intake_events(connection, int(user_id))
         return HTMLResponse("", headers={"HX-Trigger": json.dumps({"cartVisibility": {"hidden": hidden}})})
+
+    @rt("/cart/summary")
+    def get(request: Request):
+        """The text of the floating cart button (frontend §14), asked for by
+        the button on load, after every save and when it shows again."""
+        user_id = get_current_user_id()
+        summary = CartSummary(meals=0)
+        if user_id:
+            with get_connection() as connection:
+                summary = get_cart_summary(connection, int(user_id))
+        return render_fragment(CartSummaryText(summary))
 
     @rt("/cart/event/{event_id}/meal_hour")
     def post(request: Request, event_id: PathId, meal_hour: str = "", meal_date: str = ""):

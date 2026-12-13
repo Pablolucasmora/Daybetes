@@ -50,7 +50,6 @@ from DayBetes_food.domain.constants import (
 from DayBetes_food.domain.food_entry import MentionSuggestion
 from DayBetes_food.domain.portion_detail import (
     MEASURED_MARGIN_MAX,
-    carbs_range,
     portion_carbs,
     portion_carbs_margin,
 )
@@ -175,12 +174,10 @@ def _carbs_text(value: float) -> str:
     return f"{value:.0f} g"
 
 
-def _range_text(portions: list) -> str:
-    """The meal's carbs as a range (§9.11): one number when both ends round the same."""
-    low, high = carbs_range(portions)
-    if round(low) == round(high):
-        return _carbs_text(low)
-    return f"{low:.0f}\u2013{high:.0f} g"
+def _total_text(portions: list) -> str:
+    """The meal's carbs, one number (§9.11): the margin of each food is told by
+    its dot here and by the cart's `How sure?`, not by a range."""
+    return _carbs_text(sum(portion_carbs(portion) for portion in portions))
 
 
 def _confidence_dot(portion):
@@ -300,7 +297,7 @@ def _meal_foods(portions: list, pending: frozenset, preparation: dict | None = N
                     Summary(
                         Span(label, cls="flex-1 min-w-0 truncate web_section_label"),
                         Span(
-                            f"{len(group)} · {_range_text(group)}",
+                            f"{len(group)} · {_total_text(group)}",
                             cls="shrink-0 text-xs text-muted tabular-nums",
                         ),
                         Span("▾", aria_hidden="true", cls="shrink-0 text-xs text-muted group-open/plate:rotate-180"),
@@ -354,7 +351,7 @@ def MealBar(
     """The fixed bar (§9.11): Back, the pill of the chat, which opens the list of
     chats, the meal's carbs and the cart; under it the meal's foods. `event` None:
     a new meal, or a chat without a meal. It carries the meal the composer sends."""
-    carbs = _range_text(portions) if event is not None else None
+    carbs = _total_text(portions) if event is not None else None
     return Div(
         Div(
             Button(
@@ -1361,7 +1358,7 @@ def PastChatPage(
                     cls="shrink-0 text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
                     onclick=back_js("/assistant/history"),
                 ),
-                Span(_range_text(portions), cls="text-base font-bold text-gray-900 tabular-nums"),
+                Span(_total_text(portions), cls="text-base font-bold text-gray-900 tabular-nums"),
                 cls="flex items-center justify-between gap-2",
             ),
             Div(

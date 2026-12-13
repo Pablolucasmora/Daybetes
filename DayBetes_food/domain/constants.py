@@ -430,6 +430,25 @@ class LoggingMode(str, Enum):
 
 
 @unique
+class InsulinMethod(str, Enum):
+    """How the user takes insulin, answered in the welcome (frontend_conventions.md
+    §9.28, code_conventions.md §11.2.23). Not said (`NULL`) is treated as pens,
+    as the app always did."""
+
+    PENS = "pens"
+    PUMP = "pump"
+    NONE = "none"
+
+
+class WelcomeLevel(str, Enum):
+    """The starting level offered in the welcome (frontend_conventions.md §9.28).
+    Not stored: each one is a mode and a preset of the field list."""
+
+    QUICK = "quick"
+    MEALS_BASIC = "meals_basic"
+    MEALS_FULL = "meals_full"
+
+
 class LoggingPreset(str, Enum):
     """Shortcut that ticks the field list at once (frontend §9.27). With a
     preset only its name is stored; `custom` stores the ticked fields."""

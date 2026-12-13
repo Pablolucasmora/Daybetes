@@ -21,7 +21,7 @@ from DayBetes_food.database.queries.crud import (
     _execute_query_many,
 )
 from DayBetes_food.database.queries.insulin_pen import DEFAULT_RAPID_PEN_SQL
-from DayBetes_food.domain.constants import CLEAR, FractionMethod, IntakeEventState, PortionDestination, PortionOrigin
+from DayBetes_food.domain.constants import CLEAR, FractionMethod, InsulinMethod, IntakeEventState, PortionDestination, PortionOrigin
 from DayBetes_food.domain.insulin import auto_insulin_dose
 from DayBetes_food.domain.portion_detail import (
     PORTION_DETAIL_AMOUNT_MAX_G,
@@ -366,6 +366,8 @@ def sync_auto_insulin_dose(connection, event_id: int, *, commit: bool = True) ->
               AND ie.state = '{IntakeEventState.PLANNED.value}'
               AND ie.insulin_dose_by_user = FALSE
               AND ie.deleted_at IS NULL
+              -- No insulin: nothing turns on by itself (frontend_conventions.md §9.28).
+              AND u.insulin_method IS DISTINCT FROM '{InsulinMethod.NONE.value}'
             FOR UPDATE OF ie;
             """,
             {"event_id": event_id},

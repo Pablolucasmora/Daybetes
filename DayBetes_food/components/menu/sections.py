@@ -21,7 +21,8 @@ from DayBetes_food.components.food.rescue import RescueModal, rescue_open_attrs
 from DayBetes_food.components.injection_meal import InjectionMealField
 from DayBetes_food.components.insulin_pen import InsulinPenModal, PenSelect, open_pen_modal_js
 from DayBetes_food.components.study_log import menu_study_block
-from DayBetes_food.domain.constants import InjectionZone, InsulinType
+from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
+from DayBetes_food.domain.constants import InjectionZone, InsulinType, LoggingMode
 from DayBetes_food.time_utils import local_now, to_local
 
 def _meal_totals(portions) -> dict:
@@ -62,7 +63,7 @@ def _current_meal_card(latest_event, portions):
     subtitle = " · ".join(
         part
         for part in (
-            latest_event.meal_type.value.replace("_", " ").capitalize() if latest_event.meal_type else None,
+            MEAL_TYPE_LABELS.get(latest_event.meal_type.value, latest_event.meal_type.value) if latest_event.meal_type else None,
             meal_time.strftime("%H:%M") if meal_time else None,
             f"{len(portions)} ingredient{'s' if len(portions) != 1 else ''}",
         )
@@ -143,6 +144,24 @@ def _section_title(text: str):
     return P(text, cls="web_section_label px-1")
 
 
+def _quick_log_block():
+    """The way to log a meal in Quick mode (frontend §9.2, §9.27): Food, where
+    choosing a food saves it. No cart, so none of the ways that fill one."""
+    return Div(
+        _section_title("Log a meal"),
+        Button(
+            "What did you eat?",
+            type="button",
+            cls="web_button bg-white w-full text-left text-sm text-gray-500 px-4 py-3",
+            hx_get="/food",
+            hx_target="#main_content",
+            hx_push_url="true",
+            **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
+        ),
+        cls="web_container w-full p-4 flex flex-col gap-3",
+    )
+
+
 def quick_actions(
     latest_event,
     portions,
@@ -154,6 +173,8 @@ def quick_actions(
     current_sensor=None,
     glucose_card=None,
     guess_reminder=None,
+    morning_check_in: bool = True,
+    logging_mode=None,
 ):
     default_pen_type = next((pen.insulin_type for pen in pens if pen.id == default_pen_id), None)
     now = local_now()
@@ -198,17 +219,21 @@ def quick_actions(
     ]
 
     create_button_cls = "web_button w-full py-3 text-sm font-medium flex flex-col items-center gap-1"
-    study_block, study_modals = menu_study_block(now, today_daily, current_sensor)
+    study_block, study_modals = menu_study_block(now, today_daily, current_sensor, morning_check_in=morning_check_in)
+    quick = logging_mode is LoggingMode.QUICK
     quick_grid = Div(
         # The glucose of the day goes first (frontend §9.2, §9.24).
         glucose_card,
-        _current_meal_card(latest_event, portions),
+        # Quick mode has no meal in progress, only a planned one left to confirm (§9.27).
+        None if quick and not latest_event else _current_meal_card(latest_event, portions),
         _review_reminder(review_count),
         # A day without logged meals to confirm (frontend §9.26).
         guess_reminder,
         # The study logs of every day, at hand at the top (frontend §9.18).
         study_block,
-        Div(
+        _quick_log_block()
+        if quick
+        else Div(
             _section_title("Add to your meal"),
             Div(
                 Button(

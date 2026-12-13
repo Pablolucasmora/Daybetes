@@ -4,6 +4,7 @@ import json
 from dataclasses import dataclass
 from urllib.parse import urlencode
 from fasthtml.common import *
+from DayBetes_food.components.food.direct_food import direct_create_attrs
 from DayBetes_food.components.injection_zone import asset_busted
 from DayBetes_food.components.food.food_actions import (
     FoodActionsTrigger,
@@ -38,7 +39,7 @@ def meal_option_label(event) -> str:
 def eaten_meal_label(event) -> str:
     """An eaten meal in the history mode of Food: `Lunch · 28 Nov` (frontend §9.14)."""
     local_meal_time = to_local(event.meal_time)
-    name = event.name or (event.meal_type.value.capitalize() if event.meal_type else "Meal")
+    name = event.name or (MEAL_TYPE_LABELS.get(event.meal_type.value, event.meal_type.value) if event.meal_type else "Meal")
     return f"{name} · {local_meal_time:%-d %b}" if local_meal_time else name
 
 
@@ -933,8 +934,20 @@ def FoodCard(food, open_url: str | None = None):
     )
 
 
-def _external_food_card(name, subtitle, carbs, fats, proteins, form_query):
+def _external_food_card(name, subtitle, carbs, fats, proteins, form_query, direct_vals=None):
+    """`direct_vals`, without review (frontend §9.28): a tap creates the food
+    instead of opening its form."""
     macros = f"{carbs:.1f} g carbs · {fats:.1f} g fat · {proteins:.1f} g protein per 100 g"
+    open_attrs = (
+        direct_create_attrs(direct_vals)
+        if direct_vals
+        else {
+            "hx_get": f"/food/create/catalog/form?{form_query}",
+            "hx_target": "#main_content",
+            "hx_swap": "innerHTML",
+            "hx_push_url": "true",
+        }
+    )
     return Div(
         Div(
             H1(Span(name), cls="text-left text-[15px] font-semibold leading-snug"),
@@ -942,29 +955,39 @@ def _external_food_card(name, subtitle, carbs, fats, proteins, form_query):
             P(macros, cls="text-xs text-gray-700 mt-0.5"),
             cls="flex flex-col min-w-0",
         ),
-        hx_get=f"/food/create/catalog/form?{form_query}",
-        hx_target="#main_content",
-        hx_swap="innerHTML",
-        hx_push_url="true",
+        **open_attrs,
         **{"hx-on:click": "window.scrollTo({ top: 0, behavior: 'auto' });"},
         cls="web_container food_entry rounded-2xl flex items-center justify-between cursor-pointer",
     )
 
 
-def off_product_cards(products, extra_query: str = "") -> list:
-    """`extra_query` keeps the recipe the food will go into (frontend §9.7)."""
+def off_product_cards(products, extra_query: str = "", direct: bool = False) -> list:
+    """`extra_query` keeps the recipe the food will go into (frontend §9.7);
+    `direct`, the food is used without review (§9.28)."""
     return [
         _external_food_card(
-            p.name, p.brand, p.carbs_100g, p.fats_100g, p.proteins_100g, f"barcode={p.code}{extra_query}"
+            p.name,
+            p.brand,
+            p.carbs_100g,
+            p.fats_100g,
+            p.proteins_100g,
+            f"barcode={p.code}{extra_query}",
+            {"barcode": p.code} if direct else None,
         )
         for p in products
     ]
 
 
-def ciqual_food_cards(foods, extra_query: str = "") -> list:
+def ciqual_food_cards(foods, extra_query: str = "", direct: bool = False) -> list:
     return [
         _external_food_card(
-            f.name_es, None, f.carbs_100g, f.fats_100g, f.proteins_100g, f"ciqual={f.code}{extra_query}"
+            f.name_es,
+            None,
+            f.carbs_100g,
+            f.fats_100g,
+            f.proteins_100g,
+            f"ciqual={f.code}{extra_query}",
+            {"ciqual": str(f.code)} if direct else None,
         )
         for f in foods
     ]

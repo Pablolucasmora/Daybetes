@@ -26,6 +26,7 @@ from DayBetes_food.errors import AuthenticationError, AuthorizationError, NotFou
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.services.glucose import import_libreview, load_glucose_day
 from DayBetes_food.services.health import correct_zone_change, import_health
+from DayBetes_food.services.meal_doses import join_day_doses
 from DayBetes_food.services.meal_guess import learn_meal_rule
 from DayBetes_food.time_utils import current_timezone, local_now
 
@@ -121,6 +122,7 @@ def setup_glucose_routes(rt):
             return app_error_response(request, ValidationError, "Unknown place.")
         with get_connection() as connection:
             glucose_day = load_glucose_day(connection, user_id, min(open_day, now_local.date()), current_timezone())
+            glucose_day = join_day_doses(connection, user_id, glucose_day)
         return render_fragment(glucose_card(glucose_day, now_local, place=place))
 
     @rt("/glucose/pen/{injection_id}/answer")

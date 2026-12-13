@@ -18,6 +18,8 @@ from datetime import datetime
 
 from fasthtml.common import *
 
+from DayBetes_food.components.settings.my_day_settings import MORNING_CHECK_IN_URL
+
 from DayBetes_food.components.glucometer import (
     BRAND_LOGO,
     SAVE_ICON,
@@ -191,6 +193,20 @@ def AlarmClockModal(modal_id: str, now_local: datetime, *, post_url: str, error_
             Form(
                 clock,
                 Div(id=error_id, cls="meter_error w-full"),
+                # Turns the morning check-in off from where it is asked; Settings
+                # turns it back on (frontend_conventions.md §9.18).
+                None
+                if editing
+                else Button(
+                    "Don't ask me again",
+                    type="button",
+                    cls="clock_opt_out",
+                    hx_post=MORNING_CHECK_IN_URL,
+                    hx_vals=json.dumps({"enabled": "false", "modal": modal_id}),
+                    hx_target=f"#{error_id}",
+                    hx_swap="innerHTML",
+                    hx_disabled_elt="this",
+                ),
                 onclick="event.stopPropagation()",
                 onsubmit="return false;",
                 tabindex="-1",

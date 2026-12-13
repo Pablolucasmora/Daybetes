@@ -378,7 +378,12 @@ lleva `data-tone="error"` (por defecto, en rojo) o `data-tone="success"`
 `static/css/input.css`). Desde JavaScript, los errores se pintan con
 `dbShowAppToast(message)` y los éxitos con `dbShowAppNotice(message)`. Un aviso
 de éxito no se usa cuando la página ya muestra el cambio (una tarjeta
-repintada, una navegación), y nunca sustituye a un error.
+repintada, una navegación), y nunca sustituye a un error. **Excepción**
+(decisión del usuario del 2026-12-12): `Log food` de la ficha de un alimento
+avisa `Added to the meal` aunque vuelva a Food, porque Food no enseña la
+comida y quien empieza no sabe adónde ha ido. Desde el servidor, una
+respuesta que navega lleva el aviso en `HX-Trigger` como
+`{"appNotice": {"message": ...}}`, y `app_toast.js` lo pinta.
 
 El mensaje siempre sale del catálogo de errores (`DayBetes_food/errors.py`) o
 es un texto público más específico de la misma categoría; nunca contiene

@@ -8,6 +8,7 @@
 // - From 6:00, while this morning's check-in is missing, the menu marks its
 //   block with `data-check-in-auto` and the check-in opens by itself, once a
 //   day in this browser (localStorage), so closing it is enough to go on.
+//   That opening, and only that one, rings the clock.
 (function () {
   if (window.__dbStudyLogReady) return;
   window.__dbStudyLogReady = true;
@@ -58,7 +59,11 @@
       if (window.__dbCheckInOpened === day) return;
       window.__dbCheckInOpened = day;
     }
-    window.dbOpenModal(block.getAttribute("data-check-in-auto"));
+    var modalId = block.getAttribute("data-check-in-auto");
+    // Only this opening rings the clock (static/js/alarm_clock.js).
+    var layer = document.getElementById(modalId);
+    if (layer) layer.setAttribute("data-clock-ring", "");
+    window.dbOpenModal(modalId);
   }
 
   document.addEventListener("DOMContentLoaded", openCheckInOnce);

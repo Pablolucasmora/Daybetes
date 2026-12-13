@@ -31,7 +31,7 @@ GROUP_LABELS = {
 # Name and what it covers, as the Settings list shows it.
 FIELD_LABELS = {
     LoggingField.END_TIME: ("End time", "When the meal and each plate ended"),
-    LoggingField.OFFSET: ("Offset", "Minutes after the start a plate or food was eaten"),
+    LoggingField.OFFSET: ("When eaten", "Minutes after the start a plate or food was eaten"),
     LoggingField.PLATES: ("Plates", "More than one plate in a meal"),
     LoggingField.AMOUNT_METHOD: ("Amount from", "Scale, package, by eye…"),
     LoggingField.COOKED_WEIGHT: ("Weighed cooked", "Whether you weighed it cooked"),

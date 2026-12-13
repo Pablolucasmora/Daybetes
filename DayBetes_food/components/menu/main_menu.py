@@ -15,6 +15,8 @@ def main_menu(
     current_sensor=None,
     glucose_card=None,
     guess_reminder=None,
+    morning_check_in: bool = True,
+    logging_mode=None,
 ):
     """The home page from the data the route read (code_conventions.md §1.4)."""
 
@@ -30,9 +32,11 @@ def main_menu(
                           current_sensor=current_sensor,
                           glucose_card=glucose_card,
                           guess_reminder=guess_reminder,
+                          morning_check_in=morning_check_in,
+                          logging_mode=logging_mode,
                       ),
                       cls="""
-                      md:mt-36 lg:mt-36 mt-28
+                      mt-2
                       flex flex-col items-center justify-center
                       gap-4
                       """)

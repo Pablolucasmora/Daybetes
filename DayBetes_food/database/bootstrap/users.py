@@ -5,7 +5,7 @@ from psycopg import sql
 from DayBetes_food.auth.models import USER_EMAIL_MAX_LENGTH, USER_USERNAME_MAX_LENGTH
 from DayBetes_food.auth.security import hash_password, normalize_identifier, sanitize_text
 from DayBetes_food import config
-from DayBetes_food.domain.constants import HistoryChart, LabelMode, LoggingMode, LoggingPreset, sql_in_list
+from DayBetes_food.domain.constants import HistoryChart, InsulinMethod, LabelMode, LoggingMode, LoggingPreset, sql_in_list
 from DayBetes_food.domain.logging_fields import USERS_LOGGING_FIELDS_CHECK
 from DayBetes_food.domain.insulin import AUTO_INSULIN_MIN_CARBS_DEFAULT, AUTO_INSULIN_MIN_CARBS_RANGE
 from DayBetes_food.database.bootstrap.helpers import (
@@ -80,6 +80,24 @@ def _ensure_users_schema(cursor):
             f"CHECK (auto_insulin_min_carbs BETWEEN {int(AUTO_INSULIN_MIN_CARBS_RANGE.minimum)} "
             f"AND {int(AUTO_INSULIN_MIN_CARBS_RANGE.maximum)});"
         )
+
+    # Whether the home page offers the morning check-in (frontend_conventions.md
+    # §9.18, code_conventions.md §11.2.22). On for everyone until they turn it off.
+    _add_column_once(cursor, "users", "morning_check_in", "BOOLEAN NOT NULL DEFAULT TRUE")
+
+    # The welcome (frontend_conventions.md §9.28, code_conventions.md §11.2.23).
+    # The users there before it were welcomed long ago: only when the column is
+    # born, so a later account without it still sees the welcome.
+    if not _has_column(cursor, "users", "welcomed_at"):
+        cursor.execute("ALTER TABLE users ADD COLUMN welcomed_at TIMESTAMPTZ;")
+        cursor.execute("UPDATE users SET welcomed_at = NOW();")
+    _add_column_once(cursor, "users", "insulin_method", "VARCHAR(10)")
+    _add_column_once(cursor, "users", "food_review", "BOOLEAN")
+    _ensure_checks(
+        cursor,
+        "users",
+        {"ck_users_insulin_method": f"insulin_method IS NULL OR insulin_method IN ({sql_in_list(InsulinMethod)})"},
+    )
 
     if not _has_column(cursor, "users", "created_at"):
         cursor.execute("ALTER TABLE users ADD COLUMN created_at TIMESTAMPTZ;")
