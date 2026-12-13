@@ -12,6 +12,7 @@ from DayBetes_food.database.queries import (
     create_rough_intake_event,
     get_intake_event,
     list_consumed_intake_events_between,
+    list_planned_intake_events,
 )
 from DayBetes_food.domain.constants import InsulinType, IntakeEventState
 from DayBetes_food.domain.insulin import InsulinInjectionCreate
@@ -40,8 +41,15 @@ def _join(
     events = [
         e for e in list_consumed_intake_events_between(connection, user_id, start, end) if e.meal_type not in NOT_A_DAY_MEAL
     ]
+    # A dose logged for a meal still in the cart is that meal's, not one eaten
+    # near it by time (frontend §9.9, decision of the user of 2026-12-14).
+    eaten_ids = {e.id for e in events}
+    if any(i.event_id is not None and i.event_id not in eaten_ids for i in rapid):
+        in_cart = {e.id for e in list_planned_intake_events(connection, user_id)}
+    else:
+        in_cart = set()
     if not events:
-        return injections
+        return [replace(i, in_cart=True) if i in rapid and i.event_id in in_cart else i for i in injections]
     meals = [(e.id, e.meal_time) for e in events]
     guesses = load_open_guesses(connection, user_id, start, end, zone, window)
     logged = Counter(e.meal_time.astimezone(zone).date() for e in events if e.id not in guesses.confirmed_ids)
@@ -57,6 +65,8 @@ def _join(
     def joined(injection: DayInjection) -> DayInjection:
         if injection.insulin_type is not InsulinType.RAPID or injection.awaiting or injection.is_logged_correction:
             return injection
+        if injection.event_id in in_cart:
+            return replace(injection, in_cart=True)
         meal = meal_of_dose(injection.at, guesses.glucose.get(injection.at), meals, injection.event_id)
         return injection if meal is None or meal.meal_id == _NOT_CONFIRMED else replace(injection, meal=meal)
 
@@ -83,19 +93,28 @@ class MealChoice:
     """A meal that can be chosen for an injection."""
 
     id: int
-    at: datetime  # local
+    at: datetime | None  # local; None only for a meal in the cart without time
     title: str
+    in_cart: bool = False  # planned, not confirmed yet
 
 
-def _is_eaten(event) -> bool:
-    return event is not None and event.state is IntakeEventState.CONSUMED and event.deleted_at is None
+def _can_take_dose(event) -> bool:
+    """An eaten meal, or one still in the cart (frontend §9.9, 2026-12-14)."""
+    return (
+        event is not None
+        and event.state in (IntakeEventState.CONSUMED, IntakeEventState.PLANNED)
+        and event.deleted_at is None
+    )
 
 
 def meals_for_dose(
     connection, user_id: int, at: datetime, zone: ZoneInfo, keep_id: int | None = None
 ) -> tuple[list[MealChoice], int | None]:
-    """The eaten meals a dose at `at` can be for, the latest first, and the one to
-    propose. `keep_id`: the one already chosen, listed even when it does not fit."""
+    """The meals a dose at `at` can be for, the latest first, and the one to
+    propose: the eaten ones around it and every one in the cart, whatever its
+    time, since a dose is often logged for a meal not confirmed yet (frontend
+    §9.9, decision of the user of 2026-12-14). `keep_id`: the one already
+    chosen, listed even when it does not fit."""
     # The end is exclusive: a minute more keeps a meal exactly 60 min later.
     events = [
         e
@@ -104,13 +123,23 @@ def meals_for_dose(
         )
         if e.meal_type not in NOT_A_DAY_MEAL or e.id == keep_id
     ]
-    proposed = likely_meal(at, [(e.id, e.meal_time) for e in events])
+    events += list_planned_intake_events(connection, user_id)
+    proposed = likely_meal(at, [(e.id, e.meal_time) for e in events if e.meal_time is not None])
     if keep_id is not None and all(e.id != keep_id for e in events):
         kept = get_intake_event(connection, user_id, keep_id)
-        if _is_eaten(kept):
+        if _can_take_dose(kept):
             events.append(kept)
-    events.sort(key=lambda e: e.meal_time, reverse=True)
-    return [MealChoice(e.id, e.meal_time.astimezone(zone), meal_title(e)) for e in events], proposed
+    # A meal in the cart without time goes first, as the newest.
+    events.sort(key=lambda e: (e.meal_time is None, e.meal_time or at), reverse=True)
+    return [
+        MealChoice(
+            e.id,
+            e.meal_time.astimezone(zone) if e.meal_time else None,
+            meal_title(e),
+            in_cart=e.state is IntakeEventState.PLANNED,
+        )
+        for e in events
+    ], proposed
 
 
 @dataclass(frozen=True)
@@ -140,8 +169,10 @@ def dose_meal_choice(
 
 
 def check_dose_meal(connection, user_id: int, event_id: int) -> None:
-    """The meal chosen for an injection is an eaten one of the user."""
-    if not _is_eaten(get_intake_event(connection, user_id, event_id)):
+    """The meal chosen for an injection is one of the user's, eaten or in the
+    cart. Deleting one from the cart later leaves the injection with no meal,
+    that is a correction (ON DELETE SET NULL, study §4.7)."""
+    if not _can_take_dose(get_intake_event(connection, user_id, event_id)):
         raise ValidationError("That meal is no longer there. Choose another one.", fields={"intake_event_id": "invalid"})
 
 

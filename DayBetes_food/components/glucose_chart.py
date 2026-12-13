@@ -295,7 +295,10 @@ def _dose_focus(day: _Day, injection) -> _Focus:
     units = _units([injection])
     if injection.insulin_type is InsulinType.BASAL:
         return _Focus("", a, a, f"Basal {units} · {_hhmm(a)}", (), (a,))
-    lines = ["Logged as a correction" if injection.is_logged_correction else "No meal near"]
+    if injection.in_cart:
+        lines = ["For a meal in the cart"]
+    else:
+        lines = ["Logged as a correction" if injection.is_logged_correction else "No meal near"]
     v0, v2 = day.at(a), day.at(a + 2)
     if v0 is not None or v2 is not None:
         lines.append(" · ".join(x for x in (f"Glucose {v0} at the dose" if v0 is not None else None,
@@ -1002,6 +1005,8 @@ def _injection_row(injection):
         source = "app"
     if injection.meal is not None:  # of a meal of the evening before
         source = f"for the meal {_gap_text(injection.meal.minutes)} earlier"
+    elif injection.in_cart:
+        source = "for a meal in the cart"
     elif injection.is_logged_correction:
         source = "correction"
     units = "?" if injection.units is None else f"{injection.units:g} U"
