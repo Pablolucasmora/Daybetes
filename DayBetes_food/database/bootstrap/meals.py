@@ -2,7 +2,7 @@
 
 import logging
 from psycopg import sql
-from DayBetes_food.database.schema import fridge_check_constraints
+from DayBetes_food.database.schema import EATEN_FRACTION_CHECK, fridge_check_constraints
 from DayBetes_food.domain.constants import (
     IntakeEventState,
     MealType,
@@ -731,11 +731,8 @@ def _ensure_portion_detail_schema(cursor):
     # ---- Fraction eaten of each plate (study §6.3, decision 2026-11-17) ----
     # NULL in every existing row: the fraction of past confirms was not kept.
     _add_column_once(cursor, "intake_plate", "eaten_fraction", "REAL")
-    if not _constraint_exists(cursor, "intake_plate", "ck_intake_plate_eaten_fraction"):
-        cursor.execute(
-            "ALTER TABLE intake_plate ADD CONSTRAINT ck_intake_plate_eaten_fraction "
-            "CHECK (eaten_fraction IS NULL OR (eaten_fraction > 0 AND eaten_fraction <= 1));"
-        )
+    # Up to 1000 % since 2026-12-13 (a dish repeated): replaced when it changes.
+    _ensure_checks(cursor, "intake_plate", {"ck_intake_plate_eaten_fraction": EATEN_FRACTION_CHECK})
     # ---- How a fraction was obtained (study §6.3, decision 2026-11-21) ----
     # NULL in every existing row: how past fractions were obtained is unknown.
     _add_column_once(cursor, "intake_plate", "eaten_fraction_method", "VARCHAR(50)")

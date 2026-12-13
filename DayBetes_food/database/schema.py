@@ -94,6 +94,7 @@ from DayBetes_food.domain.food import (
 )
 from DayBetes_food.domain.fridge import FRIDGE_CONTENT_WEIGHT_RANGE
 from DayBetes_food.domain.logging_fields import USERS_LOGGING_FIELDS_CHECK
+from DayBetes_food.domain.intake_plate import MAX_EATEN_FRACTION
 from DayBetes_food.domain.insulin import AUTO_INSULIN_MIN_CARBS_DEFAULT, AUTO_INSULIN_MIN_CARBS_RANGE
 from DayBetes_food.domain.insulin_pen import (
     DEFAULT_IN_USE_DAYS,
@@ -105,6 +106,10 @@ from DayBetes_food.domain.meal_type_schedule import AUTO_ASSIGNABLE_MEAL_TYPES
 from DayBetes_food.domain.menu import MENU_ITEM_DESCRIPTION_MAX_LENGTH, MENU_PRICE_MAX
 from DayBetes_food.domain.nutrition import NUTRIENT_LIMITS, NumericRange
 from DayBetes_food.domain.recipe import RECIPE_MEAL_TYPES, RECIPE_SERVINGS_RANGE
+
+# A dish repeated is more than 1 (measurement_conventions.md 4.4, decision of the
+# user of 2026-12-13); the bootstrap replaces the old `<= 1` with this.
+EATEN_FRACTION_CHECK = f"eaten_fraction IS NULL OR (eaten_fraction > 0 AND eaten_fraction <= {MAX_EATEN_FRACTION:g})"
 
 _PORTION_PREPARATION_LISTS = {
     "cooking": sql_in_list(CookingMethod),
@@ -1165,7 +1170,7 @@ class DBSchema:
         eaten_at TIMESTAMPTZ, -- Exact-time template the offset was written as; NULL = written in minutes. Inherited with the offset (measurement_conventions.md 4.5.1)
         eaten_fraction REAL
             CONSTRAINT ck_intake_plate_eaten_fraction
-            CHECK (eaten_fraction IS NULL OR (eaten_fraction > 0 AND eaten_fraction <= 1)), -- Share of the plate eaten, stored at confirm; NULL = not recorded (planned, or confirmed before 2026-11-17). What was served is amount / eaten_fraction (study_conventions.md 6.3)
+            CHECK ({EATEN_FRACTION_CHECK}), -- Share of the plate eaten, stored at confirm, above 1 for a dish repeated; NULL = not recorded (planned, or confirmed before 2026-11-17). What was served is amount / eaten_fraction (study_conventions.md 6.3)
         eaten_fraction_method VARCHAR(50)
             CONSTRAINT ck_intake_plate_eaten_fraction_method
             CHECK (eaten_fraction_method IS NULL OR eaten_fraction_method IN ({sql_in_list(FractionMethod)})), -- How eaten_fraction was obtained, marked by the user; NULL = eaten whole or not recorded (study_conventions.md 6.3)

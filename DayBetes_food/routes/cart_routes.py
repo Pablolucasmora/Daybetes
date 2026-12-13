@@ -91,6 +91,7 @@ from DayBetes_food.domain.intake_event import (
 )
 from DayBetes_food.domain.intake_plate import (
     INTAKE_PLATE_NAME_MAX_LENGTH,
+    MAX_EATEN_FRACTION,
     IntakePlateCreate,
     PlateEaten,
     parse_eaten_method,
@@ -377,6 +378,10 @@ _SAVE_RECIPE_CONFLICTS = {
     "recipe_name_taken": "You already have a recipe with this name. Choose another one.",
     "event_not_planned": "That meal has already been confirmed.",
 }
+
+
+# A plate can be repeated (decision of the user of 2026-12-13, measurement §4.4).
+_EATEN_OUT_OF_RANGE = f"Eaten must be more than 0 and at most {MAX_EATEN_FRACTION * 100:.0f} %."
 
 
 def _parse_eaten(form) -> tuple[PlateEaten, ...]:
@@ -1694,7 +1699,7 @@ def setup_cart_routes(rt):
                 try:
                     pending = plates_with_leftovers(connection, int(user_id), event_id, eaten)
                 except ValidationError:
-                    return _error(request, ValidationError, "The amount eaten is not valid.")
+                    return _error(request, ValidationError, _EATEN_OUT_OF_RANGE)
                 if pending:
                     return _leftovers_response(connection, int(user_id), event_id, eaten, pending)
 
@@ -1722,7 +1727,9 @@ def setup_cart_routes(rt):
                 # Without an open pen the automatic injection cannot be logged (§8.4).
                 if "insulin_pen_id" in error.fields:
                     return _error(request, ValidationError, str(error))
-                return _error(request, ValidationError, "The amount eaten is not valid.")
+                if str(error) == "eaten_amount_too_large":
+                    return _error(request, ValidationError, "That much would pass 100 kg of food.")
+                return _error(request, ValidationError, _EATEN_OUT_OF_RANGE)
             response = _removal_response(connection, int(user_id))
         response.headers["HX-Trigger"] = json.dumps({"mealConfirmed": {"event_id": event_id}})
         return response

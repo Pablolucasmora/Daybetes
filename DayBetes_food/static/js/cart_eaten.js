@@ -23,7 +23,8 @@
     if (value === null || Number.isNaN(value)) return 1;
     var unit = form.querySelector('[name="ingested_unit_' + plateId + '"]:checked');
     var fraction = unit && unit.value === "g" ? (plateAmount > 0 ? value / plateAmount : NaN) : value / 100;
-    return fraction > 0 && fraction <= 1 ? fraction : 1;
+    // Above 1 is a dish repeated, up to 1000 % (measurement_conventions.md §4.4).
+    return fraction > 0 && fraction <= 10 ? fraction : 1;
   }
 
   function format(value) {
@@ -45,7 +46,7 @@
     Object.keys(plates).forEach(function (plateId) {
       var plate = plates[plateId];
       var fraction = form ? plateFraction(form, plateId, plate.amount) : 1;
-      if (fraction < 1) partial = true;
+      if (fraction !== 1) partial = true;
       Object.keys(eaten).forEach(function (key) { eaten[key] += (plate[key] || 0) * fraction; });
     });
 

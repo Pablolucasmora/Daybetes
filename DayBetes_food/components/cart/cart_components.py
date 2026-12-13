@@ -2336,7 +2336,8 @@ def _bolus_row(event, rapid_pens, zone_label: str, card_target: str):
 def _eaten_text(fraction: float | None) -> str:
     if fraction is None:
         return "Not recorded"
-    return "All" if fraction >= 0.999 else f"{fraction * 100:.0f} %"
+    # Above 100 % is a dish repeated (measurement §4.4).
+    return "All" if abs(fraction - 1.0) < 0.001 else f"{fraction * 100:.0f} %"
 
 
 def RoughSummary(event):

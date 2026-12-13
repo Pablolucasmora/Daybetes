@@ -23,6 +23,7 @@ from DayBetes_food.database.queries.crud import (
 from DayBetes_food.database.queries.insulin_pen import DEFAULT_RAPID_PEN_SQL
 from DayBetes_food.domain.constants import CLEAR, FractionMethod, InsulinMethod, IntakeEventState, PortionDestination, PortionOrigin
 from DayBetes_food.domain.insulin import auto_insulin_dose
+from DayBetes_food.domain.intake_plate import MAX_EATEN_FRACTION
 from DayBetes_food.domain.portion_detail import (
     PORTION_DETAIL_AMOUNT_MAX_G,
     PORTION_DETAIL_OFFSET_MAX_MINUTES,
@@ -941,11 +942,12 @@ def scale_plate_portion_amounts(connection, user_id: int, plate_id: int, fractio
     """Scale every portion of a plate by `fraction`, what was eaten of it (confirm
     flow, measurement 4.4/6.9.1; per plate since 2026-11-07).
 
-    Single SQL statement over the plate, not a Python loop. `fraction` is in (0, 1]
-    since decision 2026-09-22: a plate that was not eaten is rejected with 422
-    before reaching here. The ownership filter is inside the SQL.
+    Single SQL statement over the plate, not a Python loop. `fraction` is in
+    (0, MAX_EATEN_FRACTION] (decisions 2026-09-22 and 2026-12-13): a plate that was
+    not eaten is rejected with 422 before reaching here. The ownership filter is
+    inside the SQL.
     """
-    if not (0.0 < fraction <= 1.0):
+    if not (0.0 < fraction <= MAX_EATEN_FRACTION):
         raise ValidationError("invalid_fraction")
     query = """
         UPDATE portion_detail pd
