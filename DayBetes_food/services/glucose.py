@@ -100,6 +100,7 @@ class DayInjection:
     awaiting: bool  # possible check not answered: listed with "Real dose?", not drawn
     event_id: int | None = None  # the meal it was logged with
     meal: MealDose | None = None  # the meal it belongs to (services/meal_doses.py)
+    in_cart: bool = False  # logged for a meal still in the cart (frontend §9.9)
 
     @property
     def is_logged_correction(self) -> bool:

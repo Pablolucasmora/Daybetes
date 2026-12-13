@@ -58,12 +58,18 @@ def InjectionMealField(select_id: str, *, event_id: int | None = None, is_chosen
 
 
 def _meal_text(meal, day) -> str:
-    when = f"{meal.at:%H:%M}" if meal.at.date() == day else f"{meal.at:%d %b %H:%M}"
-    return f"{when} · {meal.title}"
+    """`13:30 · Lunch`, with its date on another day, and `· in cart` for a
+    meal not confirmed yet."""
+    if meal.at is None:
+        when = None
+    else:
+        when = f"{meal.at:%H:%M}" if meal.at.date() == day else f"{meal.at:%d %b %H:%M}"
+    return " · ".join(part for part in (when, meal.title, "in cart" if meal.in_cart else None) if part)
 
 
 def InjectionMealSelect(select_id: str, meals, selected_id: int | None, day, *, is_chosen: bool, can_create: bool = False, is_new: bool = False):
-    """The meals around the injection and `No meal · correction`. `day`: the local
+    """The meals around the injection, those in the cart (`· in cart`), and
+    `No meal · correction`. `day`: the local
     day of the injection; a meal of another one says its date. `can_create`
     adds `+ New meal`, and `is_new` says it is the one chosen."""
     options = [Option(_meal_text(meal, day), value=str(meal.id), selected=meal.id == selected_id) for meal in meals]

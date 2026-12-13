@@ -68,12 +68,13 @@ def _injection(hour, minute=0, **fields):
     return DayInjection(**{**values, **fields})
 
 
-def _joined(monkeypatch, injections, meals, open_times=(), confirmed=(), glucose=None):
+def _joined(monkeypatch, injections, meals, open_times=(), confirmed=(), glucose=None, in_cart=()):
     from DayBetes_food.services import meal_doses as service
     from DayBetes_food.services.meal_guess import OpenGuesses
 
     events = [SimpleNamespace(id=i, meal_time=when, meal_type=kind) for i, when, kind in meals]
     monkeypatch.setattr(service, "list_consumed_intake_events_between", lambda *a: events)
+    monkeypatch.setattr(service, "list_planned_intake_events", lambda *a: [SimpleNamespace(id=i) for i in in_cart])
     monkeypatch.setattr(
         service, "load_open_guesses", lambda *a: OpenGuesses(frozenset(open_times), frozenset(confirmed), glucose or {})
     )
@@ -113,6 +114,25 @@ def test_a_dose_logged_without_a_meal_is_a_correction(monkeypatch, app_config):
     assert "correction" not in to_xml(_injection_row(_injection(9, app_id=3, insulin_type=InsulinType.BASAL)))
 
 
+def test_a_dose_for_a_meal_in_the_cart_is_not_joined_by_time(monkeypatch, app_config):
+    """Frontend §9.9, decision of the user of 2026-12-14."""
+    from fasthtml.common import to_xml
+
+    from DayBetes_food.components.glucose_chart import _injection_row
+    from DayBetes_food.services import meal_doses as service
+
+    meals = [(1, at(9), MealType.BREAKFAST)]
+    dessert = _injection(9, 30, app_id=3, event_id=8)
+    assert _joined(monkeypatch, [dessert], meals, in_cart=[8]) == [None]
+    joined = service._join(None, 1, [dessert], timezone.utc)[0]
+    assert joined.in_cart and "for a meal in the cart" in to_xml(_injection_row(joined))
+    # Also on a day with no meal eaten yet.
+    assert _joined(monkeypatch, [dessert], [], in_cart=[8]) == [None]
+    assert service._join(None, 1, [dessert], timezone.utc)[0].in_cart
+    # Once the meal is deleted from the cart, the dose has no meal: a correction.
+    assert "correction" in to_xml(_injection_row(_injection(9, app_id=3, event_id=None)))
+
+
 def _event(event_id, when, kind=MealType.LUNCH, user_state="consumed", deleted_at=None):
     from DayBetes_food.domain.constants import IntakeEventState
 
@@ -126,20 +146,41 @@ def test_the_meals_to_choose_keep_the_one_it_has(monkeypatch):
 
     near = [_event(1, at(14)), _event(2, at(15), MealType.RESCUE)]
     monkeypatch.setattr(service, "list_consumed_intake_events_between", lambda *a: near)
+    monkeypatch.setattr(service, "list_planned_intake_events", lambda *a: [])
     monkeypatch.setattr(service, "get_intake_event", lambda c, u, event_id: _event(event_id, at(1)))
     meals, proposed = service.meals_for_dose(None, 1, at(14, 30), MADRID)
     assert [m.id for m in meals] == [1] and proposed == 1
     assert [m.id for m in service.meals_for_dose(None, 1, at(14, 30), MADRID, keep_id=9)[0]] == [1, 9]
 
 
-def test_only_an_eaten_meal_of_the_user_can_be_chosen(monkeypatch):
+def test_only_an_eaten_or_cart_meal_of_the_user_can_be_chosen(monkeypatch):
     from DayBetes_food.errors import ValidationError
     from DayBetes_food.services import meal_doses as service
 
-    for found in (None, _event(1, at(14), user_state="planned"), _event(1, at(14), deleted_at=at(15))):
+    for found in (None, _event(1, at(14), deleted_at=at(15))):
         monkeypatch.setattr(service, "get_intake_event", lambda *a: found)
         with pytest.raises(ValidationError):
             service.check_dose_meal(None, 1, 1)
+    monkeypatch.setattr(service, "get_intake_event", lambda *a: _event(1, at(14), user_state="planned"))
+    service.check_dose_meal(None, 1, 1)
+
+
+def test_the_meals_in_the_cart_are_offered_whatever_their_time(monkeypatch, app_config):
+    """Frontend §9.9, decision of the user of 2026-12-14."""
+    from fasthtml.common import to_xml
+
+    from DayBetes_food.components.injection_meal import InjectionMealSelect
+    from DayBetes_food.services import meal_doses as service
+
+    eaten = [_event(1, at(13))]
+    cart = [_event(5, at(14, 20), user_state="planned"), _event(6, at(20), MealType.DINNER, user_state="planned")]
+    monkeypatch.setattr(service, "list_consumed_intake_events_between", lambda *a: eaten)
+    monkeypatch.setattr(service, "list_planned_intake_events", lambda *a: cart)
+    meals, proposed = service.meals_for_dose(None, 1, at(14), MADRID)
+    # The latest first; the dinner at 20:00 is listed though it is far.
+    assert [m.id for m in meals] == [6, 5, 1] and proposed == 5
+    html = to_xml(InjectionMealSelect("m", meals, proposed, meals[0].at.date(), is_chosen=False))
+    assert "Lunch · in cart" in html and "Dinner · in cart" in html
 
 
 def test_the_list_of_meals_ends_with_the_correction(app_config):
