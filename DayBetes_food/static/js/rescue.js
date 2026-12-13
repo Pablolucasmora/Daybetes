@@ -392,4 +392,117 @@
     }
     if (window.dbShowAppNotice) window.dbShowAppNotice(notice);
   });
+
+  // ---- The form kept in memory (frontend_conventions.md §12) ----
+  // Asked for 300 ms after a page with a button that opens the pop-up, and
+  // again after a save, so a tap in a low never waits for the network: a pure
+  // read, kept 60 s and never past a save (page_cache.js). Not in the history
+  // mode of Food: there it adds to the meal chosen in `Add to`.
+  var FORM_PATH = "/food/rescue/form";
+  var PRELOAD_MS = 300;
+  var preloadTimer = null;
+  // How far each kept form's clock (the server's zone) is from this one's,
+  // in minutes, measured when it arrived: its time is this clock's plus that.
+  var offsetMinutes = {};
+
+  function historyMode() {
+    var selector = byId("meal_selector");
+    return !!(selector && selector.getAttribute("name") === "eaten_event_id");
+  }
+
+  function openerUrl(el) {
+    var url = el && el.getAttribute ? el.getAttribute("hx-get") || "" : "";
+    if (url.indexOf(FORM_PATH) !== 0 || url.indexOf("inline=") >= 0) return "";
+    return url;
+  }
+
+  function openerUrls() {
+    var urls = [];
+    document.querySelectorAll('[hx-get^="' + FORM_PATH + '"]').forEach(function (el) {
+      var url = openerUrl(el);
+      if (url && urls.indexOf(url) < 0) urls.push(url);
+    });
+    return urls;
+  }
+
+  function preloadForm() {
+    window.clearTimeout(preloadTimer);
+    preloadTimer = window.setTimeout(function () {
+      if (!window.dbPageCache || historyMode() || document.visibilityState !== "visible") return;
+      openerUrls().forEach(function (url) {
+        var known = window.dbPageCache.get(url);
+        if (known !== null && offsetMinutes[url] != null) return;
+        var asked = minuteOf(new Date());
+        window.dbPageCache.load(url).then(function (html) {
+          var then = html === null ? null : formTime(html);
+          if (then) offsetMinutes[url] = Math.round((then.getTime() - asked.getTime()) / 60000);
+        });
+      });
+    }, PRELOAD_MS);
+  }
+
+  function minuteOf(date) {
+    var copy = new Date(date.getTime());
+    copy.setSeconds(0, 0);
+    return copy;
+  }
+
+  // The date and time a form was drawn with, read as this clock's.
+  function formTime(html) {
+    var holder = document.createElement("template");
+    holder.innerHTML = html;
+    var date = holder.content.querySelector('input[name="meal_date"]');
+    var hour = holder.content.querySelector('input[name="meal_hour"]');
+    var parts = date && hour ? (date.getAttribute("value") + "T" + hour.getAttribute("value")).match(/^(\d+)-(\d+)-(\d+)T(\d+):(\d+)$/) : null;
+    return parts ? new Date(+parts[1], +parts[2] - 1, +parts[3], +parts[4], +parts[5]) : null;
+  }
+
+  // The kept form with the time of now in the server's zone, as a new request
+  // would have it; null when the day has changed since it was asked for.
+  function freshForm(url, html) {
+    var then = formTime(html);
+    if (!then) return null;
+    var now = new Date(minuteOf(new Date()).getTime() + offsetMinutes[url] * 60000);
+    if (dayKey(now) !== dayKey(then)) return null;
+    var holder = document.createElement("template");
+    holder.innerHTML = html;
+    var hours = holder.content.querySelectorAll('input[name="meal_hour"]');
+    var time = pad(now.getHours()) + ":" + pad(now.getMinutes());
+    hours.forEach(function (input) { input.setAttribute("value", time); });
+    holder.content.querySelectorAll("#rough_time_text").forEach(function (text) { text.textContent = time; });
+    return holder.innerHTML;
+  }
+
+  function isPreload(config) {
+    var headers = (config && config.headers) || {};
+    return headers["HX-Preloaded"] === "true";
+  }
+
+  function fromMemory(event) {
+    var config = (event.detail || {}).requestConfig || {};
+    var url = openerUrl(config.elt);
+    if (!url || isPreload(config) || !window.dbPageCache || !window.htmx || historyMode()) return;
+    var body = byId("rescue_modal_body");
+    var html = offsetMinutes[url] != null ? window.dbPageCache.get(url) : null;
+    if (!body || html === null) return;
+    html = freshForm(url, html);
+    if (html === null) return;
+    event.preventDefault();
+    // As htmx would draw the response: the afterSwap above opens the pop-up.
+    window.htmx.swap(
+      body,
+      html,
+      { swapStyle: "innerHTML", swapDelay: 0, settleDelay: 0 },
+      { contextElement: body, eventInfo: { target: body, elt: config.elt, pathInfo: { requestPath: url } } }
+    );
+  }
+
+  document.body.addEventListener("htmx:beforeRequest", fromMemory);
+  document.body.addEventListener("htmx:afterSwap", function (event) {
+    var target = event && event.detail ? event.detail.target : null;
+    if (target && target.id === "main_content") preloadForm();
+  });
+  document.body.addEventListener("htmx:historyRestore", preloadForm);
+  document.body.addEventListener("dbDataChanged", preloadForm);
+  preloadForm();
 })();
