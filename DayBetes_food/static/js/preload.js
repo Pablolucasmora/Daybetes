@@ -91,7 +91,10 @@
   document.addEventListener("htmx:afterRequest", function (event) {
     var detail = event.detail || {};
     var verb = String((detail.requestConfig && detail.requestConfig.verb) || "get").toLowerCase();
-    if (verb !== "get" && detail.successful) {
+    // Not `detail.successful`: htmx leaves it unset when the answer goes to another
+    // page (HX-Location), and that save counts too.
+    var status = detail.xhr ? detail.xhr.status : 0;
+    if (verb !== "get" && status >= 200 && status < 400) {
       dataVersion += 1;
       // Whatever shows a summary of the data listens for it: the cart
       // button's text (frontend_conventions.md §14).
