@@ -5,7 +5,7 @@
 python-fasthtml==0.14.26
 python-dotenv==1.2.4
 psycopg[binary]==3.3.9
-psycopg-pool==3.3.3
+psycopg-pool==3.3.4
 argon2-cffi==25.1.0
 starlette==1.10.0
 uvicorn==0.54.0
