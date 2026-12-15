@@ -767,9 +767,9 @@ python-dotenv==1.2.4 \
     # via
     #   -r requirements.in
     #   uvicorn
-python-fasthtml==0.14.26 \
-    --hash=sha256:5de7df8dd37b4b4c46ad56eb622f4f2e94407fa2efd3139f2bf1d9024c17dff9 \
-    --hash=sha256:c51a66773f02934834393af4c71c9a4366909204f2c074e621d0c0e19681d406
+python-fasthtml==0.15.3 \
+    --hash=sha256:26b9b52ac6d94cd56c1cbd5f4ccdc6009700a33a5d00fdc0d97b3dceb054c000 \
+    --hash=sha256:70e7f212665694238ec03931fc630eedab1c678dbdeed6370fb7df93b7d60045
     # via -r requirements.in
 python-multipart==0.0.34 \
     --hash=sha256:b998ae90ca6e1e363261ce2e0e230281b8af53867b757970abd69ee9edcd843a \
