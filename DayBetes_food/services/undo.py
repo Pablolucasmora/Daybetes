@@ -107,6 +107,13 @@ def injection_scopes(injection_id: int) -> list[Scope]:
     return [Scope("insulin_injections", "id", (injection_id,))]
 
 
+def created_injection(injection_id: int) -> dict:
+    """The part of an undo for an injection the change itself created (deleting a
+    cart meal but keeping its injection): it did not exist before, so undoing
+    deletes it. Otherwise its dose would count twice."""
+    return {"table": "insulin_injections", "column": "id", "values": [injection_id], "rows": []}
+
+
 def study_log_scopes(table: str, log_id: int) -> list[Scope]:
     """One study log, corrected or deleted."""
     return [Scope(table, "id", (log_id,))]
@@ -231,6 +238,15 @@ def _restore(connection, payload: list[dict]) -> None:
             {"values": part["values"]},
             commit=False,
         )
+    for part in payload:
+        # An injection the change created (`created_injection`).
+        if (part["table"], part["column"]) == ("insulin_injections", "id") and not part["rows"]:
+            _execute_query(
+                connection,
+                "DELETE FROM insulin_injections WHERE id = ANY(%(values)s) RETURNING id;",
+                {"values": part["values"]},
+                commit=False,
+            )
     # 2. The roots, row by row: inserted if they were deleted, rewritten if not.
     for part in _parts(payload, _ROOT_TABLES):
         if not part["rows"]:

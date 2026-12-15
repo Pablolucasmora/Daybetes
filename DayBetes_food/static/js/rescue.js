@@ -90,10 +90,56 @@
     }
   }
 
+  // ---- Which meal it is for (§9.6) ----
+  // While meals of the cart wait with their injection, the form asks whether it
+  // goes to one of them. The button stays off until it is answered and says where
+  // it goes. A rescue or an exercise snack never asks.
+
+  function waitingQuestion(form) {
+    return form ? form.querySelector("[data-waiting-question]") : null;
+  }
+
+  function isApart(select) {
+    return !!select && (select.getAttribute("data-apart-types") || "").split(" ").indexOf(select.value) >= 0;
+  }
+
+  function waitingAnswer(question) {
+    return question ? question.querySelector('input[name="waiting_meal"]:checked') : null;
+  }
+
   function refresh() {
     var submit = byId("rescue_submit");
-    if (submit) submit.disabled = lineCount() === 0;
+    var select = byId("rescue_meal_type");
+    var question = waitingQuestion(byId("rescue_form"));
+    var asks = !!question && !isApart(select);
+    var answer = asks ? waitingAnswer(question) : null;
+    if (question) question.classList.toggle("hidden", !asks);
+    if (submit) {
+      submit.disabled = lineCount() === 0 || (asks && !answer);
+      // Without the select it adds to an eaten meal: the server's text stays.
+      if (select) submit.textContent = (answer && answer.getAttribute("data-submit-label")) || submitLabel(select.value);
+    }
+    refreshRough();
   }
+
+  function refreshRough() {
+    var question = waitingQuestion(byId("rough_form"));
+    var submit = byId("rough_submit");
+    if (!question || !submit) return;
+    var answer = waitingAnswer(question);
+    var label = answer ? answer.getAttribute("data-submit-label") : "";
+    submit.disabled = !answer;
+    submit.textContent = label || "Log rough meal";
+    // That meal has its own time and insulin.
+    var bar = byId("rough_bar");
+    if (bar) bar.classList.toggle("hidden", !!label);
+  }
+
+  document.addEventListener("change", function (event) {
+    var target = event.target;
+    if (!target || (target.id !== "rescue_meal_type" && target.name !== "waiting_meal")) return;
+    animateCardHeight(refresh);
+  });
 
   function submitLabel(mealType) {
     return mealType === "rescue" ? "Log rescue" : "Log meal";
@@ -123,8 +169,7 @@
     var mealType = tab.getAttribute("data-meal-type");
     var select = byId("rescue_meal_type");
     if (select && mealType) select.value = mealType;
-    var submit = byId("rescue_submit");
-    if (submit && select) submit.textContent = submitLabel(select.value);
+    refresh();
     var results = byId("rescue_picker_results");
     if (results && window.htmx) window.htmx.trigger(results, "rescueKind");
   }

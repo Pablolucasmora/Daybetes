@@ -13,7 +13,7 @@ from DayBetes_food.components.injection_meal import MEAL_NOT_READ, NEW_MEAL_VALU
 from DayBetes_food.components.history.meal_guess import MealGuessReminder
 from DayBetes_food.components.menu.main_menu import main_menu
 from DayBetes_food.services.glucose import load_glucose_day
-from DayBetes_food.services.meal_doses import check_dose_meal, dose_meal_choice, join_day_doses, log_injection_with_new_meal
+from DayBetes_food.services.meal_doses import check_dose_meal, dose_meal_choice, join_day_doses, log_injection_with_new_meal, plan_meal_with_injection
 from DayBetes_food.services.meal_guess import day_to_confirm
 from DayBetes_food.components.scanner.scanner_main import scanner_main
 from DayBetes_food.components.modal import ModalFormError
@@ -37,7 +37,7 @@ from DayBetes_food.database.queries import (
     list_portions_by_event,
     list_sensor_brands,
 )
-from DayBetes_food.domain.constants import InjectionZone, InsulinType, parse_enum, parse_optional_id
+from DayBetes_food.domain.constants import InjectionZone, InsulinType, LoggingMode, parse_enum, parse_optional_id
 from DayBetes_food.domain.catalog import parse_barcode
 from DayBetes_food.domain.insulin import InsulinInjectionCreate, parse_insulin_units, parse_shot_local
 from DayBetes_food.errors import AuthenticationError, AuthorizationError, NotFoundError, ValidationError
@@ -148,7 +148,11 @@ def setup_main_routes(rt):
     ):
         """Log an injection from the menu pop-up (frontend_conventions.md §9.9). A form
         error is 200 + message inside the pop-up (code §9.5); on success an empty body
-        and `injectionLogged`, which closes it, gives the notice and repaints the menu."""
+        and `injectionLogged`, which closes it, gives the notice and repaints the menu.
+
+        With `new` as the meal, the injection goes to a new meal of the cart, which
+        saves it when it is confirmed, and Food opens to fill it in; in the quick mode,
+        to a meal already eaten, in the history mode of Food."""
         if request.headers.get("HX-Request") != "true":
             return app_error_response(request, AuthorizationError, "This action only works from the app.")
         user_id = get_current_user_id()
@@ -199,7 +203,9 @@ def setup_main_routes(rt):
             try:
                 if is_new_meal:
                     with connection.transaction():
-                        event_id = log_injection_with_new_meal(connection, payload)
+                        to_cart = get_logging_prefs(connection, int(user_id)).mode is not LoggingMode.QUICK
+                        add_meal = plan_meal_with_injection if to_cart else log_injection_with_new_meal
+                        event_id = add_meal(connection, payload)
                 else:
                     create_insulin_injection(connection, payload)
             except ValidationError as error:
@@ -207,12 +213,12 @@ def setup_main_routes(rt):
             except NotFoundError:
                 return app_error_response(request, NotFoundError, "That pen is no longer in use.")
         if is_new_meal:
-            # Food opens on that meal, in its history mode (frontend §9.14).
+            # Food opens with that meal chosen in `Add to`, or in its history mode (frontend §9.14).
             return HTMLResponse(
                 "",
                 headers={
-                    "HX-Trigger": json.dumps({"injectionLogged": {"leaves": True}}),
-                    **hx_location(f"/food?eaten_meal={event_id}"),
+                    "HX-Trigger": json.dumps({"injectionLogged": {"leaves": True, "in_cart": to_cart}}),
+                    **hx_location(f"/food?{'cart_meal' if to_cart else 'eaten_meal'}={event_id}"),
                 },
             )
         return HTMLResponse("", headers={"HX-Trigger": "injectionLogged"})
