@@ -4,7 +4,7 @@
 #     "pip install --quiet pip-tools && pip-compile --quiet --generate-hashes --allow-unsafe --strip-extras -o requirements.txt requirements.in"
 python-fasthtml==0.14.26
 python-dotenv==1.2.4
-psycopg[binary]==3.3.9
+psycopg[binary]==3.3.10
 psycopg-pool==3.3.3
 argon2-cffi==25.1.0
 starlette==1.10.0
