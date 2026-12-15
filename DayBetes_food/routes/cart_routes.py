@@ -668,16 +668,23 @@ def setup_cart_routes(rt):
             return _card_response(request, connection, int(user_id), event_id)
 
     @rt("/cart/event/{event_id}/delete")
-    def post(request: Request, event_id: PathId):
+    def post(request: Request, event_id: PathId, keep_injection: str = ""):
+        """`keep_injection` saves the injection of the meal without a meal (§9.5)."""
         if request.headers.get("HX-Request") != "true":
             return _error(request, AuthorizationError, _NOT_HTMX)
         user_id = get_current_user_id()
         if not user_id:
             return _error(request, AuthenticationError, _NO_SESSION)
+        try:
+            keep = _parse_strict_bool(keep_injection)
+        except ValidationError:
+            return _error(request, ValidationError, "Say whether to keep the injection.")
         with get_connection() as connection:
             try:
                 with connection.transaction():
-                    delete_planned_event(connection, int(user_id), event_id)
+                    kept_id = delete_planned_event(connection, int(user_id), event_id, keep_injection=keep)
+                # `Undo` brings the meal back with its dose: the kept one goes (§9.17).
+                request.state.undo_created_injection_id = kept_id
             except NotFoundError:
                 return _error(request, NotFoundError, _EVENT_GONE)
             except ConflictError:
@@ -685,7 +692,9 @@ def setup_cart_routes(rt):
                     ConflictError,
                     "A confirmed meal cannot be deleted: archive it instead.",
                 )
-            except ValidationError:
+            except ValidationError as error:
+                if error.fields.get("insulin_pen_id"):
+                    return _error(request, ValidationError, "Choose the pen of the injection before keeping it.")
                 return _error(request, ValidationError)
             return _removal_response(connection, int(user_id))
 

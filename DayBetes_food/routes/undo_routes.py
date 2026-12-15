@@ -32,6 +32,7 @@ from DayBetes_food.errors import AuthenticationError, AuthorizationError, Confli
 from DayBetes_food.http_errors import app_error_response
 from DayBetes_food.services.undo import (
     UNDO_GONE_MESSAGE,
+    created_injection,
     food_scopes,
     injection_scopes,
     meal_scopes,
@@ -147,12 +148,13 @@ def _before(user_id: int, path: str):
         return plan, snapshot(connection, user_id, plan.scopes)
 
 
-def _after(user_id: int, plan: _Plan, before: list) -> int | None:
+def _after(user_id: int, plan: _Plan, before: list, created_injection_id: int | None = None) -> int | None:
     with get_connection() as connection:
         with connection.transaction():
             if same_state(before, snapshot(connection, user_id, plan.scopes)):
                 return None
-            return save_undo(connection, user_id, plan.label, before)
+            created = [created_injection(created_injection_id)] if created_injection_id else []
+            return save_undo(connection, user_id, plan.label, before + created)
 
 
 def _is_candidate(request: Request) -> bool:
@@ -178,7 +180,9 @@ async def undo_middleware(request: Request, call_next):
     if prepared is None or response.status_code >= 400:
         return response
     plan, before = prepared
-    undo_id = await run_in_threadpool(_after, user_id, plan, before)
+    undo_id = await run_in_threadpool(
+        _after, user_id, plan, before, getattr(request.state, "undo_created_injection_id", None)
+    )
     if undo_id is None:
         return response
     triggers = {}

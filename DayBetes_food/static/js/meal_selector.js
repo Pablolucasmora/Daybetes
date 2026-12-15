@@ -35,4 +35,25 @@
     // the new meal's plates and the meal name box is hidden.
     select.dispatchEvent(new Event("change", { bubbles: true }));
   });
+
+  // The opposite: a meal logged from the pop-up of the bolt is no longer in the
+  // cart (§9.6), so it cannot be chosen any more.
+  document.body.addEventListener("mealLeftCart", function (event) {
+    var select = document.getElementById("meal_selector");
+    var detail = event && event.detail ? event.detail : null;
+    if (!select || !detail || select.getAttribute("name") !== "intake_event_id") return;
+    var wasChosen = select.value === String(detail.id);
+    for (var i = select.options.length - 1; i >= 0; i--) {
+      if (select.options[i].value === String(detail.id)) select.remove(i);
+    }
+    // Only `New Meal` left: the placeholder of a cart with no meals, as the
+    // server draws it.
+    if (select.options.length === 1 && select.options[0].value === "0") {
+      select.insertBefore(new Option("- No meals yet -", ""), select.options[0]);
+      select.style.color = "gray";
+    }
+    if (!wasChosen) return;
+    select.selectedIndex = 0;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
 })();

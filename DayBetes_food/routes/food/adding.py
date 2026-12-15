@@ -17,10 +17,13 @@ from DayBetes_food.services.fridge import (
     take_from_fridge,
 )
 from DayBetes_food.services.intake_event import (
+    chosen_waiting_meal,
     confirm_planned_event,
     starting_eating_out,
     default_meal_type_now,
+    lock_waiting_meal,
     log_rough_meal,
+    log_waiting_meal_as_rough,
     meal_type_for_time,
     new_plate_offset_minutes,
     resolve_event_plate,
@@ -35,6 +38,7 @@ from DayBetes_food.database.queries import (
     get_recipe,
     get_rescue_entries_suggestions,
     list_viewable_recipe_portions,
+    list_waiting_meals,
     update_intake_event,
     create_intake_event,
     get_intake_event,
@@ -79,8 +83,14 @@ from DayBetes_food.components.food.rescue import (
 )
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.domain.constants import IntakeEventState, LoggingField, LoggingMode, MealType, SystemTag
-from DayBetes_food.domain.intake_event import ROUGH_CARBS_MAX_G, IntakeEventCreate, IntakeEventUpdate, RoughMealCreate
-from DayBetes_food.domain.intake_plate import IntakePlateCreate
+from DayBetes_food.domain.intake_event import (
+    ROUGH_CARBS_MAX_G,
+    TYPES_APART_FROM_WAITING_MEALS,
+    IntakeEventCreate,
+    IntakeEventUpdate,
+    RoughMealCreate,
+)
+from DayBetes_food.domain.intake_plate import IntakePlateCreate, offset_from_eaten_at
 from DayBetes_food.domain.recipe import recipe_total_grams
 from DayBetes_food.services.recipe import add_base_recipe_portions, add_recipe_to_meal, base_recipe_food
 from DayBetes_food.domain.fridge import FridgeContent, FridgeStoreCommand, parse_optional_containers
@@ -176,6 +186,17 @@ def _rescue_tab(kind: str, rough: bool = False) -> SystemTag | None:
 # so History does not fill up with one-food meals (frontend §9.27).
 QUICK_JOIN_MINUTES = 30
 
+_WAITING_WITHOUT_PEN = "Choose the pen of that injection in the cart first."
+
+
+def _registered_response(detail: dict, waiting_id: int | None):
+    """What the pop-up logged; a waiting meal it logged also leaves `Add to`
+    (`mealLeftCart`, meal_selector.js)."""
+    events = {"rescueRegistered": detail}
+    if waiting_id:
+        events["mealLeftCart"] = {"id": waiting_id}
+    return HTMLResponse("", headers={"HX-Trigger": json.dumps(events)})
+
 
 def setup_adding_routes(rt):
 
@@ -204,13 +225,15 @@ def setup_adding_routes(rt):
             event = get_eaten_meal(connection, int(user_id), eaten_id)
             quick = get_logging_prefs(connection, int(user_id)).mode is LoggingMode.QUICK
             my_meal_type = meal_type_for_time(connection, int(user_id), now.time()) if quick else None
+            # Adding to an eaten meal there is nothing to choose (§9.6).
+            waiting = [] if event else list_waiting_meals(connection, int(user_id))
         if eaten_id and event is None:
             return app_error_response(request, NotFoundError, "That meal is not in your history.")
         return render_fragment(
             RescueBody(
                 now.strftime("%Y-%m-%d"), now.strftime("%H:%M"), rows, tab, rough=rough,
                 target=_eaten_target(event, plate_id) if event else None,
-                quick=quick, inline=inline == "true", my_meal_type=my_meal_type,
+                quick=quick, inline=inline == "true", my_meal_type=my_meal_type, waiting=waiting,
             )
         )
 
@@ -358,8 +381,15 @@ def setup_adding_routes(rt):
                     return _rescue_error("Each amount must be greater than 0 g and at most 100000 g.")
                 portions.append((origin, origin_id, grams, {**portion_defaults(item, prefs), "ripeness": ripeness}))
 
+            # A meal of the cart waiting with its injection, or a separate one (§9.6).
+            waiting_id = None
+            if not eaten_id and meal_type not in TYPES_APART_FROM_WAITING_MEALS:
+                try:
+                    waiting_id = chosen_waiting_meal(connection, int(user_id), str(form.get("waiting_meal") or ""))
+                except ValidationError as error:
+                    return _rescue_error(str(error))
             joined = False
-            if not eaten_id and meal_type is not MealType.RESCUE:
+            if not eaten_id and not waiting_id and meal_type is not MealType.RESCUE:
                 # A rescue is always its own meal: each one treats a low (§9.6).
                 if prefs.mode is LoggingMode.QUICK:
                     eaten_id = find_eaten_meal_near(
@@ -375,6 +405,15 @@ def setup_adding_routes(rt):
                         event_id = event.id
                         plate_id = resolve_event_plate(
                             connection, int(user_id), event_id, plate_choice, new_plate_offset_minutes(event)
+                        )
+                        offset_minutes = None  # the one of its plate
+                    elif waiting_id:
+                        # It keeps its time, the one of the injection: the time of the
+                        # form is when this was eaten (measurement §4.5.1).
+                        event = lock_waiting_meal(connection, int(user_id), waiting_id)
+                        event_id = event.id
+                        plate_id = resolve_event_plate(
+                            connection, int(user_id), event_id, None, offset_from_eaten_at(event.meal_time, meal_time)
                         )
                         offset_minutes = None  # the one of its plate
                     else:
@@ -408,12 +447,14 @@ def setup_adding_routes(rt):
                 return app_error_response(request, NotFoundError, "Rescue food not found.")
             except ConflictError:
                 return app_error_response(request, ConflictError, "The rescue could not be registered.")
-            except ValidationError:
+            except ValidationError as error:
+                if error.fields.get("insulin_pen_id"):
+                    return _rescue_error(_WAITING_WITHOUT_PEN)
                 return _rescue_error("The total amount must be at most 100000 g.")
         detail = {"eaten": True} if eaten_id else {"meal_type": meal_type.value}
         if joined:
             detail["meal_type"] = meal_type.value
-        return HTMLResponse("", headers={"HX-Trigger": json.dumps({"rescueRegistered": detail})})
+        return _registered_response(detail, waiting_id)
 
     @rt("/food/rescue/rough")
     async def post(request: Request):
@@ -433,25 +474,32 @@ def setup_adding_routes(rt):
             return app_error_response(request, AuthenticationError, "Your session has expired.")
         with get_connection() as connection:
             try:
+                waiting_id = chosen_waiting_meal(connection, int(user_id), str(form.get("waiting_meal") or ""))
+            except ValidationError as error:
+                return _rough_error(str(error))
+            try:
                 with connection.transaction():
-                    log_rough_meal(
-                        connection,
-                        RoughMealCreate(
-                            user_id=int(user_id),
-                            meal_time=meal_time,
-                            # The automatic type of that hour, as any meal (decision 2026-09-11).
-                            meal_type=meal_type_for_time(connection, int(user_id), meal_t),
-                            rough_carbs=carbs,
-                            rough_high_fat=high_fat,
-                            rough_high_protein=high_protein,
-                            insulin=insulin,
-                        ),
+                    payload = RoughMealCreate(
+                        user_id=int(user_id),
+                        meal_time=meal_time,
+                        # The automatic type of that hour, as any meal (decision 2026-09-11).
+                        meal_type=meal_type_for_time(connection, int(user_id), meal_t),
+                        rough_carbs=carbs,
+                        rough_high_fat=high_fat,
+                        rough_high_protein=high_protein,
+                        insulin=insulin,
                     )
+                    if waiting_id:
+                        log_waiting_meal_as_rough(connection, waiting_id, payload)
+                    else:
+                        log_rough_meal(connection, payload)
+            except (NotFoundError, ConflictError) as error:
+                return app_error_response(request, type(error), "That meal is no longer waiting in the cart.")
             except ValidationError as error:
                 if error.fields.get("insulin_pen_id"):
-                    return _rough_error("Open a rapid pen first.")
+                    return _rough_error(_WAITING_WITHOUT_PEN if waiting_id else "Open a rapid pen first.")
                 return _rough_error("The rough meal is not valid.")
-        return HTMLResponse("", headers={"HX-Trigger": json.dumps({"rescueRegistered": {"rough": True}})})
+        return _registered_response({"rough": True}, waiting_id)
 
     @rt("/food/log/{entry_type}/{entry_id}")
     def post(

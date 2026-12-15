@@ -9,19 +9,24 @@ from zoneinfo import ZoneInfo
 
 from DayBetes_food.database.queries import (
     create_insulin_injection,
+    create_intake_event,
     create_rough_intake_event,
     get_intake_event,
     list_consumed_intake_events_between,
     list_planned_intake_events,
+    set_event_insulin_pen,
+    set_event_insulin_units,
+    set_injection_zone,
+    update_intake_event,
 )
 from DayBetes_food.domain.constants import InsulinType, IntakeEventState
 from DayBetes_food.domain.insulin import InsulinInjectionCreate
-from DayBetes_food.domain.intake_event import RoughMealCreate
+from DayBetes_food.domain.intake_event import IntakeEventCreate, IntakeEventUpdate, RoughMealCreate
 from DayBetes_food.domain.meal_doses import BOLUS_WINDOW, LATE_DOSE_WINDOW, likely_meal, meal_of_dose
 from DayBetes_food.domain.meal_guess import NOT_A_DAY_MEAL, UNLOGGED_MAX_MEALS
 from DayBetes_food.errors import ValidationError
 from DayBetes_food.services.glucose import DayInjection, GlucoseDay, ReadingsWindow, day_bounds, load_injections, meal_title
-from DayBetes_food.services.intake_event import meal_type_for_time
+from DayBetes_food.services.intake_event import meal_type_for_time, starting_eating_out
 from DayBetes_food.services.meal_guess import load_open_guesses
 
 _DAY = timedelta(days=1)
@@ -176,9 +181,42 @@ def check_dose_meal(connection, user_id: int, event_id: int) -> None:
         raise ValidationError("That meal is no longer there. Choose another one.", fields={"intake_event_id": "invalid"})
 
 
+def plan_meal_with_injection(connection, payload: InsulinInjectionCreate) -> int:
+    """A new meal in the cart at the time of the injection, with its pen, dose and
+    zone as the meal's bolus, and return its id (frontend §9.9). No injection is
+    saved yet: confirming the meal creates it, once (measurement §8.2).
+    Caller-owned transaction.
+
+    Raises:
+        NotFoundError: the pen is not an open rapid pen of the user.
+        ValidationError: the dose is not valid.
+    """
+    user_id = payload.user_id
+    local = payload.shot_time.astimezone(ZoneInfo(payload.timezone_at_event))
+    event_id = create_intake_event(
+        connection,
+        IntakeEventCreate(
+            user_id=user_id,
+            state=IntakeEventState.PLANNED,
+            meal_type=meal_type_for_time(connection, user_id, local.time()),
+            meal_time=payload.shot_time,
+            eating_out=starting_eating_out(connection, user_id),
+        ),
+        commit=False,
+    )
+    update_intake_event(
+        connection, user_id=user_id, event_id=event_id, data=IntakeEventUpdate(insulin_dose=True), commit=False
+    )
+    set_event_insulin_pen(connection, user_id, event_id, payload.insulin_pen_id, commit=False)
+    set_event_insulin_units(connection, user_id, event_id, payload.units, commit=False)
+    set_injection_zone(connection, user_id, event_id, payload.injection_zone, commit=False)
+    return event_id
+
+
 def log_injection_with_new_meal(connection, payload: InsulinInjectionCreate) -> int:
-    """Save the injection and the meal it is for, at its same time and still
-    without detail, and return the id of the meal. Caller-owned transaction; raises
+    """Quick mode, which has no cart (frontend §9.27): save the injection and the
+    meal it is for, already eaten, at its same time and still without detail, and
+    return the id of the meal. Caller-owned transaction; raises
     as `create_insulin_injection`, and then there is no meal either."""
     local = payload.shot_time.astimezone(ZoneInfo(payload.timezone_at_event))
     meal = RoughMealCreate(

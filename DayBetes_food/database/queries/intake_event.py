@@ -604,6 +604,61 @@ def list_planned_intake_events(connection, user_id: int) -> list[IntakeEventRead
     return [intake_event_read_from_row(row) for row in rows]
 
 
+def list_waiting_meals(connection, user_id: int) -> list[IntakeEventRead]:
+    """The planned meals with no food yet and the details of an injection in their
+    draft (`carries_injection`), the latest first: the ones the bolt offers to fill
+    in (frontend §9.6)."""
+    query = f"""
+        SELECT {_INTAKE_EVENT_COLUMNS}
+        FROM intake_event ie
+        WHERE ie.users_id = %(user_id)s
+          AND ie.state = %(state)s
+          AND ie.deleted_at IS NULL
+          AND ie.insulin_dose
+          AND (ie.insulin_units IS NOT NULL OR ie.injection_zone IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM portion_detail pd WHERE pd.intake_event_id = ie.id)
+        ORDER BY ie.meal_time DESC, ie.id DESC;
+    """
+    rows = _execute_query_many(
+        connection, query, {"user_id": user_id, "state": IntakeEventState.PLANNED.value}, commit=False
+    )
+    return [intake_event_read_from_row(row) for row in rows]
+
+
+def confirm_as_rough_intake_event(
+    connection, user_id: int, event_id: int, payload: RoughMealCreate, *, commit: bool = True
+) -> None:
+    """Move a planned meal to consumed without detail, in one statement: a rough
+    meal is never planned (`ck_intake_event_rough_consumed`). It keeps its own time,
+    type and insulin, so only the rough fields of `payload` are used.
+
+    Raises:
+        ConflictError: it is not a planned meal of the user.
+    """
+    row = _execute_query(
+        connection,
+        """
+        UPDATE intake_event
+        SET state = %(new_state)s, is_rough = TRUE, rough_carbs = %(rough_carbs)s,
+            rough_high_fat = %(rough_high_fat)s, rough_high_protein = %(rough_high_protein)s, updated_at = NOW()
+        WHERE id = %(event_id)s AND users_id = %(user_id)s AND state = %(current_state)s AND deleted_at IS NULL
+        RETURNING id;
+        """,
+        {
+            "event_id": event_id,
+            "user_id": user_id,
+            "new_state": IntakeEventState.CONSUMED.value,
+            "current_state": IntakeEventState.PLANNED.value,
+            "rough_carbs": payload.rough_carbs,
+            "rough_high_fat": payload.rough_high_fat,
+            "rough_high_protein": payload.rough_high_protein,
+        },
+        commit=commit,
+    )
+    if row is None:
+        raise ConflictError("Intake event is not in 'planned' state")
+
+
 def has_planned_intake_events(connection, user_id: int) -> bool:
     """Whether the user has any meal in the cart (frontend §9.27: the cart
     button of the quick mode)."""

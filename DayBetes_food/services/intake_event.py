@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from DayBetes_food.database.queries import (
     get_logging_prefs,
+    confirm_as_rough_intake_event,
     confirm_intake_event,
     create_injection_for_event,
     create_intake_event,
@@ -29,6 +30,7 @@ from DayBetes_food.database.queries import (
     list_event_exact_times,
     list_intake_plates,
     list_portions_by_event,
+    list_waiting_meals,
     lock_intake_event_state,
     scale_plate_portion_amounts,
     set_intake_plate_eaten_fraction,
@@ -53,6 +55,8 @@ from DayBetes_food.domain.intake_event import (
     IntakeEventRead,
     IntakeEventUpdate,
     RoughMealCreate,
+    SEPARATE_MEAL_VALUE,
+    carries_injection,
 )
 from DayBetes_food.domain.intake_plate import (
     IntakePlateCreate,
@@ -246,24 +250,79 @@ def log_rough_meal(connection, payload: RoughMealCreate) -> int:
     return event_id
 
 
+def chosen_waiting_meal(connection, user_id: int, raw_choice: str) -> int | None:
+    """The meal of the cart, waiting with its injection, that the bolt adds to, or
+    None for a separate meal. With meals waiting and no answer it is an error: the
+    app never picks one for the user (frontend §9.6).
+
+    Raises:
+        ValidationError: no answer, or a meal that is not waiting any more.
+    """
+    choice = (raw_choice or "").strip()
+    if choice == SEPARATE_MEAL_VALUE:
+        return None
+    waiting = {str(event.id): event.id for event in list_waiting_meals(connection, user_id)}
+    if not choice and not waiting:
+        return None
+    if choice not in waiting:
+        raise ValidationError("Choose which meal it is for. If it is not listed, open this again.")
+    return waiting[choice]
+
+
+def lock_waiting_meal(connection, user_id: int, event_id: int) -> IntakeEventRead:
+    """The waiting meal, locked until the caller's transaction ends and still empty,
+    so two taps cannot fill it in twice.
+
+    Raises:
+        NotFoundError / ConflictError: it is not a waiting meal of the user any more.
+    """
+    get_planned_intake_event(connection, user_id, event_id, lock=True)
+    event = get_intake_event(connection, user_id, event_id)
+    if event is None or not carries_injection(event) or list_portions_by_event(connection, user_id, event_id):
+        raise ConflictError("intake_event_not_waiting")
+    return event
+
+
+def log_waiting_meal_as_rough(connection, event_id: int, payload: RoughMealCreate) -> None:
+    """The Rough tab on a waiting meal: it becomes an eaten meal without detail and
+    its injection is created. Runs inside the caller's transaction.
+
+    Raises:
+        NotFoundError / ConflictError: as `lock_waiting_meal`.
+        ValidationError: its pen is missing or no longer open.
+    """
+    lock_waiting_meal(connection, payload.user_id, event_id)
+    confirm_as_rough_intake_event(connection, payload.user_id, event_id, payload, commit=False)
+    create_injection_for_event(connection, user_id=payload.user_id, intake_event_id=event_id, commit=False)
+
+
 def meal_type_for_time(connection, user_id: int, local_time: time) -> MealType | None:
     """Automatic `meal_type` for a meal at that local time, with the user's
     slots (decision 2026-09-11). None outside every slot."""
     return resolve_meal_type_for_time(local_time, get_meal_type_schedule(connection, user_id))
 
 
-def delete_planned_event(connection, user_id: int, event_id: int) -> None:
+def delete_planned_event(connection, user_id: int, event_id: int, *, keep_injection: bool = False) -> int | None:
     """Delete a planned meal (decision 2026-09-08), giving back to their containers
     what was taken from them (measurement §4.8.6). Runs inside the caller's
     transaction, like `confirm_planned_event`.
 
+    `keep_injection` saves the injection of its draft first; deleting the meal then
+    leaves it with no meal, a correction (ON DELETE SET NULL, study §4.7). Its id is
+    returned, so that undoing the deletion takes it away (frontend §9.17).
+
     Raises:
         NotFoundError: it does not exist or is not the user's.
         ConflictError: it is no longer planned.
+        ValidationError: the injection to keep has no open pen.
     """
     get_planned_intake_event(connection, user_id, event_id, lock=True)
+    injection_id = None
+    if keep_injection:
+        injection_id = create_injection_for_event(connection, user_id=user_id, intake_event_id=event_id, commit=False)
     return_to_fridge(connection, user_id, list_portions_by_event(connection, user_id, event_id))
     delete_intake_event(connection, user_id=user_id, event_id=event_id, commit=False)
+    return injection_id
 
 
 def delete_planned_portion(connection, user_id: int, portion: PortionDetailRead) -> None:

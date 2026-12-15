@@ -24,10 +24,13 @@ from DayBetes_food.components.food.tags import SYSTEM_TAG_LABELS
 from DayBetes_food.components.cart.cart_shared import CHECKBOX_CLS, check_icon
 from DayBetes_food.components.guide import GuideHelpButton
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
+from DayBetes_food.components.insulin_pen import units_text
 from DayBetes_food.components.logging_fields import MoreDetail
 from DayBetes_food.domain.constants import AmountInputUnit, LoggingField, MealType, Ripeness, SystemTag
+from DayBetes_food.domain.intake_event import SEPARATE_MEAL_VALUE, TYPES_APART_FROM_WAITING_MEALS
 from DayBetes_food.domain.logging_fields import SHOW_ALL
 from DayBetes_food.domain.tag import SYSTEM_TAG_MEAL_TYPE
+from DayBetes_food.time_utils import local_today, to_local
 
 RESCUE_MODAL_ID = "rescue_modal"
 # Tab of the meal without detail (study_conventions.md §6.3). Not a system tag:
@@ -165,6 +168,60 @@ def _date_time_row(date_value: str, time_value: str):
     )
 
 
+def _waiting_meal_texts(event) -> tuple[str, str]:
+    """A meal of the cart waiting with its injection: its name with its time, and
+    its dose. The day too when it is not today."""
+    name = event.name or (MEAL_TYPE_LABELS.get(event.meal_type.value, event.meal_type.value) if event.meal_type else "Meal")
+    local = to_local(event.meal_time)
+    if local is not None:
+        name += f" · {local:%H:%M}" if local.date() == local_today() else f" · {local:%-d %b %H:%M}"
+    dose = f"{units_text(event.insulin_units)} U" if event.insulin_units is not None else "injection"
+    return name, dose
+
+
+def _waiting_option(value: str, text, submit_label: str = ""):
+    return Label(
+        Input(type="radio", name="waiting_meal", value=value, data_submit_label=submit_label, cls="peer sr-only"),
+        Span(
+            text,
+            cls=(
+                "flex items-center justify-between gap-3 w-full rounded-lg border border-line bg-surface px-3 py-2 "
+                "text-sm font-medium text-gray-900 transition-colors "
+                "peer-checked:border-ink peer-checked:bg-control peer-focus-visible:ring-2 peer-focus-visible:ring-ink/30"
+            ),
+        ),
+        cls="block cursor-pointer",
+    )
+
+
+def WaitingMealQuestion(waiting, hidden: bool = False):
+    """Which meal this is for, while meals of the cart wait with their injection and
+    no food (frontend_conventions.md §9.6). Nothing comes chosen and the button stays
+    off until something is (static/js/rescue.js), so a food never ends in a meal the
+    user did not mean. Nothing to ask without waiting meals."""
+    if not waiting:
+        return None
+    options = []
+    for event in waiting:
+        name, dose = _waiting_meal_texts(event)
+        options.append(
+            _waiting_option(
+                str(event.id),
+                (Span(name, cls="min-w-0 truncate"), Span(dose, cls="shrink-0 text-muted tabular-nums")),
+                submit_label=f"Add to {name}",
+            )
+        )
+    return Div(
+        P("Which meal is it for?", cls="text-sm font-semibold text-ink"),
+        *options,
+        _waiting_option(SEPARATE_MEAL_VALUE, "Separate meal"),
+        role="radiogroup",
+        aria_label="Which meal is it for?",
+        data_waiting_question="true",
+        cls=f"flex flex-col gap-1.5{' hidden' if hidden else ''}",
+    )
+
+
 def _meal_type_select(meal_type: MealType):
     """The meal type follows the tab and can still be changed: glucose tablets
     that are not a rescue go in as a snack or another type (§9.6)."""
@@ -176,10 +233,9 @@ def _meal_type_select(meal_type: MealType):
         name="meal_type",
         id="rescue_meal_type",
         aria_label="Meal type",
-        onchange=(
-            "var b=document.getElementById('rescue_submit');"
-            "if(b){b.textContent=this.value==='rescue'?'Log rescue':'Log meal';}"
-        ),
+        # These types never ask for a waiting meal; changing it rewrites the
+        # button and shows or hides the question (static/js/rescue.js).
+        data_apart_types=" ".join(option.value for option in TYPES_APART_FROM_WAITING_MEALS),
         cls=_FIELD_CLS,
     )
 
@@ -194,6 +250,7 @@ def RescueBody(
     quick: bool = False,
     inline: bool = False,
     my_meal_type: MealType | None = None,
+    waiting=(),
 ):
     """Body of the pop-up: the tabs and, under them, the rescue form and the
     rough meal form, one of them hidden. Switching tabs only swaps which one
@@ -201,8 +258,11 @@ def RescueBody(
     that eaten meal, and a line says so (§9.14).
 
     `quick` adds `My foods` (frontend §9.27); `inline` is the same body as the
-    Food page of the quick mode instead of a pop-up, so it has no ×."""
-    rough_form = target.rough if target else RoughForm(date_value, time_value, hidden=not rough, inline=inline)
+    Food page of the quick mode instead of a pop-up, so it has no ×. `waiting`
+    are the meals of the cart with an injection and no food, asked about in both."""
+    rough_form = (
+        target.rough if target else RoughForm(date_value, time_value, hidden=not rough, inline=inline, waiting=waiting)
+    )
     return Div(
         Div(
             _kind_tabs(kind, rough, has_rough=rough_form is not None, quick=quick, my_meal_type=my_meal_type),
@@ -211,7 +271,8 @@ def RescueBody(
         ),
         P("Adding to ", Span(target.label, cls="font-semibold text-ink"), cls="text-sm text-muted") if target else None,
         RescueForm(
-            date_value, time_value, options, kind, hidden=rough, target=target, my_meal_type=my_meal_type, inline=inline
+            date_value, time_value, options, kind, hidden=rough, target=target, my_meal_type=my_meal_type, inline=inline,
+            waiting=waiting,
         ),
         rough_form,
         cls="flex flex-col gap-3",
@@ -221,7 +282,7 @@ def RescueBody(
 def RescueForm(
     date_value: str, time_value: str, options: list[dict], kind: SystemTag | None = SystemTag.RESCUE,
     hidden: bool = False, target: EatenTarget | None = None, my_meal_type: MealType | None = None,
-    inline: bool = False,
+    inline: bool = False, waiting=(),
 ):
     """Rescue and Exercise: food picker, lines, meal type, time and actions.
     Compact: it has to fit a phone screen with the keyboard closed. It arrives
@@ -235,7 +296,11 @@ def RescueForm(
             Input(type="hidden", name="plate_id", value=target.plate_id),
         )
         if target
-        else (_meal_type_select(meal_type), _date_time_row(date_value, time_value))
+        else (
+            _meal_type_select(meal_type),
+            WaitingMealQuestion(waiting, hidden=meal_type in TYPES_APART_FROM_WAITING_MEALS),
+            _date_time_row(date_value, time_value),
+        )
     )
     return Form(
         # The tab the food list follows; not stored: the meal type below is what counts.
@@ -412,6 +477,7 @@ def _rough_bar(date_label: str, date_value: str, time_value: str):
             Span("›", aria_hidden="true", cls="ml-1.5 text-muted"),
             cls="flex items-center text-sm font-semibold text-gray-900",
         ),
+        id="rough_bar",
         cls="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3 py-2.5",
     )
 
@@ -466,6 +532,7 @@ def RoughForm(
     on_delete: str = "",
     in_pop_up: bool = False,
     inline: bool = False,
+    waiting=(),
 ):
     """Rough tab: a meal without detail (study_conventions.md §6.3). The carbs
     guess is the big number in the middle, with a ruler under it; then
@@ -477,7 +544,9 @@ def RoughForm(
     `on_delete` behind the bin), the lines of its `doses` (corrected in its
     injections) and `Save`. `in_pop_up` is that correction from the bolt of the
     history mode: only the guess, and the time goes hidden, as it is. `inline`
-    is the Food page of the quick mode (frontend §9.27): nothing to cancel."""
+    is the Food page of the quick mode (frontend §9.27): nothing to cancel.
+    `waiting`: the meals of the cart it can fill in, as in the food form; that meal
+    has its own time and insulin, so choosing one hides the bar that asks for them."""
     correcting = event_id is not None
     editing = correcting and not in_pop_up
     if in_pop_up:
@@ -486,7 +555,18 @@ def RoughForm(
             Input(type="hidden", name="meal_hour", value=time_value),
         )
     else:
-        bottom = (_rough_doses(doses) if editing else _rough_bar(date_label, date_value, time_value),)
+        bottom = (
+            (_rough_doses(doses),)
+            if editing
+            else (WaitingMealQuestion(waiting), _rough_bar(date_label, date_value, time_value))
+        )
+    log_button = dict(
+        id="rough_submit",
+        # With a question to answer it waits for the answer (static/js/rescue.js).
+        disabled=bool(waiting),
+        onclick="this.form.requestSubmit();",
+        cls="w-full disabled:opacity-40 disabled:cursor-not-allowed",
+    )
     carbs_text = "" if carbs is None else f"{carbs:g}"
     return Form(
         _rough_head(title, date_label, date_value, time_value, on_delete) if editing else None,
@@ -550,11 +630,13 @@ def RoughForm(
         (
             modal_confirm_button("Save", onclick="this.form.requestSubmit();", cls="w-full")
             if editing
-            else modal_confirm_button("Log rough meal", onclick="this.form.requestSubmit();", cls="w-full")
+            else modal_confirm_button("Log rough meal", **log_button)
             if inline
             else Div(
                 modal_secondary_button("Cancel", onclick=close_modal_js(RESCUE_MODAL_ID), cls="w-full"),
-                modal_confirm_button("Save" if correcting else "Log rough meal", onclick="this.form.requestSubmit();", cls="w-full"),
+                modal_confirm_button("Save", onclick="this.form.requestSubmit();", cls="w-full")
+                if correcting
+                else modal_confirm_button("Log rough meal", **log_button),
                 cls="grid grid-cols-2 gap-2",
             )
         ),

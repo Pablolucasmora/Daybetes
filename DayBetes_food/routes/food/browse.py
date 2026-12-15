@@ -37,6 +37,7 @@ from DayBetes_food.database.queries import (
     create_intake_event,
     get_planned_intake_event,
     list_planned_intake_events,
+    list_waiting_meals,
     count_needs_review,
     search_menu_items,
     list_needs_review,
@@ -261,9 +262,10 @@ def _quick_food_page(user_id: int):
         rows = get_rescue_entries_suggestions(connection, user_id, None, search="", limit=30)
         my_meal_type = meal_type_for_time(connection, user_id, now.time())
         hide_cart = not has_planned_intake_events(connection, user_id)
+        waiting = list_waiting_meals(connection, user_id)
     body = RescueBody(
         now.strftime("%Y-%m-%d"), now.strftime("%H:%M"), rows, None, rough=True,
-        quick=True, inline=True, my_meal_type=my_meal_type,
+        quick=True, inline=True, my_meal_type=my_meal_type, waiting=waiting,
     )
     return QuickFoodPage(body, hide_cart)
 
@@ -279,12 +281,15 @@ def setup_browse_routes(rt):
         recipes_mode: str = "",
         meal_type: str = "",
         eaten_meal: str = "",
+        cart_meal: str = "",
         library: str = "",
     ):
         """The page opened on the view of its URL (frontend §5): `filter=fridge` is the
         From fridge button of the home page (§9.2), the rest is what Back comes back
         to. An unknown value is a 422 (code_conventions §7.7). `eaten_meal` opens the
-        history mode on that eaten meal (§9.14).
+        history mode on that eaten meal (§9.14). `cart_meal` chooses that meal of the
+        cart in `Add to` and ends the history mode (§9.9); one that is no longer in
+        the cart is ignored.
 
         In the quick mode it is the quick log page instead (§9.27), unless it
         opens the history mode or the library (`library=true`, to manage foods)."""
@@ -293,7 +298,7 @@ def setup_browse_routes(rt):
         # A view in the URL is the library too: food_view.js asks for the page
         # again with its state, which has no `library`.
         in_library = library == "true" or any((filter, search_mode, food_mode, favs_mode, recipes_mode, meal_type))
-        if user_id and not eaten_meal and not in_library:
+        if user_id and not eaten_meal and not cart_meal and not in_library:
             quick_page = _quick_food_page(int(user_id))
             if quick_page is not None:
                 return render_page(request, quick_page)
@@ -305,7 +310,15 @@ def setup_browse_routes(rt):
                     eaten = eaten_meal_from_cookie(connection, int(user_id), eaten_meal)
                     if eaten is None:
                         raise NotFoundError("That meal is not in your history.")
-                events = [eaten] if eaten else add_to_meals(request, connection, int(user_id))
+                if eaten:
+                    events = [eaten]
+                elif cart_meal:
+                    # Stable sort: the chosen one first, the rest as they were.
+                    events = sorted(
+                        list_planned_intake_events(connection, int(user_id)), key=lambda e: str(e.id) != cart_meal
+                    )
+                else:
+                    events = add_to_meals(request, connection, int(user_id))
                 review_count = count_needs_review(connection, int(user_id))
                 # The selector shows the first meal chosen, so its plates are the
                 # ones listed (frontend_conventions.md §6).
@@ -320,6 +333,8 @@ def setup_browse_routes(rt):
                 EATEN_MEAL_COOKIE, str(eaten.id), max_age=EATEN_MEAL_COOKIE_SECONDS,
                 httponly=True, samesite="lax", secure=request.url.scheme == "https",
             )
+        elif cart_meal:
+            response.delete_cookie(EATEN_MEAL_COOKIE)
         return response
 
     @rt("/food/eaten_meal/{event_id}/done")

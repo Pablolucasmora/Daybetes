@@ -68,6 +68,7 @@ from DayBetes_food.domain.portion_detail import (
 from DayBetes_food.domain.recipe import RECIPE_NAME_MAX_LENGTH
 from DayBetes_food.domain.splash_button import splash_label
 from DayBetes_food.domain.intake_event import (
+    carries_injection,
     INTAKE_EVENT_NAME_MAX_LENGTH,
     INTAKE_EVENT_NOTES_MAX_LENGTH,
 )
@@ -2240,6 +2241,25 @@ def DeleteMealModal(event):
                 },
             ),
         )
+    delete_attrs = dict(
+        hx_post=f"/cart/event/{event.id}/delete",
+        hx_target=f"#cart_card_event_{event.id}",
+        hx_swap="outerHTML",
+        onclick=close_modal_js(confirm_id),
+    )
+    if carries_injection(event):
+        # Its injection is not saved until the meal is confirmed: asked, so that
+        # a dose already given is not lost with the meal (§9.5).
+        dose = f"injection of {units_text(event.insulin_units)} U" if event.insulin_units is not None else "injection"
+        return ConfirmActionModal(
+            modal_id=confirm_id,
+            title="Delete meal",
+            question=f"This meal has an {dose}. Keep the injection, without a meal?",
+            yes_button=modal_confirm_button(
+                "Keep injection", hx_vals='{"keep_injection": "true"}', **delete_attrs
+            ),
+            no_button=modal_confirm_button("Delete both", danger=True, **delete_attrs),
+        )
     return ConfirmActionModal(
         modal_id=confirm_id,
         title="Delete meal",
@@ -2247,10 +2267,7 @@ def DeleteMealModal(event):
         yes_button=modal_confirm_button(
             "Yes",
             danger=True,
-            hx_post=f"/cart/event/{event.id}/delete",
-            hx_target=f"#cart_card_event_{event.id}",
-            hx_swap="outerHTML",
-            onclick=close_modal_js(confirm_id),
+            **delete_attrs,
         ),
     )
 

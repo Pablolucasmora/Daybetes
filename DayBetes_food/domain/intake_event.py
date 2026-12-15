@@ -120,6 +120,19 @@ class IntakeEventRead:
     needs_review: bool = False
 
 
+def carries_injection(event: IntakeEventRead) -> bool:
+    """Whether a planned meal has the details of an injection in its draft, not just
+    its `Insulin` box ticked: a dose or a zone the user gave (measurement §8.2)."""
+    return event.insulin_dose and (event.insulin_units is not None or event.injection_zone is not None)
+
+
+# What the bolt logs as these types is a meal of its own, so it never asks for a
+# meal of the cart waiting with its injection (frontend §9.6).
+TYPES_APART_FROM_WAITING_MEALS = (MealType.RESCUE, MealType.EXERCISE)
+# The answer of the bolt that does not go to a waiting meal (frontend §9.6).
+SEPARATE_MEAL_VALUE = "separate"
+
+
 @dataclass(frozen=True)
 class IntakeEventCreate:
     """Payload to create an event. The user_id comes from the authenticated context."""
