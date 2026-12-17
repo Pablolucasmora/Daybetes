@@ -7,6 +7,7 @@ from DayBetes_food.components.cart.cart_shared import (
     portion_macro_amount,
 )
 from DayBetes_food.components.injection_zone import (
+    InjectionZoneHotspots,
     BASE_INJECTION_ZONE_IMAGE,
     INJECTION_ZONE_IMAGE_BY_ZONE,
     injection_zone_label,
@@ -429,7 +430,8 @@ def quick_actions(
                     cls="w-full max-h-[38vh] md:max-h-[46vh] object-contain rounded-2xl border border-gray-200 bg-white",
                     data_menu_injection_image="true",
                 ),
-                cls="w-full",
+                InjectionZoneHotspots(modal_id),
+                cls="w-full relative",
             ),
             Div(*zone_buttons, cls="flex flex-wrap gap-2"),
             Input(type="hidden", name="zone", value="", data_menu_injection_zone_input="true"),

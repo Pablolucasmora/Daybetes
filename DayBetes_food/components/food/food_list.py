@@ -374,7 +374,10 @@ def ReviewBanner(view: FoodView, review_count: int):
     the To review list, as Home's reminder does. Not a pill: it would crowd them."""
     if not review_count and view.filter != FOOD_FILTER_REVIEW:
         return None
-    text = "1 food to review" if review_count == 1 else f"{review_count} foods to review"
+    if not review_count:
+        text = "Nothing left to review"
+    else:
+        text = "1 food to review" if review_count == 1 else f"{review_count} foods to review"
     return Button(
         Span(
             Span("!", cls="w-4 h-4 shrink-0 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold flex items-center justify-center"),
@@ -411,6 +414,22 @@ def ReviewBanner(view: FoodView, review_count: int):
             "web_container md:w-xl lg:w-xl w-xs rounded-xl px-4 max-md:px-3 py-1 md:py-1.5 flex items-center justify-between gap-2 whitespace-nowrap cursor-pointer"
             + (" food_review_active" if view.filter == FOOD_FILTER_REVIEW else "")
         ),
+    )
+
+
+def ReviewBannerSlot(view: FoodView, review_count: int):
+    """Holds the banner and asks for it again on `dbReviewChanged` (frontend §9.3):
+    a tap reviewed in the list leaves it in place, so its count would stay old.
+    `contents`, so an empty slot adds no gap to the header."""
+    return Div(
+        ReviewBanner(view, review_count),
+        id="food_review_slot",
+        hx_get="/food/review_banner",
+        hx_trigger="dbReviewChanged from:body",
+        hx_include="#food_filter",
+        hx_swap="innerHTML",
+        data_skip_page_loading="true",
+        cls="contents",
     )
 
 
