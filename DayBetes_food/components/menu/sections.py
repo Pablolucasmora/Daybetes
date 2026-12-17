@@ -7,11 +7,7 @@ from DayBetes_food.components.cart.cart_shared import (
     portion_macro_amount,
 )
 from DayBetes_food.components.injection_zone import (
-    InjectionZoneHotspots,
-    BASE_INJECTION_ZONE_IMAGE,
-    INJECTION_ZONE_IMAGE_BY_ZONE,
-    injection_zone_label,
-    asset_busted,
+    InjectionZonePicker,
 )
 from DayBetes_food.components.modal import (
     modal_confirm_button,
@@ -23,7 +19,7 @@ from DayBetes_food.components.injection_meal import MEAL_NOT_READ, InjectionMeal
 from DayBetes_food.components.insulin_pen import InsulinPenModal, PenSelect, open_pen_modal_js
 from DayBetes_food.components.study_log import menu_study_block
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
-from DayBetes_food.domain.constants import InjectionZone, InsulinType, LoggingMode
+from DayBetes_food.domain.constants import InsulinType, LoggingMode
 from DayBetes_food.time_utils import local_now, to_local
 
 def _meal_totals(portions) -> dict:
@@ -186,19 +182,6 @@ def quick_actions(
     now = local_now()
     modal_id = "menu_injection_modal"
     open_js = open_modal_js(modal_id)
-    selector_js = (
-        f"const box=document.getElementById('{modal_id}');"
-        "if(!box) return;"
-        "const zone=this.getAttribute('data-zone')||'';"
-        "const img=box.querySelector('[data-menu-injection-image]');"
-        "const hidden=box.querySelector('[data-menu-injection-zone-input]');"
-        "if(hidden){hidden.value=zone;}"
-        "if(img){img.src=this.getAttribute('data-zone-img')||img.src;}"
-        "box.querySelectorAll('[data-zone]').forEach(function(el){"
-        "el.classList.remove('ring-2','ring-cyan-500','bg-cyan-50');"
-        "});"
-        "this.classList.add('ring-2','ring-cyan-500','bg-cyan-50');"
-    )
     switch_insulin_js = (
         f"const box=document.getElementById('{modal_id}');"
         "if(!box) return;"
@@ -210,19 +193,6 @@ def quick_actions(
         "const opt=sel.options[sel.selectedIndex];"
         "hint.classList.toggle('hidden',!!opt&&opt.dataset.insulinType==='basal');"
     )
-    zone_buttons = [
-        Button(
-            injection_zone_label(zone),
-            type="button",
-            cls="web_button px-3 py-2 text-xs",
-            **{
-                "data-zone": zone.value,
-                "data-zone-img": asset_busted(INJECTION_ZONE_IMAGE_BY_ZONE[zone]),
-                "onclick": selector_js,
-            },
-        )
-        for zone in InjectionZone
-    ]
 
     create_button_cls = "web_button w-full py-3 text-sm font-medium flex flex-col items-center gap-1"
     study_block, study_modals = menu_study_block(
@@ -421,20 +391,7 @@ def quick_actions(
                 cls="grid grid-cols-2 gap-3",
             ),
             InjectionMealField("menu_injection_meal", can_create=True, choice=injection_meals),
-            Div(
-                Img(
-                    src=asset_busted(BASE_INJECTION_ZONE_IMAGE),
-                    alt="Injection zones map",
-                    # Not downloaded until its pop-up opens.
-                    loading="lazy",
-                    cls="w-full max-h-[38vh] md:max-h-[46vh] object-contain rounded-2xl border border-gray-200 bg-white",
-                    data_menu_injection_image="true",
-                ),
-                InjectionZoneHotspots(modal_id),
-                cls="w-full relative",
-            ),
-            Div(*zone_buttons, cls="flex flex-wrap gap-2"),
-            Input(type="hidden", name="zone", value="", data_menu_injection_zone_input="true"),
+            InjectionZonePicker(),
             # Form errors land here (code_conventions.md §9.5); the pop-up closes
             # only on success, with `injectionLogged` (static/js/insulin_pens.js).
             Div(id="menu_injection_error"),

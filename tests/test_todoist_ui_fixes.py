@@ -1,5 +1,5 @@
-"""The To review banner that follows a review, the tappable body map of the
-injection zones and what one serving weighs in a rescue line
+"""The To review banner that follows a review, the injection zone chosen on the
+body map alone and what one serving weighs in a rescue line
 (frontend_conventions.md §9.3, §9.6, §9.9). Rendering only, no database."""
 
 import pytest
@@ -35,14 +35,29 @@ def test_in_the_review_list_with_nothing_left_the_banner_says_so(components):
     assert "0 foods" not in html
 
 
-def test_every_zone_can_be_tapped_on_the_map(components):
+def test_every_zone_is_chosen_on_the_map_alone(components):
     _, _, injection_zone = components
     from DayBetes_food.domain.constants import InjectionZone
 
-    html = to_xml(injection_zone.InjectionZoneHotspots("m"))
+    html = to_xml(injection_zone.InjectionZonePicker())
     for zone in InjectionZone:
-        assert f'data-zone-hit="{zone.value}"' in html
-    assert "getElementById(&#39;m&#39;)" in html
+        # One button per zone, even for those drawn twice.
+        assert html.count(f'data-zone="{zone.value}" ') == len(injection_zone.INJECTION_ZONE_HOTSPOTS[zone])
+        assert html.count(f'aria-label="{injection_zone.injection_zone_label(zone)}"') == 1
+    assert "<button" not in html
+    assert 'name="zone" value=""' in html
+    assert "Tap where you injected" in html
+
+
+def test_a_marked_zone_says_which_and_how_to_clear_it(components):
+    _, _, injection_zone = components
+    from DayBetes_food.domain.constants import InjectionZone
+
+    html = to_xml(injection_zone.InjectionZonePicker(InjectionZone.LEFT_ARM))
+    assert "Left arm · tap again to clear" in html
+    assert 'name="zone" value="left_arm"' in html
+    assert html.count('aria-pressed="true"') == 1
+    assert "injection_zones_left_arm" in html
 
 
 def test_the_hotspots_stay_inside_the_map_and_apart(components):

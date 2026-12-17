@@ -6,6 +6,7 @@ presentation artifacts, not domain concepts.
 
 from pathlib import Path
 
+from fasthtml.common import Div, Img, Input, P
 from fasthtml.svg import Rect, Svg
 
 from DayBetes_food.domain.constants import InjectionZone
@@ -77,26 +78,100 @@ def injection_zone_image(zone: InjectionZone | None) -> str:
     return INJECTION_ZONE_IMAGE_BY_ZONE[zone] if zone else BASE_INJECTION_ZONE_IMAGE
 
 
-def InjectionZoneHotspots(modal_id: str):
-    """Tappable zones over the map (frontend_conventions.md §9.9): a tap presses
-    that zone's button in the pop-up `modal_id`, so the map and the buttons share
-    one behaviour. Over the image with the same `meet` fit as its
-    `object-contain`, so they line up at any size. Hidden from screen readers:
-    the buttons are the accessible way to choose."""
+ZONE_MAP_PROMPT = "Tap where you injected"
+
+
+def zone_map_status(zone: InjectionZone | None) -> str:
+    """The line under the map: what to do, or what is marked and how to clear it."""
+    return f"{injection_zone_label(zone)} · tap again to clear" if zone else ZONE_MAP_PROMPT
+
+
+# One handler for a tap and for Enter or Space on a focused zone: tapping the
+# marked zone clears it (frontend_conventions.md §9.9).
+_ZONE_MAP_JS = (
+    "var hit=event.target.closest('[data-zone]');if(!hit)return;"
+    "if(event.type==='keydown'){if(event.key!=='Enter'&&event.key!==' ')return;event.preventDefault();}"
+    "var map=this.closest('[data-zone-map]');"
+    "var input=map.querySelector('[data-zone-map-input]');"
+    "var img=map.querySelector('[data-zone-map-image]');"
+    "var status=map.querySelector('[data-zone-map-status]');"
+    "var zone=hit.getAttribute('data-zone');var off=input.value===zone;"
+    "input.value=off?'':zone;"
+    "img.src=off?img.getAttribute('data-base-img'):hit.getAttribute('data-zone-img');"
+    f"status.textContent=off?'{ZONE_MAP_PROMPT}':hit.getAttribute('data-zone-label')+' · tap again to clear';"
+    "map.querySelectorAll('[data-zone][role=button]').forEach(function(el){"
+    "el.setAttribute('aria-pressed',String(el.getAttribute('data-zone')===input.value));});"
+)
+
+
+def _zone_rect(zone: InjectionZone, box: tuple[int, int, int, int], selected: InjectionZone | None, first: bool):
+    x, y, w, h = box
+    common = {
+        "data_zone": zone.value,
+        "data_zone_img": asset_busted(INJECTION_ZONE_IMAGE_BY_ZONE[zone]),
+        "data_zone_label": injection_zone_label(zone),
+    }
+    # A zone drawn twice is one control: its first box is the button, the
+    # second only a larger target, so a screen reader hears it once.
+    access = (
+        {
+            "role": "button",
+            "tabindex": "0",
+            "aria_label": injection_zone_label(zone),
+            "aria_pressed": "true" if zone is selected else "false",
+        }
+        if first
+        else {"aria_hidden": "true"}
+    )
+    return Rect(
+        x=x, y=y, width=w, height=h, rx=30, fill="transparent",
+        cls="cursor-pointer outline-none focus-visible:stroke-cyan-500 focus-visible:stroke-[6]",
+        **common, **access,
+    )
+
+
+def InjectionZonePicker(selected_zone: InjectionZone | None = None, *, name: str = "zone"):
+    """The injection zone, chosen on the body map alone (frontend_conventions.md
+    §9.9): the image marks the zone, a line underneath says which one or what to
+    do, and a hidden input carries it with its form. Tapping the marked zone
+    clears it: the zone is optional. The zones are a transparent SVG over the
+    image with the same `meet` fit as its `object-contain`, so they line up at
+    any size, and each is a button for keyboards and screen readers."""
     width, height = INJECTION_ZONE_MAP_SIZE
-    return Svg(
-        *[
-            Rect(x=x, y=y, width=w, height=h, rx=30, fill="transparent", cls="cursor-pointer", data_zone_hit=zone.value)
-            for zone, boxes in INJECTION_ZONE_HOTSPOTS.items()
-            for x, y, w, h in boxes
-        ],
-        viewBox=f"0 0 {width} {height}",
-        aria_hidden="true",
-        cls="absolute inset-0 w-full h-full",
-        onclick=(
-            "var hit=event.target.closest('[data-zone-hit]');if(!hit)return;"
-            f"var box=document.getElementById('{modal_id}');"
-            "var button=box&&box.querySelector('button[data-zone=\"'+hit.getAttribute('data-zone-hit')+'\"]');"
-            "if(button)button.click();"
+    rects = [
+        _zone_rect(zone, box, selected_zone, index == 0)
+        for zone, boxes in INJECTION_ZONE_HOTSPOTS.items()
+        for index, box in enumerate(boxes)
+    ]
+    return Div(
+        Div(
+            Img(
+                src=asset_busted(injection_zone_image(selected_zone)),
+                alt="",
+                # Not downloaded until its pop-up opens.
+                loading="lazy",
+                cls="w-full max-h-[38vh] md:max-h-[46vh] object-contain rounded-2xl border border-gray-200 bg-white",
+                data_zone_map_image="true",
+                data_base_img=asset_busted(BASE_INJECTION_ZONE_IMAGE),
+            ),
+            Svg(
+                *rects,
+                viewBox=f"0 0 {width} {height}",
+                role="group",
+                aria_label="Injection zone",
+                cls="absolute inset-0 w-full h-full",
+                onclick=_ZONE_MAP_JS,
+                onkeydown=_ZONE_MAP_JS,
+            ),
+            cls="w-full relative",
         ),
+        P(
+            zone_map_status(selected_zone),
+            aria_live="polite",
+            data_zone_map_status="true",
+            cls="text-xs text-muted text-center",
+        ),
+        Input(type="hidden", name=name, value=selected_zone.value if selected_zone else "", data_zone_map_input="true"),
+        data_zone_map="true",
+        cls="w-full flex flex-col gap-1.5",
     )

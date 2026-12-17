@@ -34,12 +34,8 @@ from DayBetes_food.components.logging_fields import MoreDetail
 from DayBetes_food.components.preparation import PreparationToConfirm
 from DayBetes_food.components.insulin_pen import PenSelect, pen_label, units_text
 from DayBetes_food.components.injection_zone import (
-    InjectionZoneHotspots,
-    BASE_INJECTION_ZONE_IMAGE,
-    INJECTION_ZONE_IMAGE_BY_ZONE,
-    injection_zone_image,
+    InjectionZonePicker,
     injection_zone_label,
-    asset_busted,
 )
 from DayBetes_food.domain.constants import (
     AmountInputUnit,
@@ -47,7 +43,6 @@ from DayBetes_food.domain.constants import (
     FractionMethod,
     CookingMethod,
     FoodPhysicalState,
-    InjectionZone,
     InsulinType,
     IntakeEventState,
     KeepPartMode,
@@ -161,12 +156,12 @@ def _open_injection_modal_js(modal_id: str) -> str:
     return (
         f"const m=document.getElementById('{modal_id}');"
         "if(!m) return;"
-        "const img=m.querySelector('[data-injection-image]');"
-        "const hidden=m.querySelector('[data-injection-zone-input]');"
+        "const img=m.querySelector('[data-zone-map-image]');"
+        "const hidden=m.querySelector('[data-zone-map-input]');"
         "if(img){"
         "const base=img.getAttribute('data-base-img')||'/images/content/injection_zones/injection_zones.webp';"
         "const zone=hidden&&hidden.value?hidden.value:'';"
-        "const zoneBtn=zone?m.querySelector(\"[data-zone='\"+zone+\"']\"):null;"
+        "const zoneBtn=zone?m.querySelector(\"[data-zone-map] [data-zone='\"+zone+\"']\"):null;"
         "const target=(zoneBtn&&zoneBtn.getAttribute('data-zone-img'))||base;"
         "img.dataset.fallbackStage='target';"
         "img.onerror=function(){"
@@ -2275,67 +2270,10 @@ def DeleteMealModal(event):
 
 def InjectionZoneModal(event):
     modal_id = f"injection_zone_modal_{event.id}"
-    selected_zone = event.injection_zone
-    base_image = asset_busted(BASE_INJECTION_ZONE_IMAGE)
-    image = asset_busted(injection_zone_image(selected_zone))
-    selector_js = (
-        f"const mid='{modal_id}';"
-        "const box=document.getElementById(mid);"
-        "if(!box) return;"
-        "const img=box.querySelector('[data-injection-image]');"
-        "const hidden=box.querySelector('[data-injection-zone-input]');"
-        # Tapping the chosen zone again unmarks it (frontend §9.5).
-        "const off=hidden&&hidden.value===this.getAttribute('data-zone');"
-        "const zone=off?'':(this.getAttribute('data-zone')||'');"
-        "if(hidden){hidden.value=zone;}"
-        "if(img){img.src=off?(img.getAttribute('data-base-img')||img.src):(this.getAttribute('data-zone-img')||img.src);}"
-        "box.querySelectorAll('[data-zone]').forEach(function(el){"
-        "el.classList.remove('ring-2','ring-cyan-500','bg-cyan-50');"
-        "el.setAttribute('aria-pressed','false');"
-        "});"
-        "if(!off){this.classList.add('ring-2','ring-cyan-500','bg-cyan-50');this.setAttribute('aria-pressed','true');}"
-    )
-    zone_buttons = [
-        Button(
-            injection_zone_label(zone),
-            type="button",
-            cls=(
-                "web_button px-3 py-2 text-xs "
-                + ("ring-2 ring-cyan-500 bg-cyan-50" if selected_zone is zone else "")
-            ),
-            **{
-                "data-zone": zone.value,
-                "aria-pressed": "true" if selected_zone is zone else "false",
-                "data-zone-img": asset_busted(INJECTION_ZONE_IMAGE_BY_ZONE[zone]),
-                "onclick": selector_js,
-            },
-        )
-        for zone in InjectionZone
-    ]
-
     return ModalLayer(
         P("Injection zone", cls="text-lg font-semibold"),
-        Div(
-            Img(
-                src=image,
-                alt="Injection zones map",
-                # Not downloaded until its pop-up opens.
-                loading="lazy",
-                cls="w-full max-h-[38vh] md:max-h-[46vh] object-contain rounded-2xl border border-gray-200 bg-white",
-                data_injection_image="true",
-                data_base_img=base_image,
-            ),
-            InjectionZoneHotspots(modal_id),
-            cls="w-full relative",
-        ),
-        Div(*zone_buttons, cls="flex flex-wrap gap-2"),
         Form(
-            Input(
-                type="hidden",
-                name="zone",
-                value=(selected_zone.value if selected_zone else ""),
-                data_injection_zone_input="true",
-            ),
+            InjectionZonePicker(event.injection_zone),
             modal_confirm_button(
                 "OK",
                 cls="ml-auto",
@@ -2346,7 +2284,7 @@ def InjectionZoneModal(event):
                 # With no zone marked, OK saves the zone as cleared.
                 onclick=close_modal_js(modal_id),
             ),
-            cls="w-full flex items-center",
+            cls="w-full flex flex-col items-end gap-3",
         ),
         modal_id=modal_id,
         card_cls="gap-3",
