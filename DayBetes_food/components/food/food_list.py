@@ -372,12 +372,9 @@ class FoodView:
 def ReviewBanner(view: FoodView, review_count: int):
     """Under the search, while there are provisional foods (frontend §9.3): it opens
     the To review list, as Home's reminder does. Not a pill: it would crowd them."""
-    if not review_count and view.filter != FOOD_FILTER_REVIEW:
-        return None
     if not review_count:
-        text = "Nothing left to review"
-    else:
-        text = "1 food to review" if review_count == 1 else f"{review_count} foods to review"
+        return None
+    text = "1 food to review" if review_count == 1 else f"{review_count} foods to review"
     return Button(
         Span(
             Span("!", cls="w-4 h-4 shrink-0 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold flex items-center justify-center"),

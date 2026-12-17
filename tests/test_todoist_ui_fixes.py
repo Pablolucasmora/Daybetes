@@ -27,12 +27,18 @@ def test_an_empty_slot_draws_no_banner(components):
     assert "to review" not in to_xml(food_list.ReviewBannerSlot(food_list.FoodView(), 0)).lower()
 
 
-def test_in_the_review_list_with_nothing_left_the_banner_says_so(components):
+def test_with_nothing_left_the_banner_goes_even_in_the_review_list(components):
     food_list, _, _ = components
     view = food_list.FoodView(filter=food_list.FOOD_FILTER_REVIEW)
-    html = to_xml(food_list.ReviewBanner(view, 0))
-    assert "Nothing left to review" in html
-    assert "0 foods" not in html
+    assert food_list.ReviewBanner(view, 0) is None
+
+
+def test_saving_a_food_or_dish_tells_the_dot_and_the_banner():
+    source = open("DayBetes_food/routes/food/entries.py").read()
+    for route in ('@rt("/food/edit/catalog/{entry_id}")', '@rt("/food/edit/manual_intake/{manual_intake_id}")'):
+        body = source[source.index(route):]
+        body = body[: body.index("\n    @rt(", 1)] if "\n    @rt(" in body[1:] else body
+        assert '"HX-Trigger": "dbReviewChanged"' in body
 
 
 def test_every_zone_is_chosen_on_the_map_alone(components):

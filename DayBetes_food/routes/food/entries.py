@@ -725,7 +725,8 @@ def setup_entries_routes(rt):
             except ConflictError as error:
                 return app_error_response(request, error, str(error))
         redirect = edit_return_path(parse_edit_return(return_to)) or f"/food/item/catalog/{entry_id}"
-        return HTMLResponse("", headers=hx_location(redirect))
+        # Saving clears a provisional's mark: the dot and the banner ask again (frontend §9.3).
+        return HTMLResponse("", headers={**hx_location(redirect), "HX-Trigger": "dbReviewChanged"})
 
     @rt("/food/edit/manual_intake/{manual_intake_id}")
     def post(
@@ -808,7 +809,8 @@ def setup_entries_routes(rt):
             except ConflictError as error:
                 return app_error_response(request, error, str(error))
         redirect = edit_return_path(parse_edit_return(return_to)) or f"/food/item/manual_intake/{manual_intake_id}"
-        return HTMLResponse("", headers=hx_location(redirect))
+        # Saving clears a provisional's mark: the dot and the banner ask again (frontend §9.3).
+        return HTMLResponse("", headers={**hx_location(redirect), "HX-Trigger": "dbReviewChanged"})
 
     def _direct_prefill_view(ciqual: str, barcode: str) -> dict | None:
         """The create form's values of a Ciqual or Open Food Facts food, as its
