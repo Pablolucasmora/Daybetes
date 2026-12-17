@@ -20,6 +20,7 @@ from DayBetes_food.domain.logging_fields import SHOW_ALL
 from DayBetes_food.services.eaten_meal import after_eaten_add, resolve_add_target
 from DayBetes_food.services.intake_event import add_quick_add_to_meal
 from DayBetes_food.database.queries import (
+    count_needs_review,
     get_intake_event,
     create_catalog_item,
     get_off_product_by_code,
@@ -637,6 +638,14 @@ def setup_entries_routes(rt):
                 return app_error_response(request, ConflictError, str(error))
         return HTMLResponse("", headers=hx_location(f"/food/item/manual_intake/{manual_intake_id}"))
 
+    def _saved_redirect(connection, user_id: int, return_to: str, fallback: str) -> str:
+        """Where a saved edit goes: back to its caller, but not to an empty To review
+        list; with nothing left there it opens Food (frontend §9.3)."""
+        target = parse_edit_return(return_to)
+        if target == EDIT_RETURN_REVIEW and not count_needs_review(connection, user_id):
+            return "/food"
+        return edit_return_path(target) or fallback
+
     @rt("/food/edit/catalog/{entry_id}")
     def post(
         request: Request,
@@ -724,7 +733,7 @@ def setup_entries_routes(rt):
                 return app_error_response(request, NotFoundError, "Food not found or no longer editable.")
             except ConflictError as error:
                 return app_error_response(request, error, str(error))
-        redirect = edit_return_path(parse_edit_return(return_to)) or f"/food/item/catalog/{entry_id}"
+            redirect = _saved_redirect(connection, int(user_id), return_to, f"/food/item/catalog/{entry_id}")
         # Saving clears a provisional's mark: the dot and the banner ask again (frontend §9.3).
         return HTMLResponse("", headers={**hx_location(redirect), "HX-Trigger": "dbReviewChanged"})
 
@@ -808,7 +817,7 @@ def setup_entries_routes(rt):
                 return app_error_response(request, NotFoundError, "Dish not found or no longer editable.")
             except ConflictError as error:
                 return app_error_response(request, error, str(error))
-        redirect = edit_return_path(parse_edit_return(return_to)) or f"/food/item/manual_intake/{manual_intake_id}"
+            redirect = _saved_redirect(connection, int(user_id), return_to, f"/food/item/manual_intake/{manual_intake_id}")
         # Saving clears a provisional's mark: the dot and the banner ask again (frontend §9.3).
         return HTMLResponse("", headers={**hx_location(redirect), "HX-Trigger": "dbReviewChanged"})
 

@@ -87,3 +87,15 @@ def test_a_rescue_line_says_what_one_serving_weighs(components):
 def test_without_a_serving_the_line_says_nothing_of_it(components):
     _, rescue, _ = components
     assert "serving =" not in to_xml(rescue.RescueLine("catalog", 1, "Juice", None))
+
+
+def test_saving_the_last_one_to_review_goes_back_to_food(monkeypatch):
+    import inspect
+    from DayBetes_food.routes.food import entries
+
+    source = inspect.getsource(entries)
+    assert source.count("redirect = _saved_redirect(connection, int(user_id), return_to,") == 2
+    helper = source[source.index("def _saved_redirect"):]
+    helper = helper[: helper.index("\n\n")]
+    assert 'EDIT_RETURN_REVIEW and not count_needs_review(connection, user_id)' in helper
+    assert 'return "/food"' in helper
