@@ -3,7 +3,7 @@ from DayBetes_food.components.injection_zone import asset_busted
 from DayBetes_food.components.food.food_actions import FoodActionsModal
 from DayBetes_food.components.food.food_list import (
     Filters,
-    ReviewBanner,
+    ReviewBannerSlot,
     FoodView,
     FoodFiltersModal,
     MealSelector,
@@ -47,7 +47,7 @@ def food_main(
             cls="fixed inset-0 z-[1] backdrop-blur-[1px] opacity-0 invisible transition-opacity duration-200",
         ),
         QuickCreateButtons(SearchInput(view)),
-        ReviewBanner(view, review_count),
+        ReviewBannerSlot(view, review_count),
         Filters(view),
         MealSelector(
             events,

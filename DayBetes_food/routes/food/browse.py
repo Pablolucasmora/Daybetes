@@ -52,6 +52,8 @@ from DayBetes_food.components.food.food_list import (
     FoodSectionsContent,
     FoodCard,
     FavoriteButton,
+    FOOD_FILTER_REVIEW,
+    ReviewBanner,
     ReviewListContent,
 )
 from DayBetes_food.components.food.food_actions import (
@@ -649,6 +651,27 @@ def setup_browse_routes(rt):
         with get_connection() as connection:
             view = FoodView(filter, search_mode, food_mode, favs_mode, recipes_mode, meal_type)
             return render_fragment(_food_list_content(connection, view, recipe_meal_types, search=search, page=page))
+
+    @rt("/food/review_banner")
+    def get(request: Request, filter: str = "all"):
+        """The To review banner, read again after a review changes (frontend §9.3);
+        within the To review list, the list as well."""
+        if request.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(request, AuthenticationError, "Your session has expired.")
+        in_review = filter == FOOD_FILTER_REVIEW
+        view = FoodView(filter=FOOD_FILTER_REVIEW if in_review else "all")
+        with get_connection() as connection:
+            count = count_needs_review(connection, int(user_id))
+            # In the list, it is read again too: a section left empty would keep
+            # its label, and an empty list must say so.
+            listed = _food_list_content(connection, view, ()) if in_review else None
+        banner = ReviewBanner(view, count)
+        if listed is None:
+            return render_fragment((banner,))
+        return render_fragment((banner, Div(*listed, id="food-list", hx_swap_oob="innerHTML")))
 
     @rt("/food/list/sources")
     def get(request: Request, search: str = "", filter: str = "all", own_empty: str = ""):
