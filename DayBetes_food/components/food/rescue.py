@@ -107,6 +107,11 @@ def carbs_meta(carbs_100g: float | None, serving_g: float | None) -> str:
     return f"{carbs_100g:.0f} g carbs / 100 g"
 
 
+def serving_text(serving_g: float) -> str:
+    """What one serving of a line weighs: "1 serving = 40 g"."""
+    return f"1 serving = {round(serving_g, 1):g} g"
+
+
 # Narrow on a phone, so the four tabs and the × fit in one row (§9.6).
 _TAB_CLS = "rounded-md px-1.5 sm:px-3 py-1 text-[13px] sm:text-sm font-semibold cursor-pointer transition-colors"
 _TAB_ACTIVE_CLS = "bg-white text-gray-900 shadow-sm"
@@ -749,6 +754,8 @@ def RescueLine(
             Select(*_rescue_unit_options(serving_g), name="amount_unit", aria_label="Unit", cls=_FIELD_CLS),
             cls="grid grid-cols-[1fr_6.5rem] gap-2",
         ),
+        # What one serving is, since the line starts in servings (§9.6).
+        P(serving_text(serving_g), cls="text-[11px] text-muted px-1") if serving_g is not None else None,
         (
             _ripeness_field(prefs)
             if is_fruit

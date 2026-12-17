@@ -539,7 +539,7 @@ Decisión 2026-10-11. Un rescate es lo que se toma para tratar una hipoglucemia.
 
 **Líneas**
 
-- Al elegir un alimento se añade su línea (nombre, cantidad, unidad y un botón para quitarla) y el buscador se oculta. `+ Add another food` lo vuelve a mostrar para añadir otra línea. Si se quitan todas, el buscador vuelve a aparecer.
+- Al elegir un alimento se añade su línea (nombre, cantidad, unidad y un botón para quitarla) y el buscador se oculta. Si el alimento tiene ración, la línea dice debajo cuánto pesa, `1 serving = 40 g` (idea del usuario del 2026-12-17: la línea nace en raciones y no decía qué es una). `+ Add another food` lo vuelve a mostrar para añadir otra línea. Si se quitan todas, el buscador vuelve a aparecer.
 - La línea la pinta el servidor (`GET /food/rescue/line/{entry_type}/{entry_id}`): el nombre con un botón para quitarla y, debajo, la cantidad con botones − y + y la unidad. Los botones − y + solo mueven el número en el navegador (1 ración, 10 g, 1 oz, 0,25 lb) y nunca lo bajan a 0. La unidad es un `<select>` de `AmountInputUnit` sin `%`: `portion` solo aparece si el alimento tiene ración, y entonces la línea nace con `1 portion`. Sin ración, nace en `g` y con la cantidad vacía. En una fruta, la línea añade un `<select>` `Ripeness` con `Not set` elegido (decisión del usuario, 2026-11-12; `study_conventions.md` §6.3).
 - Se envían `amount_value`, `amount_unit` y `ripeness` (vacío si no es una fruta o no se indica) por línea. El servidor convierte a gramos con `amount_to_grams` y lee la ración del alimento en la base, nunca de un campo oculto (decisión 2026-09-22, `code_conventions.md` §7.13).
 - No hay "% comido" ni "sobrante": no se guardan en ningún sitio (§6).

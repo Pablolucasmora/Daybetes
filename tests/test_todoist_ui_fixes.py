@@ -33,3 +33,14 @@ def test_in_the_review_list_with_nothing_left_the_banner_says_so(components):
     html = to_xml(food_list.ReviewBanner(view, 0))
     assert "Nothing left to review" in html
     assert "0 foods" not in html
+
+
+def test_a_rescue_line_says_what_one_serving_weighs(components):
+    _, rescue, _ = components
+    assert "1 serving = 40 g" in to_xml(rescue.RescueLine("catalog", 1, "Gel", 40.0))
+    assert "1 serving = 12.5 g" in to_xml(rescue.RescueLine("catalog", 1, "Gel", 12.5))
+
+
+def test_without_a_serving_the_line_says_nothing_of_it(components):
+    _, rescue, _ = components
+    assert "serving =" not in to_xml(rescue.RescueLine("catalog", 1, "Juice", None))
