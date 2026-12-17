@@ -35,6 +35,28 @@ def test_in_the_review_list_with_nothing_left_the_banner_says_so(components):
     assert "0 foods" not in html
 
 
+def test_every_zone_can_be_tapped_on_the_map(components):
+    _, _, injection_zone = components
+    from DayBetes_food.domain.constants import InjectionZone
+
+    html = to_xml(injection_zone.InjectionZoneHotspots("m"))
+    for zone in InjectionZone:
+        assert f'data-zone-hit="{zone.value}"' in html
+    assert "getElementById(&#39;m&#39;)" in html
+
+
+def test_the_hotspots_stay_inside_the_map_and_apart(components):
+    _, _, injection_zone = components
+    width, height = injection_zone.INJECTION_ZONE_MAP_SIZE
+    boxes = [box for boxes in injection_zone.INJECTION_ZONE_HOTSPOTS.values() for box in boxes]
+    for x, y, w, h in boxes:
+        assert 0 <= x and x + w <= width and 0 <= y and y + h <= height
+    for i, (x1, y1, w1, h1) in enumerate(boxes):
+        for x2, y2, w2, h2 in boxes[i + 1:]:
+            overlap = x1 < x2 + w2 and x2 < x1 + w1 and y1 < y2 + h2 and y2 < y1 + h1
+            assert not overlap
+
+
 def test_a_rescue_line_says_what_one_serving_weighs(components):
     _, rescue, _ = components
     assert "1 serving = 40 g" in to_xml(rescue.RescueLine("catalog", 1, "Gel", 40.0))

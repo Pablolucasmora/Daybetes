@@ -7,6 +7,7 @@ from DayBetes_food.components.settings.my_day_settings import morning_check_in_r
 from DayBetes_food.components.settings.onboarding_settings import onboarding_settings_block
 from DayBetes_food.components.settings.splash_settings import splash_settings_block
 from DayBetes_food.components.injection_zone import (
+    InjectionZoneHotspots,
     INJECTION_ZONE_IMAGE_BY_ZONE,
     injection_zone_image,
     injection_zone_label,
@@ -482,7 +483,8 @@ def _injection_edit_modal(injection, open_pens, pens_by_id, meal_choice=MEAL_NOT
                     cls="w-full max-h-[38vh] md:max-h-[46vh] object-contain rounded-2xl border border-gray-200 bg-white",
                     data_settings_injection_image="true",
                 ),
-                cls="w-full",
+                InjectionZoneHotspots(modal_id),
+                cls="w-full relative",
             ),
             Div(*zone_buttons, cls="flex flex-wrap gap-2"),
             Input(type="hidden", name="zone", value=(selected_zone.value if selected_zone else ""), data_settings_injection_zone_input="true"),

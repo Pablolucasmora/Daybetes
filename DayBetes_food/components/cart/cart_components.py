@@ -34,6 +34,7 @@ from DayBetes_food.components.logging_fields import MoreDetail
 from DayBetes_food.components.preparation import PreparationToConfirm
 from DayBetes_food.components.insulin_pen import PenSelect, pen_label, units_text
 from DayBetes_food.components.injection_zone import (
+    InjectionZoneHotspots,
     BASE_INJECTION_ZONE_IMAGE,
     INJECTION_ZONE_IMAGE_BY_ZONE,
     injection_zone_image,
@@ -2324,7 +2325,8 @@ def InjectionZoneModal(event):
                 data_injection_image="true",
                 data_base_img=base_image,
             ),
-            cls="w-full",
+            InjectionZoneHotspots(modal_id),
+            cls="w-full relative",
         ),
         Div(*zone_buttons, cls="flex flex-wrap gap-2"),
         Form(
