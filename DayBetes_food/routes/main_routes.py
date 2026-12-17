@@ -158,16 +158,14 @@ def setup_main_routes(rt):
         user_id = get_current_user_id()
         if not user_id:
             return app_error_response(request, AuthenticationError, "Your session has expired.")
-        # The pen is required (measurement §8.4), the zone too in this form, and the
-        # dose is optional for rapid and required for basal (§8.1).
+        # The pen is required (measurement §8.4), the zone is optional (decision
+        # 2026-09-06), and the dose is optional for rapid and required for basal (§8.1).
         try:
             shot_time = local_naive_to_utc_aware(parse_shot_local(shot_hour, shot_date))
             pen_id = parse_optional_id(insulin_pen_id, "insulin_pen_id")
             if pen_id is None:
                 raise ValidationError("Choose the pen.", fields={"insulin_pen_id": "required"})
             injection_zone = parse_enum(InjectionZone, zone, field="zone", normalize=str.lower)
-            if injection_zone is None:
-                raise ValidationError("Choose the injection zone.", fields={"zone": "required"})
             units_value = parse_insulin_units(units)
             is_new_meal = intake_event_id == NEW_MEAL_VALUE
             event_id = None if is_new_meal else parse_optional_id(intake_event_id, "intake_event_id")

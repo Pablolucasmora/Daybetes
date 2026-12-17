@@ -7,15 +7,12 @@ from DayBetes_food.components.settings.my_day_settings import morning_check_in_r
 from DayBetes_food.components.settings.onboarding_settings import onboarding_settings_block
 from DayBetes_food.components.settings.splash_settings import splash_settings_block
 from DayBetes_food.components.injection_zone import (
-    InjectionZoneHotspots,
-    INJECTION_ZONE_IMAGE_BY_ZONE,
-    injection_zone_image,
+    InjectionZonePicker,
     injection_zone_label,
-    asset_busted,
 )
 from DayBetes_food.components.injection_meal import MEAL_NOT_READ, InjectionMealField
 from DayBetes_food.components.insulin_pen import pen_label
-from DayBetes_food.domain.constants import InjectionZone, InsulinType
+from DayBetes_food.domain.constants import InsulinType
 from DayBetes_food.domain.meal_type_schedule import (
     AUTO_ASSIGNABLE_MEAL_TYPES,
     resolve_meal_type_window,
@@ -350,21 +347,6 @@ def _injection_edit_modal(injection, open_pens, pens_by_id, meal_choice=MEAL_NOT
     shot_date = local_dt.strftime("%Y-%m-%d") if local_dt else ""
     selected_zone = injection.injection_zone
     units = injection.units
-    image = asset_busted(injection_zone_image(selected_zone))
-    selector_js = (
-        f"const mid='{modal_id}';"
-        "const box=document.getElementById(mid);"
-        "if(!box) return;"
-        "const zone=this.getAttribute('data-zone')||'';"
-        "const img=box.querySelector('[data-settings-injection-image]');"
-        "const hidden=box.querySelector('[data-settings-injection-zone-input]');"
-        "if(hidden){hidden.value=zone;}"
-        "if(img){img.src=this.getAttribute('data-zone-img')||img.src;}"
-        "box.querySelectorAll('[data-zone]').forEach(function(el){"
-        "el.classList.remove('ring-2','ring-cyan-500','bg-cyan-50');"
-        "});"
-        "this.classList.add('ring-2','ring-cyan-500','bg-cyan-50');"
-    )
     switch_type_js = (
         f"const box=document.getElementById('{modal_id}');"
         "if(!box) return;"
@@ -376,22 +358,6 @@ def _injection_edit_modal(injection, open_pens, pens_by_id, meal_choice=MEAL_NOT
         "const opt=sel.options[sel.selectedIndex];"
         "hint.classList.toggle('hidden',!!opt&&opt.dataset.insulinType==='basal');"
     )
-    zone_buttons = [
-        Button(
-            injection_zone_label(zone),
-            type="button",
-            cls=(
-                "web_button px-3 py-2 text-xs "
-                + ("ring-2 ring-cyan-500 bg-cyan-50" if selected_zone is zone else "")
-            ),
-            **{
-                "data-zone": zone.value,
-                "data-zone-img": asset_busted(INJECTION_ZONE_IMAGE_BY_ZONE[zone]),
-                "onclick": selector_js,
-            },
-        )
-        for zone in InjectionZone
-    ]
     return ModalLayer(
         P("Insulin injection", cls="text-lg font-semibold"),
         Form(
@@ -474,20 +440,7 @@ def _injection_edit_modal(injection, open_pens, pens_by_id, meal_choice=MEAL_NOT
                 type_without_pen=injection.insulin_type,
                 choice=meal_choice,
             ),
-            Div(
-                Img(
-                    src=image,
-                    alt="Injection zones map",
-                    # Not downloaded until its pop-up opens.
-                    loading="lazy",
-                    cls="w-full max-h-[38vh] md:max-h-[46vh] object-contain rounded-2xl border border-gray-200 bg-white",
-                    data_settings_injection_image="true",
-                ),
-                InjectionZoneHotspots(modal_id),
-                cls="w-full relative",
-            ),
-            Div(*zone_buttons, cls="flex flex-wrap gap-2"),
-            Input(type="hidden", name="zone", value=(selected_zone.value if selected_zone else ""), data_settings_injection_zone_input="true"),
+            InjectionZonePicker(selected_zone),
             # Form errors land here (code_conventions.md §9.5); the pop-up closes
             # only on success, with `injectionUpdated` (static/js/insulin_pens.js).
             Div(id=f"settings_injection_error_{injection.id}"),

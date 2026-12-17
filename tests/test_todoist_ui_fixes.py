@@ -1,5 +1,5 @@
-"""The To review banner that follows a review, the tappable body map of the
-injection zones and what one serving weighs in a rescue line
+"""The To review banner that follows a review, the injection zone chosen on the
+body map alone and what one serving weighs in a rescue line
 (frontend_conventions.md §9.3, §9.6, §9.9). Rendering only, no database."""
 
 import pytest
@@ -27,22 +27,43 @@ def test_an_empty_slot_draws_no_banner(components):
     assert "to review" not in to_xml(food_list.ReviewBannerSlot(food_list.FoodView(), 0)).lower()
 
 
-def test_in_the_review_list_with_nothing_left_the_banner_says_so(components):
+def test_with_nothing_left_the_banner_goes_even_in_the_review_list(components):
     food_list, _, _ = components
     view = food_list.FoodView(filter=food_list.FOOD_FILTER_REVIEW)
-    html = to_xml(food_list.ReviewBanner(view, 0))
-    assert "Nothing left to review" in html
-    assert "0 foods" not in html
+    assert food_list.ReviewBanner(view, 0) is None
 
 
-def test_every_zone_can_be_tapped_on_the_map(components):
+def test_saving_a_food_or_dish_tells_the_dot_and_the_banner():
+    source = open("DayBetes_food/routes/food/entries.py").read()
+    for route in ('@rt("/food/edit/catalog/{entry_id}")', '@rt("/food/edit/manual_intake/{manual_intake_id}")'):
+        body = source[source.index(route):]
+        body = body[: body.index("\n    @rt(", 1)] if "\n    @rt(" in body[1:] else body
+        assert '"HX-Trigger": "dbReviewChanged"' in body
+
+
+def test_every_zone_is_chosen_on_the_map_alone(components):
     _, _, injection_zone = components
     from DayBetes_food.domain.constants import InjectionZone
 
-    html = to_xml(injection_zone.InjectionZoneHotspots("m"))
+    html = to_xml(injection_zone.InjectionZonePicker())
     for zone in InjectionZone:
-        assert f'data-zone-hit="{zone.value}"' in html
-    assert "getElementById(&#39;m&#39;)" in html
+        # One button per zone, even for those drawn twice.
+        assert html.count(f'data-zone="{zone.value}" ') == len(injection_zone.INJECTION_ZONE_HOTSPOTS[zone])
+        assert html.count(f'aria-label="{injection_zone.injection_zone_label(zone)}"') == 1
+    assert "<button" not in html
+    assert 'name="zone" value=""' in html
+    assert "Tap where you injected" in html
+
+
+def test_a_marked_zone_says_which_and_how_to_clear_it(components):
+    _, _, injection_zone = components
+    from DayBetes_food.domain.constants import InjectionZone
+
+    html = to_xml(injection_zone.InjectionZonePicker(InjectionZone.LEFT_ARM))
+    assert "Left arm · tap again to clear" in html
+    assert 'name="zone" value="left_arm"' in html
+    assert html.count('aria-pressed="true"') == 1
+    assert "injection_zones_left_arm" in html
 
 
 def test_the_hotspots_stay_inside_the_map_and_apart(components):
@@ -66,3 +87,15 @@ def test_a_rescue_line_says_what_one_serving_weighs(components):
 def test_without_a_serving_the_line_says_nothing_of_it(components):
     _, rescue, _ = components
     assert "serving =" not in to_xml(rescue.RescueLine("catalog", 1, "Juice", None))
+
+
+def test_saving_the_last_one_to_review_goes_back_to_food(monkeypatch):
+    import inspect
+    from DayBetes_food.routes.food import entries
+
+    source = inspect.getsource(entries)
+    assert source.count("redirect = _saved_redirect(connection, int(user_id), return_to,") == 2
+    helper = source[source.index("def _saved_redirect"):]
+    helper = helper[: helper.index("\n\n")]
+    assert 'EDIT_RETURN_REVIEW and not count_needs_review(connection, user_id)' in helper
+    assert 'return "/food"' in helper
