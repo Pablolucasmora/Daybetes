@@ -135,8 +135,11 @@
     if ("scrollRestoration" in window.history) window.history.scrollRestoration = mode;
   }
 
+  // DiaBot puts itself at its last turn (assistant_page.py), so it keeps the
+  // browser out too.
   function syncRestoration() {
-    setRestoration(document.querySelector("#main_content #cart_body") ? "manual" : "auto");
+    var own = document.querySelector("#main_content #cart_body, #main_content #assistant_thread");
+    setRestoration(own ? "manual" : "auto");
   }
 
   // Asked by dbBack (navigation.js): the cart sinks from where it is, so the

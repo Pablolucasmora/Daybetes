@@ -1389,6 +1389,16 @@ def AssistantPage(
             id="assistant_composer_dock",
             cls="sticky bottom-[var(--island-reach,119px)] md:bottom-[calc(var(--island-reach,147px)+12px)] w-full mt-auto flex flex-col gap-2",
         ),
+        # At the last turn before the first paint: on a reload the page showed
+        # at its top and went down a moment later, once the scripts ran. The
+        # browser does not put back its old place either (assistant.js does
+        # the same again once loaded, frontend §9.11).
+        Script(
+            "try{history.scrollRestoration='manual';"
+            "var t=document.getElementById('assistant_thread'),l=t&&t.lastElementChild;"
+            "while(l&&l.tagName==='INPUT')l=l.previousElementSibling;"
+            "if(l)l.scrollIntoView({block:'start'});}catch(e){}"
+        ),
         chats,
         data_hide_cart="true",
         data_mark_seen=",".join(str(turn_id) for turn_id in mark_seen) or None,
