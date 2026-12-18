@@ -683,8 +683,11 @@ def send_assistant_message(
     event_id: int | None,
     request: AssistantTurnRequest,
     without_meal: bool = False,
+    on_step=None,
 ) -> AssistantTurnResult:
     """Answer one message of the user: ask the model, run its tools, store everything.
+    `on_step` hears each round's first tool, and None when the model thinks again
+    (§8.12, "En vivo").
 
     Repeating the same message is a new message: the assistant may add the food
     again, and the user removes it in the cart (§9.6 of code_conventions).
@@ -770,6 +773,8 @@ def send_assistant_message(
             break
 
         at_limit = round_index == ASSISTANT_MAX_TOOL_ROUNDS
+        if on_step is not None and not at_limit:
+            on_step(str(tool_calls[0].get("name")))
         results = []
         with connection.transaction():
             # Before the tools: the first add links the conversation to its meal.
@@ -792,6 +797,8 @@ def send_assistant_message(
             notices.append(NOTICE_ROUND_LIMIT)
             outcome = "round_limit"
             break
+        if on_step is not None:
+            on_step(None)
 
     _log_usage(ctx.conversation_id, usages, outcome)
     turns = conversation_turns(connection, user_id, ctx.conversation_id)

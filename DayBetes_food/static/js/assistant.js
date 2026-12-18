@@ -699,6 +699,29 @@
     );
   };
 
+  // An answer that arrives fades in (§9.11): only the swap of a pending turn,
+  // never a whole conversation loaded at once. The answer takes the pending
+  // block's place without its id, so it is found by its place.
+  var answerSpot = null;
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var target = event.detail && event.detail.target;
+    answerSpot = target && /^assistant_turn_/.test(target.id || "")
+      ? { parent: target.parentNode, before: target.previousElementSibling }
+      : null;
+  });
+  document.addEventListener("htmx:afterSwap", function () {
+    var spot = answerSpot;
+    answerSpot = null;
+    if (!spot || !spot.parent) return;
+    var block = spot.before ? spot.before.nextElementSibling : spot.parent.firstElementChild;
+    if (!block || block.hasAttribute("hx-get")) return; // still pending: only its step changed
+    Array.prototype.forEach.call(block.children, function (child, index) {
+      if (index === 0) return; // the user's bubble was already there
+      child.classList.add("db_answer_in");
+      child.style.animationDelay = Math.min(index - 1, 4) * 60 + "ms";
+    });
+  });
+
   // A reloaded conversation shows its end.
   document.addEventListener("htmx:afterSwap", function (event) {
     if (event.detail && event.detail.target && event.detail.target.id === "assistant_thread_box") scrollToLatest(true);

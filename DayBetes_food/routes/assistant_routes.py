@@ -535,9 +535,10 @@ def setup_assistant_routes(rt):
         return render_fragment(PendingTurnBlock(turn))
 
     @rt("/assistant/turn/{turn_id}")
-    def get(request: Request, turn_id: PathId):
-        """A message answered in the background (§8.12), asked for every 2 s by its
-        block: `204` while it waits (htmx swaps nothing); its answer, with the
+    def get(request: Request, turn_id: PathId, step: str = ""):
+        """A message answered in the background (§8.12), asked for every second by
+        its block, which sends the step it shows: `204` while it waits on that same
+        step (htmx swaps nothing), the block again when the step changed; its answer, with the
         conversation id, the +1 row, the meal's bar and, if it created the meal,
         the list of chats out of band, when it is stored; or
         the failed block. Showing the outcome marks it seen."""
@@ -552,7 +553,9 @@ def setup_assistant_routes(rt):
                 # Not the user's or gone: stop polling with an empty block.
                 return HTMLResponse(f'<div id="{assistant_turn_dom_id(turn_id)}"></div>')
             if turn.pending:
-                return HTMLResponse(status_code=204)
+                if (turn.step or "") == step:
+                    return HTMLResponse(status_code=204)
+                return render_fragment(PendingTurnBlock(turn))
             mark_assistant_turn_seen(connection, int(user_id), turn.id)
             if turn.status is AssistantTurnStatus.FAILED:
                 return render_fragment(FailedTurnBlock(turn))

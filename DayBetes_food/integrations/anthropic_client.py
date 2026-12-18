@@ -31,6 +31,7 @@ from DayBetes_food.config import (
     ASSISTANT_EFFORT,
     ASSISTANT_MODEL,
     ASSISTANT_TIMEOUT_SECONDS,
+    ASSISTANT_TITLE_MODEL,
 )
 from DayBetes_food.domain.assistant import AssistantUsage
 from DayBetes_food.errors import ExternalServiceError
@@ -86,6 +87,44 @@ def _replayable(content: list[dict]) -> list[dict]:
         for i, block in enumerate(content)
         if i >= boundary or block.get("type") not in _NOT_REPLAYED_BEFORE_FALLBACK
     ]
+
+
+_TITLE_SYSTEM = (
+    "You name chats of a diabetes food-logging app. Reply with the title only: 3 to 5 "
+    "words in the language of the chat, no quotes, no final period, what the chat is "
+    "about (the food, the meal or the question), never the user's name."
+)
+_TITLE_TIMEOUT_SECONDS = 15
+
+
+def create_title(first_message: str, first_answer: str) -> str:
+    """A few words that name a chat (§8.12, "Títulos"): one short call to the small
+    model, without tools, thinking or cache. The caller checks what comes back.
+
+    Raises:
+        ExternalServiceError: as create_answer.
+    """
+    chat = f"User: {first_message[:1500]}\n\nAssistant: {first_answer[:1500]}"
+    try:
+        response = _get_client().with_options(timeout=float(_TITLE_TIMEOUT_SECONDS)).messages.create(
+            model=ASSISTANT_TITLE_MODEL,
+            max_tokens=60,
+            system=_TITLE_SYSTEM,
+            messages=[{"role": "user", "content": chat}],
+            thinking={"type": "disabled"},
+        )
+    except anthropic.APITimeoutError as exc:
+        raise ExternalServiceError("assistant_timeout") from exc
+    except anthropic.APIConnectionError as exc:
+        raise ExternalServiceError("assistant_network_error") from exc
+    except anthropic.RateLimitError as exc:
+        raise ExternalServiceError("assistant_rate_limited") from exc
+    except anthropic.APIStatusError as exc:
+        raise ExternalServiceError(f"assistant_status_{exc.status_code}") from exc
+    try:
+        return "".join(block.text for block in response.content if block.type == "text")
+    except (AttributeError, TypeError) as exc:
+        raise ExternalServiceError("assistant_malformed_answer") from exc
 
 
 def create_answer(*, system: str, tools: list[dict], messages: list[dict], timeout: float) -> ModelAnswer:

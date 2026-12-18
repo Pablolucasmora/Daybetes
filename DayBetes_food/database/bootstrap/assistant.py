@@ -34,6 +34,10 @@ def _ensure_assistant_schema(cursor):
             cursor.execute(f"ALTER TABLE assistant_message ADD CONSTRAINT {name} CHECK ({checks[name]});")
     # Hidden from the list of chats (2026-11-22, frontend §9.11): kept for the study.
     _add_column_once(cursor, "assistant_conversation", "hidden_at", "TIMESTAMPTZ")
+    # What a turn is doing now (2026-12-18, §8.12 "En vivo").
+    _add_column_once(cursor, "assistant_turn", "step", "VARCHAR(40)")
+    # Its title (2026-12-18, §8.12 "Títulos").
+    _add_column_once(cursor, "assistant_conversation", "title", "VARCHAR(60)")
     # The latest conversation of a meal (§8.12: one conversation per meal).
     _create_index_once(
         cursor,

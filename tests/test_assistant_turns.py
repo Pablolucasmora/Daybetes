@@ -36,12 +36,33 @@ def test_only_queued_and_running_are_pending():
     assert not _turn(AssistantTurnStatus.FAILED).pending
 
 
-def test_a_pending_turn_asks_for_its_answer_every_two_seconds():
+def test_a_pending_turn_asks_for_its_answer_every_second():
     html = to_xml(PendingTurnBlock(_turn(AssistantTurnStatus.RUNNING)))
     assert 'hx-get="/assistant/turn/9"' in html
-    assert 'hx-trigger="every 2s"' in html
+    assert 'hx-trigger="every 1s"' in html
     assert 'hx-swap="outerHTML"' in html
     assert "two eggs" in html and "Photo" in html
+    assert "Thinking" in html and '{"step": ""}' in html
+
+
+def test_a_pending_turn_says_what_the_assistant_is_doing():
+    import dataclasses
+
+    from DayBetes_food.domain.assistant import turn_step_text
+
+    turn = dataclasses.replace(_turn(AssistantTurnStatus.RUNNING), step="search_reference_foods")
+    html = to_xml(PendingTurnBlock(turn))
+    assert "Searching food databases" in html and '{"step": "search_reference_foods"}' in html
+    assert turn_step_text("some_new_tool") == "Thinking"
+
+
+def test_a_chat_title_is_one_short_clean_line():
+    from DayBetes_food.domain.assistant import CHAT_TITLE_MAX_LENGTH, parse_chat_title
+
+    assert parse_chat_title(' "Desayuno con avena."\n') == "Desayuno con avena"
+    assert parse_chat_title("  ") is None
+    long = parse_chat_title("palabra " * 20)
+    assert len(long) <= CHAT_TITLE_MAX_LENGTH and long.endswith("…")
 
 
 def test_a_failed_turn_gives_its_text_back_and_says_why():
@@ -76,3 +97,32 @@ def test_a_preloaded_page_carries_the_turns_to_mark_seen():
     html = to_xml(AssistantPage(None, [], None, [], Div(), mark_seen=(9, 12)))
     assert 'data-mark-seen="9,12"' in html
     assert "data-mark-seen" not in to_xml(AssistantPage(None, [], None, [], Div()))
+
+
+def test_a_chat_is_named_once_after_its_first_answer(monkeypatch):
+    from types import SimpleNamespace
+
+    from DayBetes_food.errors import ExternalServiceError
+    from DayBetes_food.services import assistant_turns
+
+    saved, calls = [], []
+    monkeypatch.setattr(assistant_turns, "conversation_needs_title", lambda c, u, cid: not saved)
+    monkeypatch.setattr(assistant_turns, "set_conversation_title", lambda c, u, cid, t: saved.append((cid, t)))
+    monkeypatch.setattr(assistant_turns, "create_title", lambda text, answer: calls.append(text) or '"Avena con plátano."')
+    result = SimpleNamespace(conversation_id=4, turn=SimpleNamespace(user_text="avena y plátano", replies=["Añadido."]))
+
+    assistant_turns._name_chat(None, 1, result, 9)
+    assistant_turns._name_chat(None, 1, result, 10)
+    assert saved == [(4, "Avena con plátano")] and len(calls) == 1
+
+    # Photos alone wait for a message with words; a failed call leaves no title.
+    saved.clear(), calls.clear()
+    assistant_turns._name_chat(None, 1, SimpleNamespace(conversation_id=4, turn=SimpleNamespace(user_text=" ", replies=[])), 11)
+    assert not calls
+
+    def fail(text, answer):
+        raise ExternalServiceError("assistant_timeout")
+
+    monkeypatch.setattr(assistant_turns, "create_title", fail)
+    assistant_turns._name_chat(None, 1, result, 12)
+    assert not saved

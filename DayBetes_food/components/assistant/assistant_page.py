@@ -39,6 +39,7 @@ from DayBetes_food.domain.assistant import (
     RepeatSaveAs,
     StoredCard,
     TurnView,
+    turn_step_text,
 )
 from DayBetes_food.domain.constants import (
     AmountMethod,
@@ -1039,14 +1040,16 @@ def assistant_turn_dom_id(turn_id: int) -> str:
 
 def PendingTurnBlock(turn: AssistantTurnRead):
     """A message the assistant is answering in the background (code_conventions.md
-    §8.12): what the user sent and `Thinking`, asked for again every 2 s until the
-    answer replaces it. Also drawn on coming back to the page while it waits."""
+    §8.12): what the user sent and what the assistant is doing (`Thinking`,
+    `Searching food databases`...), asked for again every second; it is drawn
+    again only when that changes, and the answer replaces it. Also drawn on
+    coming back to the page while it waits."""
     return Div(
         _user_bubble(turn),
         Div(
             _avatar("thinking"),
             Div(
-                Span("Thinking", cls="text-sm text-gray-500"),
+                Span(turn_step_text(turn.step), cls="assistant_step text-sm text-gray-500"),
                 _typing_dots(),
                 cls="flex items-end gap-1.5 web_container rounded-2xl rounded-bl-md px-3 py-2",
             ),
@@ -1055,7 +1058,8 @@ def PendingTurnBlock(turn: AssistantTurnRead):
         ),
         id=assistant_turn_dom_id(turn.id),
         hx_get=f"/assistant/turn/{turn.id}",
-        hx_trigger="every 2s",
+        hx_vals=json.dumps({"step": turn.step or ""}),
+        hx_trigger="every 1s",
         hx_swap="outerHTML",
         data_skip_page_loading="true",
         cls="w-full flex flex-col gap-2 scroll-mt-48",

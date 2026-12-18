@@ -17,13 +17,17 @@ from zoneinfo import ZoneInfo
 
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import (
+    conversation_needs_title,
     create_assistant_turn,
     fail_assistant_turn,
     fail_interrupted_assistant_turns,
     finish_assistant_turn,
+    set_assistant_turn_step,
+    set_conversation_title,
     start_assistant_turn,
 )
-from DayBetes_food.domain.assistant import AssistantTurnRequest
+from DayBetes_food.domain.assistant import AssistantTurnRequest, parse_chat_title
+from DayBetes_food.integrations.anthropic_client import create_title
 from DayBetes_food.errors import ConflictError, ExternalServiceError, NotFoundError
 from DayBetes_food.services.assistant import send_assistant_message
 from DayBetes_food.time_utils import current_timezone, request_timezone
@@ -105,6 +109,7 @@ def _answer_turn(
                     event_id=event_id,
                     request=request,
                     without_meal=without_meal,
+                    on_step=lambda step: _show_step(user_id, turn_id, step),
                 )
             except (NotFoundError, ConflictError):
                 connection.rollback()
@@ -129,6 +134,7 @@ def _answer_turn(
                 meal_created=result.meal_created,
                 notices=list(result.notices),
             )
+            _name_chat(connection, user_id, result, turn_id)
     except Exception:
         logger.exception("Assistant turn failed", extra={"assistant_turn_id": turn_id})
         try:
@@ -136,6 +142,39 @@ def _answer_turn(
                 fail_assistant_turn(connection, user_id, turn_id, TURN_FAILED)
         except Exception:
             logger.exception("Could not mark the assistant turn as failed", extra={"assistant_turn_id": turn_id})
+
+
+def _show_step(user_id: int, turn_id: int, step: str | None) -> None:
+    """On a connection of its own (§8.12, "En vivo"): the answer's keeps its
+    transaction open. Only a hint for the page, so a failure is logged and the
+    answer goes on."""
+    try:
+        with get_connection() as connection:
+            set_assistant_turn_step(connection, user_id, turn_id, step)
+    except Exception:
+        logger.warning("Could not show the assistant's step", exc_info=True, extra={"assistant_turn_id": turn_id})
+
+
+def _name_chat(connection, user_id: int, result, turn_id: int) -> None:
+    """Its title, after the answer of a chat that has none (§8.12, "Títulos"): the
+    answer is already stored and shown, so a failure here only leaves the first
+    message as its name. Photos alone say nothing to name it by: it waits."""
+    turn = result.turn
+    if turn is None or not turn.user_text.strip():
+        return
+    if not conversation_needs_title(connection, user_id, result.conversation_id):
+        return
+    try:
+        title = parse_chat_title(create_title(turn.user_text, " ".join(turn.replies)))
+    except ExternalServiceError as error:
+        logger.warning(
+            "Chat title failed",
+            exc_info=error,
+            extra={"error_code": error.code, "reason": str(error), "assistant_turn_id": turn_id},
+        )
+        return
+    if title:
+        set_conversation_title(connection, user_id, result.conversation_id, title)
 
 
 def fail_interrupted_turns() -> None:

@@ -673,6 +673,7 @@ def assistant_turn_read_from_row(row: dict) -> AssistantTurnRead:
             created_at=row["created_at"],
             finished_at=row.get("finished_at"),
             seen_at=row.get("seen_at"),
+            step=row.get("step"),
         )
     except (KeyError, ValueError) as exc:
         raise InfrastructureError(f"Invalid assistant turn row: {exc}") from exc
