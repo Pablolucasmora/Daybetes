@@ -5417,7 +5417,7 @@ body:has([data-turn-pending]) #assistant_send {
     transform-origin: bottom right;
     animation: db-turn-in 420ms cubic-bezier(0.34, 1.4, 0.64, 1) backwards;
   }
-  .db_answer_in, .assistant_step {
+  .db_answer_in {
     animation: db-answer-in 380ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
   }
   .db_avatar[data-avatar="thinking"] {

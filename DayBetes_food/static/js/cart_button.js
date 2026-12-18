@@ -79,8 +79,11 @@
     return window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
   }
 
+  // The floating button, or another that opens the cart the same way
+  // (`data-cart-open`: DiaBot's bar, §9.11), with its rise and its preload.
   function isCartRequest(config) {
-    return !!(config && config.elt && config.elt.id === "cart_button");
+    var elt = config && config.elt;
+    return !!(elt && (elt.id === "cart_button" || (elt.hasAttribute && elt.hasAttribute("data-cart-open"))));
   }
 
   function isPreload(config) {
@@ -282,7 +285,8 @@
     window.clearTimeout(preloadTimer);
     preloadTimer = window.setTimeout(function () {
       var cart = document.getElementById("cart_button");
-      if (!cart || cart.__hidden || !window.dbPageCache) return;
+      var opener = cart && !cart.__hidden ? cart : document.querySelector("[data-cart-open]");
+      if (!opener || !window.dbPageCache) return;
       if (document.visibilityState !== "visible") return;
       window.dbPageCache.load(CART_URL);
     }, PRELOAD_MS);
