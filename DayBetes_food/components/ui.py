@@ -198,6 +198,10 @@ def render_page(request, content, show_cart=True):
             # both use this element, so a page comes back as the same
             # fragment the routes return to htmx (navigation.js).
             hx_history_elt="true",
+            # A page loaded whole (a reload): DiaBot does not rise in, as it
+            # opens at its last turn (input.css, frontend §10). Dropped at the
+            # first swap (navigation.js).
+            data_first_load="true",
             style="transition: opacity 220ms ease;",
         ),
         FloatingIsland(),

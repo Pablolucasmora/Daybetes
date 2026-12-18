@@ -38,7 +38,7 @@ from DayBetes_food.domain.constants import (
 )
 from DayBetes_food.errors import ConflictError, NotFoundError
 
-_CONVERSATION_COLUMNS = "c.id, c.users_id, c.intake_event_id, c.model, c.without_meal, c.created_at"
+_CONVERSATION_COLUMNS = "c.id, c.users_id, c.intake_event_id, c.model, c.without_meal, c.created_at, c.title"
 # A meal the conversation may write to: planned and of the same user.
 _OWN_PLANNED_EVENT = """
     EXISTS (
@@ -137,7 +137,7 @@ def list_meal_free_conversations(connection, user_id: int, limit: int) -> list[C
     rows = _execute_query_many(
         connection,
         """
-        SELECT c.id, c.updated_at, first_message.content
+        SELECT c.id, c.updated_at, c.title, first_message.content
         FROM assistant_conversation c
         LEFT JOIN LATERAL (
             SELECT m.content
@@ -153,7 +153,7 @@ def list_meal_free_conversations(connection, user_id: int, limit: int) -> list[C
         {"user_id": user_id, "user_role": AssistantRole.USER.value, "limit": limit},
         commit=False,
     )
-    return [ChatSummary(int(row["id"]), row["updated_at"], chat_preview(row["content"])) for row in rows]
+    return [ChatSummary(int(row["id"]), row["updated_at"], row["title"] or chat_preview(row["content"])) for row in rows]
 
 
 def list_past_conversations(connection, user_id: int, limit: int) -> list[PastChat]:
@@ -163,7 +163,7 @@ def list_past_conversations(connection, user_id: int, limit: int) -> list[PastCh
     rows = _execute_query_many(
         connection,
         """
-        SELECT c.id, c.intake_event_id, c.updated_at, c.hidden_at, first_message.content
+        SELECT c.id, c.intake_event_id, c.updated_at, c.hidden_at, c.title, first_message.content
         FROM assistant_conversation c
         LEFT JOIN intake_event ie ON ie.id = c.intake_event_id AND ie.users_id = c.users_id
         LEFT JOIN LATERAL (
@@ -201,7 +201,7 @@ def list_past_conversations(connection, user_id: int, limit: int) -> list[PastCh
             conversation_id=int(row["id"]),
             event_id=int(row["intake_event_id"]) if row["intake_event_id"] is not None else None,
             updated_at=row["updated_at"],
-            preview=chat_preview(row["content"]),
+            preview=row["title"] or chat_preview(row["content"]),
             hidden=row["hidden_at"] is not None,
         )
         for row in rows
@@ -466,7 +466,7 @@ def insert_assistant_photos(
 _TURN_COLUMNS = """
     t.id, t.users_id, t.conversation_id, t.intake_event_id, t.meal_created, t.status,
     t.user_text, t.photo_count, t.notices, t.error_message,
-    t.created_at, t.finished_at, t.seen_at
+    t.created_at, t.finished_at, t.seen_at, t.step, t.stop_requested_at
 """
 
 
@@ -572,6 +572,56 @@ def start_assistant_turn(connection, user_id: int, turn_id: int, *, commit: bool
     return row is not None
 
 
+def request_assistant_turn_stop(connection, user_id: int, *, commit: bool = True) -> int | None:
+    """Stop the user's message still being answered (§8.12, "Parar"): its id, or
+    None if none is. The turn's thread sees it at its next check and ends there."""
+    row = _execute_query(
+        connection,
+        """
+        UPDATE assistant_turn t SET stop_requested_at = COALESCE(t.stop_requested_at, NOW())
+        WHERE t.users_id = %(user_id)s AND t.status IN (%(queued)s, %(running)s)
+        RETURNING t.id;
+        """,
+        {
+            "user_id": user_id,
+            "queued": AssistantTurnStatus.QUEUED.value,
+            "running": AssistantTurnStatus.RUNNING.value,
+        },
+        commit=commit,
+    )
+    return int(row["id"]) if row else None
+
+
+def assistant_turn_stop_requested(connection, user_id: int, turn_id: int) -> bool:
+    """Whether the user pressed Stop on this turn (§8.12, "Parar")."""
+    rows = _execute_query_many(
+        connection,
+        """
+        SELECT 1 FROM assistant_turn t
+        WHERE t.id = %(turn_id)s AND t.users_id = %(user_id)s AND t.stop_requested_at IS NOT NULL;
+        """,
+        {"turn_id": turn_id, "user_id": user_id},
+        commit=False,
+    )
+    return bool(rows)
+
+
+def set_assistant_turn_step(connection, user_id: int, turn_id: int, step: str | None, *, commit: bool = True) -> None:
+    """What a running turn is doing (§8.12, "En vivo"): a tool's name, or None
+    while the model thinks. Written on its own connection by the turn's thread,
+    so the page sees it while the tools' transaction is still open."""
+    _execute_query(
+        connection,
+        """
+        UPDATE assistant_turn t SET step = %(step)s
+        WHERE t.id = %(turn_id)s AND t.users_id = %(user_id)s AND t.status = %(running)s
+        RETURNING t.id;
+        """,
+        {"step": step, "turn_id": turn_id, "user_id": user_id, "running": AssistantTurnStatus.RUNNING.value},
+        commit=commit,
+    )
+
+
 def finish_assistant_turn(
     connection,
     user_id: int,
@@ -664,3 +714,51 @@ def mark_assistant_turn_seen(connection, user_id: int, turn_id: int, *, commit: 
         {"turn_id": turn_id, "user_id": user_id},
         commit=commit,
     )
+
+
+def set_conversation_title(connection, user_id: int, conversation_id: int, title: str, *, commit: bool = True) -> bool:
+    """The chat's title (§8.12, "Títulos"), only while it has none: a second
+    message answered meanwhile never replaces it. Returns whether it was set."""
+    rows = _execute_query_many(
+        connection,
+        """
+        UPDATE assistant_conversation SET title = %(title)s
+        WHERE id = %(conversation_id)s AND users_id = %(user_id)s AND title IS NULL
+        RETURNING id;
+        """,
+        {"title": title, "conversation_id": conversation_id, "user_id": user_id},
+        commit=commit,
+    )
+    return bool(rows)
+
+
+def conversation_needs_title(connection, user_id: int, conversation_id: int) -> bool:
+    rows = _execute_query_many(
+        connection,
+        """
+        SELECT 1 FROM assistant_conversation
+        WHERE id = %(conversation_id)s AND users_id = %(user_id)s AND title IS NULL;
+        """,
+        {"conversation_id": conversation_id, "user_id": user_id},
+        commit=False,
+    )
+    return bool(rows)
+
+
+def conversation_titles_by_event(connection, user_id: int, event_ids: list[int]) -> dict[int, str]:
+    """The title of each meal's chat for the list of chats (§8.12, "Títulos"):
+    of its latest conversation, the one `get_latest_assistant_conversation` opens."""
+    if not event_ids:
+        return {}
+    rows = _execute_query_many(
+        connection,
+        """
+        SELECT DISTINCT ON (c.intake_event_id) c.intake_event_id, c.title
+        FROM assistant_conversation c
+        WHERE c.users_id = %(user_id)s AND c.intake_event_id = ANY(%(event_ids)s)
+        ORDER BY c.intake_event_id, c.id DESC;
+        """,
+        {"user_id": user_id, "event_ids": list(event_ids)},
+        commit=False,
+    )
+    return {int(row["intake_event_id"]): str(row["title"]) for row in rows if row["title"]}

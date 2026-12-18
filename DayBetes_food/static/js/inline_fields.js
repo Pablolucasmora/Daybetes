@@ -36,6 +36,10 @@
   document.addEventListener("change", function (event) {
     if (event.target && event.target.matches && event.target.matches("select[data-inline-select]")) {
       syncPick(event.target);
+      // One that saves itself is redrawn with its card, and htmx gives the
+      // focus back to the new select with the same id: on iOS, a focused select
+      // opens its list again. Let go of it before the swap.
+      if (event.target.hasAttribute("hx-post")) event.target.blur();
     }
   });
 

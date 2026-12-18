@@ -79,8 +79,11 @@
     return window.matchMedia("(prefers-reduced-motion: no-preference)").matches;
   }
 
+  // The floating button, or another that opens the cart the same way
+  // (`data-cart-open`: DiaBot's bar, §9.11), with its rise and its preload.
   function isCartRequest(config) {
-    return !!(config && config.elt && config.elt.id === "cart_button");
+    var elt = config && config.elt;
+    return !!(elt && (elt.id === "cart_button" || (elt.hasAttribute && elt.hasAttribute("data-cart-open"))));
   }
 
   function isPreload(config) {
@@ -92,6 +95,57 @@
   // up when it is in place, and a page reached from it when it has sunk.
   window.dbCartWillGrow = function (config) {
     return (isCartRequest(config) && canGrow()) || sinkAt > 0;
+  };
+
+  // Where DiaBot was when the cart was opened from it: Back from the cart
+  // brings the chat back there, not to its top nor its last turn (§9.11,
+  // user's request of 2026-12-18). DiaBot keeps no copy in history, so it is
+  // remembered here, as the cart is asked for.
+  var leftAt = null;
+
+  function here() {
+    return window.location.pathname + window.location.search;
+  }
+
+  function rememberLeft(event) {
+    var detail = event.detail || {};
+    var config = detail.requestConfig || {};
+    if (!isCartRequest(config) || isPreload(config)) return;
+    leftAt = document.getElementById("assistant_thread") ? { url: here(), y: window.scrollY } : null;
+    // Set on the page left: the browser keeps it per history entry, and
+    // decides by the entry it goes back to.
+    setRestoration("manual");
+  }
+
+  // The page reached from the cart: DiaBot where it was left, any other page
+  // at its top. Again on the next frame, once its meal's foods have folded.
+  function landBack(url) {
+    var back = leftAt;
+    leftAt = null;
+    var y = back && back.url === url && document.getElementById("assistant_thread") ? back.y : 0;
+    window.scrollTo({ top: y, behavior: "auto" });
+    if (y) window.requestAnimationFrame(function () { window.scrollTo({ top: y, behavior: "auto" }); });
+  }
+
+  // Going back from the cart, the browser does not put back the scroll of
+  // the page it reaches: it did so at once, over the cart still sinking,
+  // which jumped. Where that page lands is decided here (landBack). Once
+  // landed, the browser's own again.
+  function setRestoration(mode) {
+    if ("scrollRestoration" in window.history) window.history.scrollRestoration = mode;
+  }
+
+  // DiaBot puts itself at its last turn (assistant_page.py), so it keeps the
+  // browser out too.
+  function syncRestoration() {
+    var own = document.querySelector("#main_content #cart_body, #main_content #assistant_thread");
+    setRestoration(own ? "manual" : "auto");
+  }
+
+  // Asked by dbBack (navigation.js): the cart sinks from where it is, so the
+  // page is not put at the top first.
+  window.dbCartWillSink = function () {
+    return leavingCart();
   };
 
   function mark(name, ms) {
@@ -225,6 +279,7 @@
         { contextElement: detail.historyElt, title: detail.item.title });
       if (window.dbHistory) window.dbHistory.setCurrent(detail.path);
       window.htmx.trigger(document.body, "htmx:historyRestore", detail);
+      landBack(detail.path);
     }, sinkLeft());
   }
 
@@ -243,7 +298,7 @@
           window.location.reload();
           return;
         }
-        window.scrollTo({ top: 0, behavior: "auto" });
+        landBack(url);
       }, sinkLeft());
     });
   }
@@ -282,7 +337,8 @@
     window.clearTimeout(preloadTimer);
     preloadTimer = window.setTimeout(function () {
       var cart = document.getElementById("cart_button");
-      if (!cart || cart.__hidden || !window.dbPageCache) return;
+      var opener = cart && !cart.__hidden ? cart : document.querySelector("[data-cart-open]");
+      if (!opener || !window.dbPageCache) return;
       if (document.visibilityState !== "visible") return;
       window.dbPageCache.load(CART_URL);
     }, PRELOAD_MS);
@@ -309,6 +365,7 @@
     }
     document.body.addEventListener("htmx:afterSwap", keepText);
     sync();
+    document.body.addEventListener("htmx:beforeRequest", rememberLeft);
     document.body.addEventListener("htmx:beforeRequest", growFromMemory);
     document.body.addEventListener("htmx:beforeSend", beforeSend);
     document.body.addEventListener("htmx:beforeSwap", beforeSwap);
@@ -316,14 +373,15 @@
     document.body.addEventListener("htmx:afterRequest", afterRequest);
     document.body.addEventListener("htmx:historyCacheHit", historyHit);
     document.body.addEventListener("htmx:historyCacheMiss", historyMiss);
-    document.body.addEventListener("htmx:afterSwap", function (event) { sync(); afterSwap(event); preloadCart(); });
+    document.body.addEventListener("htmx:afterSwap", function (event) { sync(); afterSwap(event); syncRestoration(); preloadCart(); });
     document.body.addEventListener("dbDataChanged", preloadCart);
     document.body.addEventListener("cartVisibility", function (event) {
       quickHidden = !!(event.detail && event.detail.hidden);
       try { window.localStorage.setItem(HIDDEN_KEY, quickHidden ? "1" : "0"); } catch (_) {}
       sync();
     });
-    document.body.addEventListener("htmx:historyRestore", function () { sync(); preloadCart(); });
+    document.body.addEventListener("htmx:historyRestore", function () { sync(); syncRestoration(); preloadCart(); });
+    syncRestoration();
     preloadCart();
   }
 

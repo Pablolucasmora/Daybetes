@@ -110,6 +110,7 @@ from DayBetes_food.domain.assistant import (
     RepeatSaveAs,
     food_draft_extras,
     food_draft_prefill,
+    provisional_caffeine_alcohol,
     manual_intake_draft,
     recipe_draft,
     tool_bool,
@@ -757,7 +758,9 @@ TOOL_DEFINITIONS = [
         "from there (null them). source label: transcribe the label of a photo, per 100 g. "
         "source estimate: your own estimate per 100 g, when it is in no database, with every "
         "nutrient (a real 0 where there is none; the server computes the energy). With label, "
-        "a nutrient it does not print is null, never 0. Always give category and subtype. The amount, "
+        "a nutrient it does not print is null, never 0. Caffeine and alcohol the source lacks: "
+        "your estimate if the food has some (coffee, cola, beer), else null and the server "
+        "stores 0. Always give category and subtype. The amount, "
         "amount_method, plate and preparation work as in add_food.",
         {
             "source": {"type": "string", "enum": [source.value for source in AssistantDraftSource]},
@@ -797,7 +800,9 @@ TOOL_DEFINITIONS = [
         "food someone else prepared (a bar, a restaurant, a relative) that the user wants to "
         "keep, or that repeat_count says they eat often. The user reviews it later. Macros "
         "per 100 g, as in draft_manual_intake; with ai_estimate, every nutrient (a real 0 where "
-        "there is none) and the server computes the energy; origin: who or where made it. The amount, "
+        "there is none) and the server computes the energy; from another source, caffeine and "
+        "alcohol it lacks are null and the server stores 0, unless the dish has some; origin: "
+        "who or where made it. The amount, "
         "amount_method, plate and preparation work as in add_food.",
         {
             "name": {"type": "string"},
@@ -1234,7 +1239,7 @@ def _add_new_food(ctx: ToolContext, tool_input: dict) -> dict:
         name = parse_catalog_name(_piece_name(tool_input.get("name") or prefill.name))
         serving_g, tool_input = _per_piece(tool_input, prefill.default_portion_g)
         brand = tool_text(tool_input.get("brand"), "brand", max_length=255) or prefill.brand
-        nutrients = prefill.nutrients
+        nutrients = provisional_caffeine_alcohol(prefill.nutrients, tool_input)
         require_carbs(nutrients)
     except ValidationError as error:
         raise ToolInputError(str(error)) from error
@@ -1312,7 +1317,7 @@ def _add_new_dish(ctx: ToolContext, tool_input: dict) -> dict:
                 subtype=draft.subtype,
                 origin=draft.origin,
                 default_portion=serving_g,
-                nutrients=draft.nutrients,
+                nutrients=provisional_caffeine_alcohol(draft.nutrients, tool_input),
                 glycemic_index=draft.glycemic_index,
                 ig_confidence=draft.ig_confidence,
                 macros_confidence=draft.macros_confidence,

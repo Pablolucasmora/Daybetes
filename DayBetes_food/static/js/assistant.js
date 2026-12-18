@@ -199,6 +199,43 @@
     if (last) last.scrollIntoView({ block: "start", behavior: instant ? "auto" : "smooth" });
   }
 
+  // An answer that arrives is followed down to its end, just above the
+  // composer (§9.11), with an ease of its own: the browser's smooth scroll is
+  // short and abrupt on a long answer. A touch or the wheel takes over at once.
+  var glide = null;
+  function stopGlide() {
+    if (glide) cancelAnimationFrame(glide);
+    glide = null;
+  }
+  ["touchstart", "wheel"].forEach(function (type) {
+    window.addEventListener(type, stopGlide, { passive: true });
+  });
+
+  function scrollToAnswerEnd() {
+    var last = latestTurn(byId("assistant_thread"));
+    if (!last) return;
+    var dock = byId("assistant_composer_dock");
+    var limit = (dock ? dock.getBoundingClientRect().top : window.innerHeight) - 12;
+    var distance = last.getBoundingClientRect().bottom - limit;
+    if (distance <= 1) return;
+    stopGlide();
+    var start = window.scrollY;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      window.scrollTo(0, start + distance);
+      return;
+    }
+    var duration = Math.min(900, Math.max(380, distance * 0.9));
+    var began = null;
+    function step(now) {
+      if (began === null) began = now;
+      var t = Math.min(1, (now - began) / duration);
+      var eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      window.scrollTo(0, start + distance * eased);
+      glide = t < 1 ? requestAnimationFrame(step) : null;
+    }
+    glide = requestAnimationFrame(step);
+  }
+
   // The page previewed beside the current one during a swipe (swipe_nav.js,
   // frontend §13) shows what the real one will once open: its meal's foods
   // folded as they will be (a new page starts folded), and at its last turn,
@@ -461,6 +498,7 @@
   // The message shows in the chat as soon as it is sent (§9.11), and the box
   // empties; on a failed send it goes back to the box to send again.
   var sentDraft = null;
+  var sentAt = 0;
 
   function pendingBubble(text, photoCount) {
     var bubble = document.createElement("div");
@@ -501,13 +539,14 @@
     // runs first), so the box can empty now.
     var el = input();
     sentDraft = { text: el ? el.value : "", mentions: mentions.slice() };
+    sentAt = performance.now();
     var thread = byId("assistant_thread");
     if (thread) {
       removePendingBubble();
       var intro = thread.querySelector("[data-intro]");
       if (intro) intro.remove();
       thread.appendChild(pendingBubble(sentDraft.text.trim(), photos.length));
-      scrollToLatest();
+      scrollToAnswerEnd();
     }
     if (el) el.value = "";
     mentions = [];
@@ -564,6 +603,26 @@
     if (form && config && config.elt === form) removePendingBubble();
   });
 
+  // The server's copy of the message takes the rise where the provisional
+  // bubble left it, so the server's answer does not cut it short (§9.11). Its
+  // thinking row takes the place of `Sending` at once: a fade there would show
+  // DiaBot, hide it and show it again. The view follows it down.
+  document.addEventListener("htmx:afterSwap", function (event) {
+    var form = byId("assistant_composer");
+    var config = event.detail.requestConfig;
+    if (!form || !config || config.elt !== form) return;
+    var thread = byId("assistant_thread");
+    var block = thread && thread.lastElementChild;
+    if (!block || !/^assistant_turn_/.test(block.id || "")) return;
+    var elapsed = Math.round(performance.now() - sentAt);
+    var bubble = block.firstElementChild;
+    if (bubble) {
+      bubble.classList.add("db_pending_turn");
+      bubble.style.animationDelay = -elapsed + "ms";
+    }
+    scrollToAnswerEnd();
+  });
+
   // The photos travel as repeated `photo` parts of the multipart body.
   document.addEventListener("htmx:configRequest", function (event) {
     var form = byId("assistant_composer");
@@ -583,7 +642,7 @@
       sentDraft = null;
       resetComposer();
       // The answer comes later, in its own block: the face turns normal then.
-      scrollToLatest();
+      // The view already glides to it (htmx:afterSwap above).
       return;
     }
     setThinkingFailed(true);
@@ -629,14 +688,26 @@
     });
   }
   // A message answered in the background (code_conventions.md §8.12): its block
-  // asks every 2 s and is replaced by the answer, or by the failed block.
+  // asks every second and is drawn again with a new step, then replaced by the
+  // answer or the failed block. Each time the view follows it to its end.
+  // The block is gone once swapped, so htmx says it from its parent: the block
+  // that asked is the request's own element.
   document.addEventListener("htmx:afterRequest", function (event) {
-    var elt = event.detail && event.detail.elt;
+    var config = (event.detail && event.detail.requestConfig) || {};
+    var elt = config.elt || (event.detail && event.detail.elt);
     if (!elt || !elt.id || elt.id.indexOf("assistant_turn_") !== 0) return;
     if (event.detail.xhr && event.detail.xhr.status === 200) {
       setTimeout(function () {
-        scrollToLatest();
-        arriveNormal();
+        scrollToAnswerEnd();
+        // A new step keeps the thinking face, and only its text fades in;
+        // only the answer turns the face normal.
+        var block = byId(elt.id);
+        if (block && block.hasAttribute("data-turn-pending")) {
+          var step = block.querySelector(".assistant_step");
+          if (step) step.classList.add("db_answer_in");
+        } else {
+          arriveNormal();
+        }
       }, 0);
     }
   });
@@ -680,8 +751,9 @@
   // The cart opens at the top of the chosen meal's card, so its time and name
   // show (frontend_conventions.md §5, user's request of 2026-11-15). Without a
   // meal (`New meal`, `No meal`), or if the card is not there, at the top.
+  // The cart's rise puts it at the top (cart_button.js): scrolling here first
+  // would jump the chat before its fading copy is taken.
   window.dbOpenCartFromAssistant = function () {
-    window.scrollTo({ top: 0, behavior: "auto" });
     var select = mealSelect();
     var eventId = select && /^[0-9]+$/.test(select.value) ? select.value : null;
     if (!eventId) return;
@@ -698,6 +770,29 @@
       }
     );
   };
+
+  // An answer that arrives fades in (§9.11): only the swap of a pending turn,
+  // never a whole conversation loaded at once. The answer takes the pending
+  // block's place without its id, so it is found by its place.
+  var answerSpot = null;
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var target = event.detail && event.detail.target;
+    answerSpot = target && /^assistant_turn_/.test(target.id || "")
+      ? { parent: target.parentNode, before: target.previousElementSibling }
+      : null;
+  });
+  document.addEventListener("htmx:afterSwap", function () {
+    var spot = answerSpot;
+    answerSpot = null;
+    if (!spot || !spot.parent) return;
+    var block = spot.before ? spot.before.nextElementSibling : spot.parent.firstElementChild;
+    if (!block || block.hasAttribute("hx-get")) return; // still pending: only its step changed
+    Array.prototype.forEach.call(block.children, function (child, index) {
+      if (index === 0) return; // the user's bubble was already there
+      child.classList.add("db_answer_in");
+      child.style.animationDelay = Math.min(index - 1, 4) * 60 + "ms";
+    });
+  });
 
   // A reloaded conversation shows its end.
   document.addEventListener("htmx:afterSwap", function (event) {

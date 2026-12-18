@@ -179,6 +179,8 @@ ASSISTANT_ENABLED = bool(ANTHROPIC_API_KEY)
 # Haiku with high effort by default (user's decision of 2026-11-17): far cheaper,
 # and good enough for logging meals.
 ASSISTANT_MODEL = (os.getenv("ASSISTANT_MODEL") or "claude-haiku-5-5").strip()
+# The small model that names each chat after its first answer (§8.12, "Títulos").
+ASSISTANT_TITLE_MODEL = (os.getenv("ASSISTANT_TITLE_MODEL") or "claude-haiku-5-5").strip()
 ASSISTANT_EFFORT = (os.getenv("ASSISTANT_EFFORT") or "high").strip().lower()
 if ASSISTANT_EFFORT not in {"low", "medium", "high", "xhigh", "max"}:
     raise RuntimeError("ASSISTANT_EFFORT must be one of: low, medium, high, xhigh, max")

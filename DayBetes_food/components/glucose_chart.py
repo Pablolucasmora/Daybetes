@@ -161,7 +161,14 @@ _LEVEL_PILL = {
 
 
 # What was taken for sport or for a low (§9.24): not a meal of the day.
-_FUEL_TYPES = (MealType.EXERCISE, MealType.RESCUE)
+# Small takes (user decision of 2026-12-18): a dot on the strip, so the lane is
+# left to the main meals and the insulin. Colour of the dot and word of its focus.
+_STRIP_TAKES = {
+    MealType.EXERCISE: ("#fff", "var(--color-sport-deep)", "Gel"),
+    MealType.RESCUE: ("var(--color-warning)", "var(--color-warning)", "Rescue"),
+    MealType.SNACK: ("var(--color-macro-carbs)", "var(--color-macro-carbs)", "Snack"),
+    MealType.DRINK: ("#fff", _INK, "Drink"),
+}
 _GROUP_HOURS = 2  # eaten within 2 h of a meal goes in its pill (plan/causas.md §8)
 _GAP_LABEL_HOURS = 2.5  # a gap this long says "no data"
 _STRIP_Y, _STRIP_H = 15, 5
@@ -349,7 +356,8 @@ def _target(key: str | None, inner: str) -> str:
 
 def _strip(frame: _Frame, day: _Day, focuses: list[_Focus] | None, top: float) -> list[str]:
     """The thin strip above the curve: sleep and sport as stretches with a small
-    icon above, a gel as a ring and a new sensor as a disc (§9.24). With
+    icon above, a gel, a rescue, a snack or a drink as a dot and a new sensor as
+    a disc (§9.24). With
     `focuses`, each one is tappable on a strip of about 24 px."""
     glucose_day = day.glucose_day
     width = frame.w - frame.pad_l - frame.pad_r
@@ -384,16 +392,19 @@ def _strip(frame: _Frame, day: _Day, focuses: list[_Focus] | None, top: float) -
                       'fill="transparent"/>')
         parts.append(_target(key, inner))
     for meal in glucose_day.meals:
-        if meal.meal_type is MealType.EXERCISE:
+        if meal.meal_type in _STRIP_TAKES:
+            fill, stroke, word = _STRIP_TAKES[meal.meal_type]
             x = frame.x(day.h(meal.start))
             # A gel during a workout is told by the workout: it is the one tapped.
-            during = any(w.start <= meal.start <= w.end for w in glucose_day.workouts)
+            during = meal.meal_type is MealType.EXERCISE and any(
+                w.start <= meal.start <= w.end for w in glucose_day.workouts
+            )
             key = None
             if focuses is not None and not during:
                 key = f"s{len(focuses)}"
-                focuses.append(dataclasses.replace(_taken_focus(day, meal, "Gel"), key=key))
-            inner = (f'<circle class="glucose_marker" cx="{_f(x)}" cy="{mid:g}" r="2.6" fill="#fff" '
-                     'stroke="var(--color-sport-deep)" stroke-width="1.3"/>')
+                focuses.append(dataclasses.replace(_taken_focus(day, meal, word), key=key))
+            inner = (f'<circle class="glucose_marker" cx="{_f(x)}" cy="{mid:g}" r="2.6" fill="{fill}" '
+                     f'stroke="{stroke}" stroke-width="1.3"/>')
             if key is not None:
                 inner += f'<circle cx="{_f(x)}" cy="{mid:g}" r="9" fill="transparent"/>'
             parts.append(_target(key, inner))
@@ -418,8 +429,8 @@ class _Pill:
 
 def _lane_items(day: _Day) -> list[_Pill]:
     """Meals with the rapid doses joined to them (study §4.7), what was eaten in
-    the 2 h after a meal in its same pill, rescues, rapid doses with no meal
-    and basal doses."""
+    the 2 h after a meal in its same pill, rapid doses with no meal (or of a
+    take drawn on the strip) and basal doses."""
     glucose_day = day.glucose_day
     drawn = [i for i in glucose_day.injections if not i.awaiting]
     rapid = [i for i in drawn if i.insulin_type is InsulinType.RAPID]
@@ -430,14 +441,15 @@ def _lane_items(day: _Day) -> list[_Pill]:
             by_meal.setdefault(injection.meal.meal_id, []).append(injection)
         else:
             loose.append(injection)
-    day_meals = sorted((m for m in glucose_day.meals if m.meal_type not in _FUEL_TYPES), key=lambda m: m.start)
+    day_meals = sorted((m for m in glucose_day.meals if m.meal_type not in _STRIP_TAKES), key=lambda m: m.start)
     groups: list[list] = []
     for meal in day_meals:
         if groups and (meal.start - groups[-1][0].start).total_seconds() <= _GROUP_HOURS * 3600:
             groups[-1].append(meal)
         else:
             groups.append([meal])
-    known = {m.id for m in glucose_day.meals}
+    # A dose of a take drawn on the strip goes on the lane by itself.
+    known = {m.id for m in day_meals}
     loose += [i for meal_id, doses in by_meal.items() if meal_id not in known for i in doses]
     items = []
     for group in groups:
@@ -447,11 +459,6 @@ def _lane_items(day: _Day) -> list[_Pill]:
         if doses:
             parts.append((_units(doses), _INK, "#fff"))
         items.append(_Pill(day.h(group[0].start), tuple(parts), bool(doses), _meal_focus(day, group, doses)))
-    for meal in glucose_day.meals:
-        if meal.meal_type is MealType.RESCUE:
-            carbs = f"{meal.carbs:.0f}g" if meal.carbs is not None else "rescue"
-            items.append(_Pill(day.h(meal.start), ((carbs, "var(--color-warning)", "#fff"),), False,
-                               _taken_focus(day, meal, "Rescue")))
     for injection in loose:
         items.append(_Pill(day.h(injection.at), ((_units([injection]), _INK, "#fff"),), True, _dose_focus(day, injection)))
     for injection in drawn:

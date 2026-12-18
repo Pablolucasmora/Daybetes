@@ -843,6 +843,7 @@ class DBSchema:
         model VARCHAR(100) NOT NULL, -- ASSISTANT_MODEL when it started; it is audit data, not a setting
         without_meal BOOLEAN NOT NULL DEFAULT FALSE, -- `No meal` in Add to: only drafts of new foods and recipes, never a meal (§8.12)
         hidden_at TIMESTAMPTZ, -- hidden from the list of chats by its owner; NULL = shown. Past chats still show it (frontend §9.11)
+        title VARCHAR(60), -- a few words the model gives it after its first answer (§8.12, "Títulos"); NULL = its first message stands in
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP, -- last message or link to its meal
         CONSTRAINT ck_assistant_conversation_without_meal CHECK (NOT (without_meal AND intake_event_id IS NOT NULL))
@@ -987,7 +988,9 @@ class DBSchema:
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         started_at TIMESTAMPTZ,
         finished_at TIMESTAMPTZ,
-        seen_at TIMESTAMPTZ -- when the page showed its outcome; an unseen one is reopened on coming back
+        seen_at TIMESTAMPTZ, -- when the page showed its outcome; an unseen one is reopened on coming back
+        step VARCHAR(40), -- the last tool it ran, shown while it waits (§8.12, "En vivo"); NULL = no tool yet
+        stop_requested_at TIMESTAMPTZ -- the user pressed Stop (§8.12, "Parar"); the turn ends at its next check
     );
     """
 

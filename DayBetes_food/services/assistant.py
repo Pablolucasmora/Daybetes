@@ -683,8 +683,14 @@ def send_assistant_message(
     event_id: int | None,
     request: AssistantTurnRequest,
     without_meal: bool = False,
+    on_step=None,
+    should_stop=None,
 ) -> AssistantTurnResult:
     """Answer one message of the user: ask the model, run its tools, store everything.
+    `on_step` hears each round's first tool; it stays shown while the model reads
+    its results (§8.12, "En vivo"). `should_stop` is asked before each call to the
+    model and before each round's tools: once it says yes, the answer in flight
+    is dropped and what is stored stays (§8.12, "Parar").
 
     Repeating the same message is a new message: the assistant may add the food
     again, and the user removes it in the cart (§9.6 of code_conventions).
@@ -740,6 +746,9 @@ def send_assistant_message(
     outcome = "end_turn"
 
     for round_index in range(ASSISTANT_MAX_TOOL_ROUNDS + 1):
+        if should_stop is not None and should_stop():
+            outcome = "stopped"
+            break
         try:
             answer = _answer(history + turn.live, ctx.conversation_id, round_index, deadline)
         except ExternalServiceError:
@@ -751,6 +760,9 @@ def send_assistant_message(
             outcome = "failed_after_tools"
             break
         usages.append(answer.usage)
+        if should_stop is not None and should_stop():
+            outcome = "stopped"
+            break
         tool_calls = [block for block in answer.content if block.get("type") == "tool_use"]
         # An answer cut by its token limit may end in a call that never runs: stored,
         # the API would reject the chat from then on (§8.12, "Turno").
@@ -770,6 +782,8 @@ def send_assistant_message(
             break
 
         at_limit = round_index == ASSISTANT_MAX_TOOL_ROUNDS
+        if on_step is not None and not at_limit:
+            on_step(str(tool_calls[0].get("name")))
         results = []
         with connection.transaction():
             # Before the tools: the first add links the conversation to its meal.
@@ -793,6 +807,10 @@ def send_assistant_message(
             outcome = "round_limit"
             break
 
+    if outcome == "stopped" and turn.stored:
+        # The message stays in the chat, without an answer (§8.12, "Parar").
+        with connection.transaction():
+            _store(ctx, turn)
     _log_usage(ctx.conversation_id, usages, outcome)
     turns = conversation_turns(connection, user_id, ctx.conversation_id)
     return AssistantTurnResult(

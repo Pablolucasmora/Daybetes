@@ -174,7 +174,9 @@
   };
 
   window.dbBack = function (fallbackUrl) {
-    window.scrollTo({ top: 0, behavior: "auto" });
+    // Leaving the cart, it sinks from where it is (cart_button.js, §14).
+    var sinks = typeof window.dbCartWillSink === "function" && window.dbCartWillSink();
+    if (!sinks) window.scrollTo({ top: 0, behavior: "auto" });
     if (currentDepth() > 0) {
       window.history.back();
       return;
@@ -247,5 +249,11 @@
   }
 
   document.addEventListener("htmx:beforeSwap", pageToTop);
+
+  // The page drawn by a reload no longer: the next one rises in (input.css).
+  document.addEventListener("htmx:afterSwap", function (event) {
+    var target = event.detail ? event.detail.target : null;
+    if (target && target.id === "main_content") target.removeAttribute("data-first-load");
+  });
   document.addEventListener("htmx:afterSettle", dayStaysAtTop);
 })();

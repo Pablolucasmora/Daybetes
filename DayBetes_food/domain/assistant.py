@@ -201,6 +201,7 @@ class AssistantConversationRead:
     model: str
     created_at: datetime
     without_meal: bool = False  # `No meal`: only drafts, never a meal (§8.12)
+    title: str | None = None  # a few words after its first answer (§8.12, "Títulos")
 
 
 @dataclass(frozen=True)
@@ -222,6 +223,8 @@ class AssistantTurnRead:
     created_at: datetime
     finished_at: datetime | None
     seen_at: datetime | None  # when the page showed its outcome
+    step: str | None = None  # the last tool it ran; None before any
+    stopping: bool = False  # the user pressed Stop; it ends at its next check (§8.12, "Parar")
 
     @property
     def pending(self) -> bool:
@@ -510,6 +513,25 @@ def _draft_nutrients(tool_input: dict, *, ai_estimate: bool = False, strict: boo
     nutrients = NutrientValues(**values)
     validate_nutrient_relations(nutrients)
     return _as_estimate(nutrients, ai_estimate=ai_estimate, strict=strict)
+
+
+def provisional_caffeine_alcohol(nutrients: NutrientValues, tool_input: dict) -> NutrientValues:
+    """Caffeine and alcohol of a food or dish the assistant creates (§8.12, user
+    decision of 2026-12-18): the source's value; else the model's, for one that
+    has some (coffee, cola, beer); else 0. A public database that says nothing of
+    them nearly always means the food has none, so the review form does not open
+    with them empty.
+
+    Raises:
+        ValidationError: the model's value out of its limits.
+    """
+    values = {}
+    for input_name, field_name in _DRAFT_OTHER_NUTRIENTS.items():
+        value = getattr(nutrients, field_name)
+        if value is None:
+            value = check_number(tool_number(tool_input.get(input_name), input_name), field_name, NUTRIENT_LIMITS[field_name])
+        values[field_name] = 0.0 if value is None else value
+    return replace(nutrients, **values)
 
 
 def _as_estimate(nutrients: NutrientValues, *, ai_estimate: bool, strict: bool) -> NutrientValues:
@@ -959,6 +981,54 @@ def is_context_block(block: dict) -> bool:
 
 # Length of the first line of a chat in the list of chats (frontend §9.11).
 CHAT_PREVIEW_LENGTH = 60
+
+
+# What the pending message says while a tool runs (§8.12, "En vivo"); any other
+# tool, or none, is `Thinking`.
+_TOOL_STEPS = {
+    "search_my_foods": "Looking through your foods",
+    "search_reference_foods": "Searching food databases",
+    "find_usual_meals": "Looking at what you usually eat",
+    "search_menu": "Reading the menu",
+    "save_menu": "Saving the menu",
+    "read_guide": "Reading the guide",
+    "show_meal": "Reading the meal",
+    "show_fridge": "Checking the fridge",
+    "store_in_fridge": "Putting it in the fridge",
+    "take_from_fridge": "Taking it from the fridge",
+    "add_food": "Adding to the meal",
+    "add_recipe": "Adding to the meal",
+    "add_estimate": "Adding to the meal",
+    "add_new_food": "Adding to the meal",
+    "add_new_dish": "Adding to the meal",
+    "add_plate": "Updating the meal",
+    "update_meal": "Updating the meal",
+    "update_plate": "Updating the meal",
+    "update_food": "Updating the meal",
+    "update_insulin": "Updating the meal",
+    "propose_removal": "Updating the meal",
+    "draft_new_food": "Preparing the form",
+    "draft_manual_intake": "Preparing the form",
+    "draft_recipe": "Preparing the form",
+}
+
+
+def turn_step_text(step: str | None) -> str:
+    return _TOOL_STEPS.get(step or "", "Thinking")
+
+
+CHAT_TITLE_MAX_LENGTH = 60
+
+
+def parse_chat_title(raw: str | None) -> str | None:
+    """What the small model wrote as a chat's title (§8.12, "Títulos"), on one
+    line, without quotes or a final period; None when nothing usable is left."""
+    text = " ".join((raw or "").split()).strip(" \"'«»“”`*#").rstrip(".").strip()
+    if not text:
+        return None
+    if len(text) > CHAT_TITLE_MAX_LENGTH:
+        text = text[: CHAT_TITLE_MAX_LENGTH - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    return text
 
 
 def chat_preview(content: list | None) -> str:

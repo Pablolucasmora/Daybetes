@@ -630,6 +630,7 @@ def assistant_conversation_read_from_row(row: dict) -> AssistantConversationRead
             model=str(row["model"]),
             created_at=row["created_at"],
             without_meal=bool(row["without_meal"]),
+            title=row.get("title"),
         )
     except (KeyError, ValueError) as exc:
         raise InfrastructureError(f"Invalid assistant conversation row: {exc}") from exc
@@ -673,6 +674,8 @@ def assistant_turn_read_from_row(row: dict) -> AssistantTurnRead:
             created_at=row["created_at"],
             finished_at=row.get("finished_at"),
             seen_at=row.get("seen_at"),
+            step=row.get("step"),
+            stopping=row.get("stop_requested_at") is not None,
         )
     except (KeyError, ValueError) as exc:
         raise InfrastructureError(f"Invalid assistant turn row: {exc}") from exc
