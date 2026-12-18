@@ -28,6 +28,7 @@ from DayBetes_food.components.assistant.assistant_page import (
     PastChatPage,
     PastChatsPage,
     PendingTurnBlock,
+    pending_turn_key,
     PlusRow,
     RemovalRow,
     RepeatSavedCard,

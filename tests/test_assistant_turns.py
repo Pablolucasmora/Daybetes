@@ -156,3 +156,47 @@ def test_the_chat_pill_shows_its_title_over_the_meal():
     plain = to_xml(MealBar(None, [], without_meal=True))
     assert "Tamaños de café" in titled and "No meal" in titled
     assert "Chats. Now: No meal" in plain
+
+
+def _turn_route_client(monkeypatch, turn):
+    """The assistant routes on an app of their own, with the session and the
+    database replaced, to go through the route's real code."""
+    from contextlib import contextmanager
+
+    from fasthtml.common import FastHTML
+    from starlette.testclient import TestClient
+
+    from DayBetes_food.routes import assistant_routes
+
+    @contextmanager
+    def no_connection():
+        yield None
+
+    monkeypatch.setattr(assistant_routes, "get_current_user_id", lambda: 1)
+    monkeypatch.setattr(assistant_routes, "get_connection", no_connection)
+    monkeypatch.setattr(assistant_routes, "get_assistant_turn", lambda c, u, t: turn)
+    monkeypatch.setattr(assistant_routes, "request_assistant_turn_stop", lambda c, u: turn.id)
+    app = FastHTML()
+    assistant_routes.setup_assistant_routes(app.route)
+    return TestClient(app)
+
+
+def test_the_turn_route_answers_a_new_step_and_204_for_the_same(monkeypatch):
+    import dataclasses
+
+    turn = dataclasses.replace(_turn(AssistantTurnStatus.RUNNING), step="search_my_foods")
+    client = _turn_route_client(monkeypatch, turn)
+    headers = {"HX-Request": "true"}
+    changed = client.get("/assistant/turn/9", params={"step": ""}, headers=headers)
+    assert changed.status_code == 200 and "Looking through your foods" in changed.text
+    same = client.get("/assistant/turn/9", params={"step": "search_my_foods"}, headers=headers)
+    assert same.status_code == 204
+
+
+def test_the_stop_route_answers_the_stopping_block(monkeypatch):
+    import dataclasses
+
+    turn = dataclasses.replace(_turn(AssistantTurnStatus.RUNNING), stopping=True)
+    client = _turn_route_client(monkeypatch, turn)
+    response = client.post("/assistant/turn/stop", headers={"HX-Request": "true"})
+    assert response.status_code == 200 and "Stopping" in response.text

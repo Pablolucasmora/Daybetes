@@ -199,6 +199,43 @@
     if (last) last.scrollIntoView({ block: "start", behavior: instant ? "auto" : "smooth" });
   }
 
+  // An answer that arrives is followed down to its end, just above the
+  // composer (§9.11), with an ease of its own: the browser's smooth scroll is
+  // short and abrupt on a long answer. A touch or the wheel takes over at once.
+  var glide = null;
+  function stopGlide() {
+    if (glide) cancelAnimationFrame(glide);
+    glide = null;
+  }
+  ["touchstart", "wheel"].forEach(function (type) {
+    window.addEventListener(type, stopGlide, { passive: true });
+  });
+
+  function scrollToAnswerEnd() {
+    var last = latestTurn(byId("assistant_thread"));
+    if (!last) return;
+    var dock = byId("assistant_composer_dock");
+    var limit = (dock ? dock.getBoundingClientRect().top : window.innerHeight) - 12;
+    var distance = last.getBoundingClientRect().bottom - limit;
+    if (distance <= 1) return;
+    stopGlide();
+    var start = window.scrollY;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      window.scrollTo(0, start + distance);
+      return;
+    }
+    var duration = Math.min(900, Math.max(380, distance * 0.9));
+    var began = null;
+    function step(now) {
+      if (began === null) began = now;
+      var t = Math.min(1, (now - began) / duration);
+      var eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      window.scrollTo(0, start + distance * eased);
+      glide = t < 1 ? requestAnimationFrame(step) : null;
+    }
+    glide = requestAnimationFrame(step);
+  }
+
   // The page previewed beside the current one during a swipe (swipe_nav.js,
   // frontend §13) shows what the real one will once open: its meal's foods
   // folded as they will be (a new page starts folded), and at its last turn,
@@ -654,14 +691,17 @@
     });
   }
   // A message answered in the background (code_conventions.md §8.12): its block
-  // asks every 2 s and is replaced by the answer, or by the failed block.
+  // asks every second and is drawn again with a new step, then replaced by the
+  // answer or the failed block. Each time the view follows it to its end.
   document.addEventListener("htmx:afterRequest", function (event) {
     var elt = event.detail && event.detail.elt;
     if (!elt || !elt.id || elt.id.indexOf("assistant_turn_") !== 0) return;
     if (event.detail.xhr && event.detail.xhr.status === 200) {
       setTimeout(function () {
-        scrollToLatest();
-        arriveNormal();
+        scrollToAnswerEnd();
+        // A new step keeps the thinking face; only the answer turns it normal.
+        var block = byId(elt.id);
+        if (!block || !block.hasAttribute("data-turn-pending")) arriveNormal();
       }, 0);
     }
   });
