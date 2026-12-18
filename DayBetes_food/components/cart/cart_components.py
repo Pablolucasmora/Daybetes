@@ -448,6 +448,14 @@ def _percent(value) -> str:
     return f"{float(value) * 100:.0f} %"
 
 
+# Source field, label, unit and decimals of the rest of the label in `How sure?`.
+_OTHER_NUTRIENTS = (
+    ("calories_100g", "Energy", "kcal", 0),
+    ("caffeine", "Caffeine", "mg", 0),
+    ("alcohol", "Alcohol", "g", 1),
+)
+
+
 def MacrosReliabilityModal(event, portions, metrics, amount_confidence, quality_confidence):
     """`How sure?` of the macros summary (frontend_conventions.md §9.5): what each
     dot is made of (measurement §6.2) and which ingredients lower it.
@@ -485,6 +493,24 @@ def MacrosReliabilityModal(event, portions, metrics, amount_confidence, quality_
                         cls="inline-flex items-center"), cls="py-1.5"),
                 Td(f"{total:.1f} g", cls="py-1.5 text-right tabular-nums font-semibold"),
                 Td(_percent(coverage), cls="py-1.5 text-right tabular-nums text-muted"),
+                cls="border-b border-line-soft last:border-b-0",
+            )
+        )
+
+    # The rest of the label (user decision of 2026-12-18): energy, caffeine and
+    # alcohol, so a coffee or a beer is seen somewhere. No dot: they do not count
+    # in the meal's reliability (measurement §6.2).
+    weight = sum(portion_macro_amount(portion) for portion in portions)
+    other_rows = []
+    for field, label, unit, digits in _OTHER_NUTRIENTS:
+        known = [portion for portion in portions if getattr(portion.source, field, None) is not None]
+        total = sum(portion_macro_amount(portion) * float(getattr(portion.source, field)) / 100.0 for portion in known)
+        share = sum(portion_macro_amount(portion) for portion in known) / weight if weight else 0.0
+        other_rows.append(
+            Tr(
+                Td(label, cls="py-1.5"),
+                Td(f"{total:.{digits}f} {unit}", cls="py-1.5 text-right tabular-nums font-semibold"),
+                Td(_percent(share), cls="py-1.5 text-right tabular-nums text-muted"),
                 cls="border-b border-line-soft last:border-b-0",
             )
         )
@@ -542,6 +568,11 @@ def MacrosReliabilityModal(event, portions, metrics, amount_confidence, quality_
                 cls="w-full text-sm",
             ),
             P("Known in: share of the food, by weight, whose macros include it.", cls="text-xs text-muted"),
+            cls="flex flex-col gap-1",
+        ),
+        Div(
+            P("Other nutrients", cls="web_section_label"),
+            Table(Tbody(*other_rows), cls="w-full text-sm"),
             cls="flex flex-col gap-1",
         ),
         Div(
