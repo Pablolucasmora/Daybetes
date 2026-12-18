@@ -101,9 +101,8 @@ def _cart_button():
         hx_target="#main_content",
         hx_push_url="true",
         # Rises in and is preloaded as the floating button's (static/js/cart_button.js).
+        # Opens at the cart's top, as everywhere else (frontend §5).
         data_cart_open="true",
-        # Lands on the chosen meal's card (static/js/assistant.js, frontend §5).
-        **{"hx-on:click": "dbOpenCartFromAssistant();"},
     )
 
 

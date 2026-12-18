@@ -112,6 +112,9 @@
     var config = detail.requestConfig || {};
     if (!isCartRequest(config) || isPreload(config)) return;
     leftAt = document.getElementById("assistant_thread") ? { url: here(), y: window.scrollY } : null;
+    // Set on the page left: the browser keeps it per history entry, and
+    // decides by the entry it goes back to.
+    setRestoration("manual");
   }
 
   // The page reached from the cart: DiaBot where it was left, any other page
@@ -122,6 +125,18 @@
     var y = back && back.url === url && document.getElementById("assistant_thread") ? back.y : 0;
     window.scrollTo({ top: y, behavior: "auto" });
     if (y) window.requestAnimationFrame(function () { window.scrollTo({ top: y, behavior: "auto" }); });
+  }
+
+  // Going back from the cart, the browser does not put back the scroll of
+  // the page it reaches: it did so at once, over the cart still sinking,
+  // which jumped. Where that page lands is decided here (landBack). Once
+  // landed, the browser's own again.
+  function setRestoration(mode) {
+    if ("scrollRestoration" in window.history) window.history.scrollRestoration = mode;
+  }
+
+  function syncRestoration() {
+    setRestoration(document.querySelector("#main_content #cart_body") ? "manual" : "auto");
   }
 
   // Asked by dbBack (navigation.js): the cart sinks from where it is, so the
@@ -355,14 +370,15 @@
     document.body.addEventListener("htmx:afterRequest", afterRequest);
     document.body.addEventListener("htmx:historyCacheHit", historyHit);
     document.body.addEventListener("htmx:historyCacheMiss", historyMiss);
-    document.body.addEventListener("htmx:afterSwap", function (event) { sync(); afterSwap(event); preloadCart(); });
+    document.body.addEventListener("htmx:afterSwap", function (event) { sync(); afterSwap(event); syncRestoration(); preloadCart(); });
     document.body.addEventListener("dbDataChanged", preloadCart);
     document.body.addEventListener("cartVisibility", function (event) {
       quickHidden = !!(event.detail && event.detail.hidden);
       try { window.localStorage.setItem(HIDDEN_KEY, quickHidden ? "1" : "0"); } catch (_) {}
       sync();
     });
-    document.body.addEventListener("htmx:historyRestore", function () { sync(); preloadCart(); });
+    document.body.addEventListener("htmx:historyRestore", function () { sync(); syncRestoration(); preloadCart(); });
+    syncRestoration();
     preloadCart();
   }
 
