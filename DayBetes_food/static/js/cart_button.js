@@ -97,6 +97,39 @@
     return (isCartRequest(config) && canGrow()) || sinkAt > 0;
   };
 
+  // Where DiaBot was when the cart was opened from it: Back from the cart
+  // brings the chat back there, not to its top nor its last turn (§9.11,
+  // user's request of 2026-12-18). DiaBot keeps no copy in history, so it is
+  // remembered here, as the cart is asked for.
+  var leftAt = null;
+
+  function here() {
+    return window.location.pathname + window.location.search;
+  }
+
+  function rememberLeft(event) {
+    var detail = event.detail || {};
+    var config = detail.requestConfig || {};
+    if (!isCartRequest(config) || isPreload(config)) return;
+    leftAt = document.getElementById("assistant_thread") ? { url: here(), y: window.scrollY } : null;
+  }
+
+  // The page reached from the cart: DiaBot where it was left, any other page
+  // at its top. Again on the next frame, once its meal's foods have folded.
+  function landBack(url) {
+    var back = leftAt;
+    leftAt = null;
+    var y = back && back.url === url && document.getElementById("assistant_thread") ? back.y : 0;
+    window.scrollTo({ top: y, behavior: "auto" });
+    if (y) window.requestAnimationFrame(function () { window.scrollTo({ top: y, behavior: "auto" }); });
+  }
+
+  // Asked by dbBack (navigation.js): the cart sinks from where it is, so the
+  // page is not put at the top first.
+  window.dbCartWillSink = function () {
+    return leavingCart();
+  };
+
   function mark(name, ms) {
     root.setAttribute(name, "");
     window.setTimeout(function () { root.removeAttribute(name); }, ms);
@@ -228,6 +261,7 @@
         { contextElement: detail.historyElt, title: detail.item.title });
       if (window.dbHistory) window.dbHistory.setCurrent(detail.path);
       window.htmx.trigger(document.body, "htmx:historyRestore", detail);
+      landBack(detail.path);
     }, sinkLeft());
   }
 
@@ -246,7 +280,7 @@
           window.location.reload();
           return;
         }
-        window.scrollTo({ top: 0, behavior: "auto" });
+        landBack(url);
       }, sinkLeft());
     });
   }
@@ -313,6 +347,7 @@
     }
     document.body.addEventListener("htmx:afterSwap", keepText);
     sync();
+    document.body.addEventListener("htmx:beforeRequest", rememberLeft);
     document.body.addEventListener("htmx:beforeRequest", growFromMemory);
     document.body.addEventListener("htmx:beforeSend", beforeSend);
     document.body.addEventListener("htmx:beforeSwap", beforeSwap);

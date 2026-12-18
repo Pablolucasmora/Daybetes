@@ -174,7 +174,9 @@
   };
 
   window.dbBack = function (fallbackUrl) {
-    window.scrollTo({ top: 0, behavior: "auto" });
+    // Leaving the cart, it sinks from where it is (cart_button.js, §14).
+    var sinks = typeof window.dbCartWillSink === "function" && window.dbCartWillSink();
+    if (!sinks) window.scrollTo({ top: 0, behavior: "auto" });
     if (currentDepth() > 0) {
       window.history.back();
       return;
