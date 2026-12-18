@@ -67,10 +67,24 @@ def test_what_is_eaten_within_two_hours_shares_the_pill():
     assert "30g" not in texts(markup)
 
 
-def test_rescues_and_gels_are_not_grouped_with_a_meal():
-    markup, _ = svg(day(meals=[meal(1, 12, 30), meal(2, 16, 15, MealType.RESCUE), meal(3, 18, 25, MealType.EXERCISE)]))
-    assert "30g" in texts(markup) and "15g" in texts(markup)
-    assert "25g" not in texts(markup)  # the gel is a ring in the strip, without a label
+def test_rescues_snacks_drinks_and_gels_are_dots_on_the_strip():
+    markup, _ = svg(day(meals=[
+        meal(1, 12, 30),
+        meal(2, 16, 15, MealType.RESCUE),
+        meal(3, 18, 25, MealType.EXERCISE),
+        meal(4, 12.5, 12, MealType.SNACK),
+        meal(5, 20, 8, MealType.DRINK),
+    ]))
+    # Only the main meal keeps a pill; the snack is not folded into it either.
+    assert "30g" in texts(markup)
+    assert not {"15g", "25g", "12g", "42g", "8g"} & set(texts(markup))
+    assert 'fill="var(--color-warning)" stroke="var(--color-warning)"' in markup
+    assert 'fill="var(--color-macro-carbs)" stroke="var(--color-macro-carbs)"' in markup
+
+
+def test_a_dose_of_a_snack_keeps_its_own_pill():
+    markup, _ = svg(day(meals=[meal(4, 16, 20, MealType.SNACK)], injections=[dose(16, 2, meal_id=4)]))
+    assert "2U" in texts(markup)
 
 
 def test_a_dose_without_meal_and_the_basal_have_their_own_pills():
