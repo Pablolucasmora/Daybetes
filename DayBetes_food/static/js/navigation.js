@@ -249,5 +249,11 @@
   }
 
   document.addEventListener("htmx:beforeSwap", pageToTop);
+
+  // The page drawn by a reload no longer: the next one rises in (input.css).
+  document.addEventListener("htmx:afterSwap", function (event) {
+    var target = event.detail ? event.detail.target : null;
+    if (target && target.id === "main_content") target.removeAttribute("data-first-load");
+  });
   document.addEventListener("htmx:afterSettle", dayStaysAtTop);
 })();
