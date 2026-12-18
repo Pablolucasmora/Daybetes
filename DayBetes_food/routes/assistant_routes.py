@@ -37,6 +37,8 @@ from DayBetes_food.components.assistant.assistant_page import (
 from DayBetes_food.components.ui import render_fragment, render_page
 from DayBetes_food.database.connection import get_connection
 from DayBetes_food.database.queries import (
+    request_assistant_turn_stop,
+    conversation_titles_by_event,
     get_assistant_conversation,
     get_assistant_turn,
     get_latest_unseen_assistant_turn,
@@ -165,7 +167,14 @@ def _meal_bar(
     preparation = meal_preparation_choices(connection, user_id, conversation)
     plates = list_intake_plates(connection, user_id, event.id) if event is not None else []
     return MealBar(
-        event, portions, without_meal=without_meal, pending=pending, preparation=preparation, plates=plates, oob=oob
+        event,
+        portions,
+        without_meal=without_meal,
+        pending=pending,
+        preparation=preparation,
+        plates=plates,
+        title=conversation.title if conversation else None,
+        oob=oob,
     )
 
 
@@ -179,6 +188,7 @@ def _chats(connection, user_id: int, current_event_id, current_conversation_id, 
         events,
         carbs,
         list_meal_free_conversations(connection, user_id, _MEAL_FREE_CHATS_READ),
+        titles_by_event=conversation_titles_by_event(connection, user_id, [event.id for event in events]),
         current_event_id=current_event_id,
         current_conversation_id=current_conversation_id,
         oob=oob,
@@ -309,6 +319,23 @@ def setup_assistant_routes(rt):
             mark_seen=tuple(deferred_seen or ()),
         )
         return render_page(request, content, show_cart=False)
+
+    @rt("/assistant/turn/stop")
+    def post(request: Request):
+        """Stop (§8.12, "Parar"): the user's message still being answered ends at
+        its next check, keeping what it did. Answers its block, now `Stopping`;
+        nothing (`204`) if no message is being answered."""
+        if request.headers.get("HX-Request") != "true":
+            return HTMLResponse(status_code=403)
+        user_id = get_current_user_id()
+        if not user_id:
+            return app_error_response(request, AuthenticationError, "Your session has expired.")
+        with get_connection() as connection:
+            turn_id = request_assistant_turn_stop(connection, int(user_id))
+            turn = get_assistant_turn(connection, int(user_id), turn_id) if turn_id else None
+            if turn is None or not turn.pending:
+                return HTMLResponse(status_code=204)
+            return render_fragment(PendingTurnBlock(turn))
 
     @rt("/assistant/turn/{turn_id}/seen")
     def post(request: Request, turn_id: PathId):
@@ -553,7 +580,7 @@ def setup_assistant_routes(rt):
                 # Not the user's or gone: stop polling with an empty block.
                 return HTMLResponse(f'<div id="{assistant_turn_dom_id(turn_id)}"></div>')
             if turn.pending:
-                if (turn.step or "") == step:
+                if pending_turn_key(turn) == step:
                     return HTMLResponse(status_code=204)
                 return render_fragment(PendingTurnBlock(turn))
             mark_assistant_turn_seen(connection, int(user_id), turn.id)

@@ -461,6 +461,7 @@
   // The message shows in the chat as soon as it is sent (§9.11), and the box
   // empties; on a failed send it goes back to the box to send again.
   var sentDraft = null;
+  var sentAt = 0;
 
   function pendingBubble(text, photoCount) {
     var bubble = document.createElement("div");
@@ -501,6 +502,7 @@
     // runs first), so the box can empty now.
     var el = input();
     sentDraft = { text: el ? el.value : "", mentions: mentions.slice() };
+    sentAt = performance.now();
     var thread = byId("assistant_thread");
     if (thread) {
       removePendingBubble();
@@ -562,6 +564,29 @@
     // `detail.elt` is the target of this event, so the form is the one that asked.
     var config = event.detail.requestConfig;
     if (form && config && config.elt === form) removePendingBubble();
+  });
+
+  // The server's copy of the message takes the rise where the provisional
+  // bubble left it, so the server's answer does not cut it short (§9.11); the
+  // thinking row comes in after it.
+  document.addEventListener("htmx:afterSwap", function (event) {
+    var form = byId("assistant_composer");
+    var config = event.detail.requestConfig;
+    if (!form || !config || config.elt !== form) return;
+    var thread = byId("assistant_thread");
+    var block = thread && thread.lastElementChild;
+    if (!block || !/^assistant_turn_/.test(block.id || "")) return;
+    var elapsed = Math.round(performance.now() - sentAt);
+    var bubble = block.firstElementChild;
+    if (bubble) {
+      bubble.classList.add("db_pending_turn");
+      bubble.style.animationDelay = -elapsed + "ms";
+    }
+    Array.prototype.forEach.call(block.children, function (child, index) {
+      if (index === 0) return;
+      child.classList.add("db_answer_in");
+      child.style.animationDelay = Math.max(0, 260 - elapsed) + "ms";
+    });
   });
 
   // The photos travel as repeated `photo` parts of the multipart body.

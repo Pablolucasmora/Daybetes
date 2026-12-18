@@ -2494,18 +2494,23 @@ html.composer-focused #floating_island * {
 /* A message just sent rises into the chat from the composer, with a small
    overshoot (frontend_conventions.md §9.11). */
 @keyframes db-turn-in {
-    from { opacity: 0; transform: translateY(28px) scale(0.94); }
+    from { opacity: 0; transform: translateY(48px) scale(0.9); }
     to { opacity: 1; transform: none; }
 }
+/* While a message is being answered, Stop takes Send's place (§9.11, "Parar"). */
+#assistant_stop { display: none; }
+body:has([data-turn-pending]) #assistant_stop { display: flex; }
+body:has([data-turn-pending]) #assistant_send { display: none; }
+
 /* The answer and each new step of a pending one fade in (§9.11). */
 @keyframes db-answer-in {
-    from { opacity: 0; transform: translateY(6px); }
+    from { opacity: 0; transform: translateY(14px); }
     to { opacity: 1; transform: none; }
 }
 /* DiaBot breathes while it works (§9.11). */
 @keyframes db-avatar-think {
-    0%, 100% { transform: scale(1) rotate(0deg); }
-    50% { transform: scale(1.07) rotate(-4deg); }
+    0%, 100% { transform: translateY(0) scale(1) rotate(0deg); }
+    50% { transform: translateY(-3px) scale(1.12) rotate(-6deg); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -2514,14 +2519,14 @@ html.composer-focused #floating_island * {
     }
     .db_pending_turn {
         transform-origin: bottom right;
-        animation: db-turn-in 320ms cubic-bezier(0.34, 1.4, 0.64, 1);
+        animation: db-turn-in 420ms cubic-bezier(0.34, 1.4, 0.64, 1) backwards;
     }
     .db_answer_in,
     .assistant_step {
-        animation: db-answer-in 260ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+        animation: db-answer-in 380ms cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
     }
     .db_avatar[data-avatar="thinking"] {
-        animation: db-avatar-think 1.6s ease-in-out infinite;
+        animation: db-avatar-think 1.2s ease-in-out infinite;
     }
     /* Send shows up as there is something to send, and gives under the finger. */
     #assistant_send {

@@ -126,3 +126,33 @@ def test_a_chat_is_named_once_after_its_first_answer(monkeypatch):
     monkeypatch.setattr(assistant_turns, "create_title", fail)
     assistant_turns._name_chat(None, 1, result, 12)
     assert not saved
+
+
+def test_a_stopping_turn_says_so_and_polls_for_its_end():
+    import dataclasses
+
+    from DayBetes_food.components.assistant.assistant_page import pending_turn_key
+
+    turn = dataclasses.replace(_turn(AssistantTurnStatus.RUNNING), step="add_food", stopping=True)
+    html = to_xml(PendingTurnBlock(turn))
+    assert "Stopping" in html and "db_typing_dot" not in html
+    assert 'data-turn-pending="true"' in html
+    assert pending_turn_key(turn) == "stopping:add_food"
+
+
+def test_a_message_without_an_answer_is_marked_stopped():
+    from DayBetes_food.components.assistant.assistant_page import TurnBlock
+    from DayBetes_food.domain.assistant import TurnView
+
+    stopped = to_xml(TurnBlock(TurnView("dos huevos", 0, [], [], [], []), 4))
+    answered = to_xml(TurnBlock(TurnView("dos huevos", 0, ["Añadido."], [], [], []), 4))
+    assert "Stopped" in stopped and "Stopped" not in answered
+
+
+def test_the_chat_pill_shows_its_title_over_the_meal():
+    from DayBetes_food.components.assistant.assistant_page import MealBar
+
+    titled = to_xml(MealBar(None, [], without_meal=True, title="Tamaños de café"))
+    plain = to_xml(MealBar(None, [], without_meal=True))
+    assert "Tamaños de café" in titled and "No meal" in titled
+    assert "Chats. Now: No meal" in plain

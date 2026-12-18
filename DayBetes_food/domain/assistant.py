@@ -201,6 +201,7 @@ class AssistantConversationRead:
     model: str
     created_at: datetime
     without_meal: bool = False  # `No meal`: only drafts, never a meal (§8.12)
+    title: str | None = None  # a few words after its first answer (§8.12, "Títulos")
 
 
 @dataclass(frozen=True)
@@ -222,7 +223,8 @@ class AssistantTurnRead:
     created_at: datetime
     finished_at: datetime | None
     seen_at: datetime | None  # when the page showed its outcome
-    step: str | None = None  # the tool it is running; None while the model thinks
+    step: str | None = None  # the last tool it ran; None before any
+    stopping: bool = False  # the user pressed Stop; it ends at its next check (§8.12, "Parar")
 
     @property
     def pending(self) -> bool:

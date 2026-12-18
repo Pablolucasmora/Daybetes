@@ -38,7 +38,7 @@ from DayBetes_food.domain.constants import (
 )
 from DayBetes_food.errors import ConflictError, NotFoundError
 
-_CONVERSATION_COLUMNS = "c.id, c.users_id, c.intake_event_id, c.model, c.without_meal, c.created_at"
+_CONVERSATION_COLUMNS = "c.id, c.users_id, c.intake_event_id, c.model, c.without_meal, c.created_at, c.title"
 # A meal the conversation may write to: planned and of the same user.
 _OWN_PLANNED_EVENT = """
     EXISTS (
@@ -466,7 +466,7 @@ def insert_assistant_photos(
 _TURN_COLUMNS = """
     t.id, t.users_id, t.conversation_id, t.intake_event_id, t.meal_created, t.status,
     t.user_text, t.photo_count, t.notices, t.error_message,
-    t.created_at, t.finished_at, t.seen_at, t.step
+    t.created_at, t.finished_at, t.seen_at, t.step, t.stop_requested_at
 """
 
 
@@ -570,6 +570,40 @@ def start_assistant_turn(connection, user_id: int, turn_id: int, *, commit: bool
         commit=commit,
     )
     return row is not None
+
+
+def request_assistant_turn_stop(connection, user_id: int, *, commit: bool = True) -> int | None:
+    """Stop the user's message still being answered (§8.12, "Parar"): its id, or
+    None if none is. The turn's thread sees it at its next check and ends there."""
+    row = _execute_query(
+        connection,
+        """
+        UPDATE assistant_turn t SET stop_requested_at = COALESCE(t.stop_requested_at, NOW())
+        WHERE t.users_id = %(user_id)s AND t.status IN (%(queued)s, %(running)s)
+        RETURNING t.id;
+        """,
+        {
+            "user_id": user_id,
+            "queued": AssistantTurnStatus.QUEUED.value,
+            "running": AssistantTurnStatus.RUNNING.value,
+        },
+        commit=commit,
+    )
+    return int(row["id"]) if row else None
+
+
+def assistant_turn_stop_requested(connection, user_id: int, turn_id: int) -> bool:
+    """Whether the user pressed Stop on this turn (§8.12, "Parar")."""
+    rows = _execute_query_many(
+        connection,
+        """
+        SELECT 1 FROM assistant_turn t
+        WHERE t.id = %(turn_id)s AND t.users_id = %(user_id)s AND t.stop_requested_at IS NOT NULL;
+        """,
+        {"turn_id": turn_id, "user_id": user_id},
+        commit=False,
+    )
+    return bool(rows)
 
 
 def set_assistant_turn_step(connection, user_id: int, turn_id: int, step: str | None, *, commit: bool = True) -> None:
@@ -709,3 +743,22 @@ def conversation_needs_title(connection, user_id: int, conversation_id: int) -> 
         commit=False,
     )
     return bool(rows)
+
+
+def conversation_titles_by_event(connection, user_id: int, event_ids: list[int]) -> dict[int, str]:
+    """The title of each meal's chat for the list of chats (§8.12, "Títulos"):
+    of its latest conversation, the one `get_latest_assistant_conversation` opens."""
+    if not event_ids:
+        return {}
+    rows = _execute_query_many(
+        connection,
+        """
+        SELECT DISTINCT ON (c.intake_event_id) c.intake_event_id, c.title
+        FROM assistant_conversation c
+        WHERE c.users_id = %(user_id)s AND c.intake_event_id = ANY(%(event_ids)s)
+        ORDER BY c.intake_event_id, c.id DESC;
+        """,
+        {"user_id": user_id, "event_ids": list(event_ids)},
+        commit=False,
+    )
+    return {int(row["intake_event_id"]): str(row["title"]) for row in rows if row["title"]}

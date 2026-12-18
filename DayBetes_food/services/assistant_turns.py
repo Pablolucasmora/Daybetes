@@ -23,6 +23,7 @@ from DayBetes_food.database.queries import (
     fail_interrupted_assistant_turns,
     finish_assistant_turn,
     set_assistant_turn_step,
+    assistant_turn_stop_requested,
     set_conversation_title,
     start_assistant_turn,
 )
@@ -110,6 +111,7 @@ def _answer_turn(
                     request=request,
                     without_meal=without_meal,
                     on_step=lambda step: _show_step(user_id, turn_id, step),
+                    should_stop=lambda: _stop_requested(user_id, turn_id),
                 )
             except (NotFoundError, ConflictError):
                 connection.rollback()
@@ -125,6 +127,8 @@ def _answer_turn(
                 )
                 fail_assistant_turn(connection, user_id, turn_id, TURN_UNAVAILABLE)
                 return
+            # Named before the turn is done, so the answer's bar already shows it.
+            _name_chat(connection, user_id, result, turn_id)
             finish_assistant_turn(
                 connection,
                 user_id,
@@ -134,7 +138,6 @@ def _answer_turn(
                 meal_created=result.meal_created,
                 notices=list(result.notices),
             )
-            _name_chat(connection, user_id, result, turn_id)
     except Exception:
         logger.exception("Assistant turn failed", extra={"assistant_turn_id": turn_id})
         try:
@@ -142,6 +145,17 @@ def _answer_turn(
                 fail_assistant_turn(connection, user_id, turn_id, TURN_FAILED)
         except Exception:
             logger.exception("Could not mark the assistant turn as failed", extra={"assistant_turn_id": turn_id})
+
+
+def _stop_requested(user_id: int, turn_id: int) -> bool:
+    """On a connection of its own, like the step: the turn's may be mid-transaction.
+    A failed read goes on with the answer."""
+    try:
+        with get_connection() as connection:
+            return assistant_turn_stop_requested(connection, user_id, turn_id)
+    except Exception:
+        logger.warning("Could not read the assistant's stop", exc_info=True, extra={"assistant_turn_id": turn_id})
+        return False
 
 
 def _show_step(user_id: int, turn_id: int, step: str | None) -> None:
@@ -156,25 +170,28 @@ def _show_step(user_id: int, turn_id: int, step: str | None) -> None:
 
 
 def _name_chat(connection, user_id: int, result, turn_id: int) -> None:
-    """Its title, after the answer of a chat that has none (§8.12, "Títulos"): the
-    answer is already stored and shown, so a failure here only leaves the first
-    message as its name. Photos alone say nothing to name it by: it waits."""
+    """Its title, after the first answer of a chat that has none (§8.12, "Títulos").
+    It runs before the turn is marked done, so the answer waits for it (5 s at
+    most); the answer is already stored, so any failure here only leaves the
+    first message as its name. Photos alone say nothing to name it by: it waits."""
     turn = result.turn
     if turn is None or not turn.user_text.strip():
         return
-    if not conversation_needs_title(connection, user_id, result.conversation_id):
-        return
     try:
+        if not conversation_needs_title(connection, user_id, result.conversation_id):
+            return
         title = parse_chat_title(create_title(turn.user_text, " ".join(turn.replies)))
+        if title:
+            set_conversation_title(connection, user_id, result.conversation_id, title)
     except ExternalServiceError as error:
         logger.warning(
             "Chat title failed",
             exc_info=error,
             extra={"error_code": error.code, "reason": str(error), "assistant_turn_id": turn_id},
         )
-        return
-    if title:
-        set_conversation_title(connection, user_id, result.conversation_id, title)
+    except Exception:
+        connection.rollback()
+        logger.exception("Chat title failed", extra={"assistant_turn_id": turn_id})
 
 
 def fail_interrupted_turns() -> None:

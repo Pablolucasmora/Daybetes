@@ -94,7 +94,7 @@ _TITLE_SYSTEM = (
     "words in the language of the chat, no quotes, no final period, what the chat is "
     "about (the food, the meal or the question), never the user's name."
 )
-_TITLE_TIMEOUT_SECONDS = 15
+_TITLE_TIMEOUT_SECONDS = 5  # the answer waits for it (§8.12, "Títulos")
 
 
 def create_title(first_message: str, first_answer: str) -> str:

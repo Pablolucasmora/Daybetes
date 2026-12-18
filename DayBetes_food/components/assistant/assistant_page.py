@@ -69,6 +69,7 @@ _ENTRY_TYPE_LABELS = {
     FoodEntryType.RECIPE: "Recipe",
 }
 
+_STOP_ICON = NotStr('<svg viewBox="0 0 20 20" aria-hidden="true" class="h-3.5 w-3.5"><rect x="4" y="4" width="12" height="12" rx="2.5" fill="currentColor"/></svg>')
 _SEND_ICON = NotStr(
     '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" '
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="h-4 w-4">'
@@ -347,12 +348,15 @@ def MealBar(
     pending: frozenset = frozenset(),
     preparation: dict | None = None,
     plates: list | None = None,
+    title: str | None = None,
     oob: bool = False,
 ):
     """The fixed bar (§9.11): Back, the pill of the chat, which opens the list of
     chats, the meal's carbs and the cart; under it the meal's foods. `event` None:
-    a new meal, or a chat without a meal. It carries the meal the composer sends."""
+    a new meal, or a chat without a meal. It carries the meal the composer sends.
+    With its `title` (§8.12, "Títulos"), the pill says it over the meal."""
     carbs = _total_text(portions) if event is not None else None
+    meal = _chat_label(event, without_meal)
     return Div(
         Div(
             Button(
@@ -362,15 +366,22 @@ def MealBar(
                 onclick=back_js("/menu"),
             ),
             Button(
-                Span(_chat_label(event, without_meal), cls="truncate"),
+                Span(
+                    Span(title, cls="truncate leading-tight"),
+                    Span(meal, cls="truncate text-[11px] font-medium text-muted leading-tight"),
+                    cls="min-w-0 flex flex-col items-start",
+                )
+                if title
+                else Span(meal, cls="truncate"),
                 Span("▾", aria_hidden="true", cls="text-xs text-muted"),
                 type="button",
-                aria_label=f"Chats. Now: {_chat_label(event, without_meal)}",
+                aria_label=f"Chats. Now: {title + ', ' if title else ''}{meal}",
                 onclick=open_modal_js(CHATS_MODAL_ID),
                 cls="""
                     min-w-0 max-w-[60%] flex items-center gap-1.5 cursor-pointer
-                    rounded-full bg-control border border-line px-3 py-1.5 text-sm font-semibold text-gray-900
-                """,
+                    bg-control border border-line px-3 text-sm font-semibold text-gray-900
+                """
+                + (" rounded-2xl py-1" if title else " rounded-full py-1.5"),
             ),
             Div(
                 Span(carbs, title="Carbs, with the margin of what is estimated", cls="text-base font-bold text-gray-900 tabular-nums")
@@ -394,9 +405,16 @@ def MealBar(
     )
 
 
-def _chat_link(label, url: str, *, meta: str = "", current: bool = False):
+def _chat_link(label, url: str, *, meta: str = "", current: bool = False, title: str | None = None):
+    """A row of the list of chats; a meal's chat with a `title` says it under the meal."""
     return A(
-        Span(label, cls="flex-1 min-w-0 truncate text-sm font-semibold text-gray-900"),
+        Span(
+            Span(label, cls="truncate text-sm font-semibold text-gray-900"),
+            Span(title, cls="truncate text-xs text-muted"),
+            cls="flex-1 min-w-0 flex flex-col",
+        )
+        if title
+        else Span(label, cls="flex-1 min-w-0 truncate text-sm font-semibold text-gray-900"),
         Span(meta, cls="shrink-0 text-xs text-muted") if meta else None,
         href=url,
         hx_get=url,
@@ -462,6 +480,7 @@ def ChatsModal(
     carbs_by_event: dict,
     meal_free_chats: list,
     *,
+    titles_by_event: dict | None = None,
     current_event_id: int | None,
     current_conversation_id: int | None,
     oob: bool = False,
@@ -474,6 +493,7 @@ def ChatsModal(
             f"/assistant?{urlencode({'intake_event_id': event.id})}",
             meta=_carbs_text(carbs_by_event.get(event.id, 0.0)),
             current=event.id == current_event_id,
+            title=(titles_by_event or {}).get(event.id),
         )
         for event in events
     ]
@@ -1016,6 +1036,8 @@ def TurnBlock(
     ]
     return Div(
         _user_bubble(turn),
+        # A message stopped before its answer says so under it (§8.12, "Parar").
+        P("Stopped", cls="self-end text-xs text-muted -mt-1 pr-1") if not turn.replies else None,
         _bot_row(*bot) if any(bot) else None,
         _quick_replies(turn.quick_replies) if latest and not read_only and turn.quick_replies else None,
         # Scrolled to below the fixed top bar, not under it.
@@ -1038,6 +1060,12 @@ def assistant_turn_dom_id(turn_id: int) -> str:
     return f"assistant_turn_{turn_id}"
 
 
+def pending_turn_key(turn: AssistantTurnRead) -> str:
+    """What a waiting block shows, sent back by its polling: the block is drawn
+    again only when this changes (§8.12, "En vivo", "Parar")."""
+    return ("stopping:" if turn.stopping else "") + (turn.step or "")
+
+
 def PendingTurnBlock(turn: AssistantTurnRead):
     """A message the assistant is answering in the background (code_conventions.md
     §8.12): what the user sent and what the assistant is doing (`Thinking`,
@@ -1047,10 +1075,13 @@ def PendingTurnBlock(turn: AssistantTurnRead):
     return Div(
         _user_bubble(turn),
         Div(
-            _avatar("thinking"),
+            _avatar("normal" if turn.stopping else "thinking"),
             Div(
-                Span(turn_step_text(turn.step), cls="assistant_step text-sm text-gray-500"),
-                _typing_dots(),
+                Span(
+                    "Stopping" if turn.stopping else turn_step_text(turn.step),
+                    cls="assistant_step text-sm text-gray-500",
+                ),
+                None if turn.stopping else _typing_dots(),
                 cls="flex items-end gap-1.5 web_container rounded-2xl rounded-bl-md px-3 py-2",
             ),
             role="status",
@@ -1058,7 +1089,9 @@ def PendingTurnBlock(turn: AssistantTurnRead):
         ),
         id=assistant_turn_dom_id(turn.id),
         hx_get=f"/assistant/turn/{turn.id}",
-        hx_vals=json.dumps({"step": turn.step or ""}),
+        hx_vals=json.dumps({"step": pending_turn_key(turn)}),
+        # The composer's Send becomes Stop while it is here (static/css/input.css).
+        data_turn_pending="true",
         hx_trigger="every 1s",
         hx_swap="outerHTML",
         data_skip_page_loading="true",
@@ -1258,6 +1291,23 @@ def _composer():
                 cls="""
                     web_button web_button_primary shrink-0 h-9 w-9 rounded-full
                     flex items-center justify-center disabled:opacity-40
+                """,
+            ),
+            # In Send's place while a message is being answered (§9.11, "Parar"):
+            # static/css/input.css swaps them while the thread has a waiting block.
+            Button(
+                _STOP_ICON,
+                type="button",
+                id="assistant_stop",
+                aria_label="Stop",
+                hx_post="/assistant/turn/stop",
+                hx_target="[data-turn-pending]",
+                hx_swap="outerHTML",
+                hx_disabled_elt="this",
+                data_skip_page_loading="true",
+                cls="""
+                    web_button web_button_primary shrink-0 h-9 w-9 rounded-full
+                    items-center justify-center
                 """,
             ),
             cls="flex items-end gap-2",

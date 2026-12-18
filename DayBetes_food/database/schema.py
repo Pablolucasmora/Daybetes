@@ -989,7 +989,8 @@ class DBSchema:
         started_at TIMESTAMPTZ,
         finished_at TIMESTAMPTZ,
         seen_at TIMESTAMPTZ, -- when the page showed its outcome; an unseen one is reopened on coming back
-        step VARCHAR(40) -- the tool it is running now, shown while it waits (§8.12, "En vivo"); NULL = the model is thinking
+        step VARCHAR(40), -- the last tool it ran, shown while it waits (§8.12, "En vivo"); NULL = no tool yet
+        stop_requested_at TIMESTAMPTZ -- the user pressed Stop (§8.12, "Parar"); the turn ends at its next check
     );
     """
 

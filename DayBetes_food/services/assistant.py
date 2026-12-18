@@ -684,10 +684,13 @@ def send_assistant_message(
     request: AssistantTurnRequest,
     without_meal: bool = False,
     on_step=None,
+    should_stop=None,
 ) -> AssistantTurnResult:
     """Answer one message of the user: ask the model, run its tools, store everything.
-    `on_step` hears each round's first tool, and None when the model thinks again
-    (§8.12, "En vivo").
+    `on_step` hears each round's first tool; it stays shown while the model reads
+    its results (§8.12, "En vivo"). `should_stop` is asked before each call to the
+    model and before each round's tools: once it says yes, the answer in flight
+    is dropped and what is stored stays (§8.12, "Parar").
 
     Repeating the same message is a new message: the assistant may add the food
     again, and the user removes it in the cart (§9.6 of code_conventions).
@@ -743,6 +746,9 @@ def send_assistant_message(
     outcome = "end_turn"
 
     for round_index in range(ASSISTANT_MAX_TOOL_ROUNDS + 1):
+        if should_stop is not None and should_stop():
+            outcome = "stopped"
+            break
         try:
             answer = _answer(history + turn.live, ctx.conversation_id, round_index, deadline)
         except ExternalServiceError:
@@ -754,6 +760,9 @@ def send_assistant_message(
             outcome = "failed_after_tools"
             break
         usages.append(answer.usage)
+        if should_stop is not None and should_stop():
+            outcome = "stopped"
+            break
         tool_calls = [block for block in answer.content if block.get("type") == "tool_use"]
         # An answer cut by its token limit may end in a call that never runs: stored,
         # the API would reject the chat from then on (§8.12, "Turno").
@@ -797,9 +806,11 @@ def send_assistant_message(
             notices.append(NOTICE_ROUND_LIMIT)
             outcome = "round_limit"
             break
-        if on_step is not None:
-            on_step(None)
 
+    if outcome == "stopped" and turn.stored:
+        # The message stays in the chat, without an answer (§8.12, "Parar").
+        with connection.transaction():
+            _store(ctx, turn)
     _log_usage(ctx.conversation_id, usages, outcome)
     turns = conversation_turns(connection, user_id, ctx.conversation_id)
     return AssistantTurnResult(

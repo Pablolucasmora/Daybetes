@@ -36,6 +36,7 @@ def _ensure_assistant_schema(cursor):
     _add_column_once(cursor, "assistant_conversation", "hidden_at", "TIMESTAMPTZ")
     # What a turn is doing now (2026-12-18, §8.12 "En vivo").
     _add_column_once(cursor, "assistant_turn", "step", "VARCHAR(40)")
+    _add_column_once(cursor, "assistant_turn", "stop_requested_at", "TIMESTAMPTZ")
     # Its title (2026-12-18, §8.12 "Títulos").
     _add_column_once(cursor, "assistant_conversation", "title", "VARCHAR(60)")
     # The latest conversation of a meal (§8.12: one conversation per meal).
