@@ -180,7 +180,8 @@ GUIDE_TOPICS: dict[str, GuideTopic] = {
             intro="How much of each plate you ate, when you confirm the meal.",
             values=(
                 GuideValue("Empty", "You ate all of it."),
-                GuideValue("%", "The part of the plate you ate."),
+                GuideValue("%", "The part of the plate you ate. More than 100 if you repeated."),
+                GuideValue("Whole meal", "Sets the same % in every plate."),
                 GuideValue("g", "The grams you ate, out of the plate's total."),
                 GuideValue(
                     "Weighed",

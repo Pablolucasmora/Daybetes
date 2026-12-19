@@ -14,7 +14,7 @@ from DayBetes_food.database.queries.crud import (
     _execute_query_many,
 )
 from DayBetes_food.domain.constants import FractionMethod
-from DayBetes_food.domain.intake_plate import IntakePlateCreate, IntakePlateRead
+from DayBetes_food.domain.intake_plate import MAX_EATEN_FRACTION, IntakePlateCreate, IntakePlateRead
 from DayBetes_food.errors import ConflictError, InfrastructureError, NotFoundError, ValidationError
 
 # Read columns of the table. Explicit list, never `SELECT *` (§3.2): adding a
@@ -329,15 +329,16 @@ def set_intake_plate_eaten_fraction(
     *,
     commit: bool = True,
 ) -> None:
-    """Store what was eaten of a plate, in (0, 1], and how that was obtained, when
-    its meal is confirmed (study_conventions.md §6.3). `method` is None for a plate
+    """Store what was eaten of a plate, in (0, MAX_EATEN_FRACTION], and how that was
+    obtained, when its meal is confirmed (study_conventions.md §6.3): more than 1 is
+    a dish repeated (measurement_conventions.md §4.4). `method` is None for a plate
     eaten whole. Ownership is checked in the SQL (§5.3).
 
     Raises:
-        ValidationError: fraction out of (0, 1].
+        ValidationError: fraction out of (0, MAX_EATEN_FRACTION].
         NotFoundError: the plate does not exist or is not the user's.
     """
-    if not (0.0 < fraction <= 1.0):
+    if not (0.0 < fraction <= MAX_EATEN_FRACTION):
         raise ValidationError("invalid_fraction")
     row = _execute_query(
         connection,

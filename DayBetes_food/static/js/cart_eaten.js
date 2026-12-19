@@ -64,7 +64,41 @@
     });
   }
 
+  function plateInputs(form) {
+    return Array.from(form.querySelectorAll('[name^="ingested_value_"]'));
+  }
+
+  function unitOf(form, input, value) {
+    var name = input.name.replace("ingested_value_", "ingested_unit_");
+    return form.querySelector('[name="' + name + '"][value="' + value + '"]');
+  }
+
+  // `Whole meal`: the same share, in %, in every plate.
+  function fillPlates(allInput) {
+    plateInputs(allInput.form).forEach(function (input) {
+      input.value = allInput.value;
+      var percent = unitOf(allInput.form, input, "%");
+      if (percent) percent.checked = true;
+    });
+  }
+
+  // It shows the share of the plates when it is the same in all of them.
+  function syncWhole(allInput) {
+    if (allInput === document.activeElement) return;
+    var form = allInput.form;
+    var inputs = plateInputs(form);
+    var first = inputs.length ? inputs[0].value.trim() : "";
+    var same = inputs.every(function (input) {
+      var text = input.value.trim();
+      var percent = unitOf(form, input, "%");
+      return text === first && (text === "" || (percent && percent.checked));
+    });
+    allInput.value = same ? first : "";
+    allInput.placeholder = same ? "All of it" : "Varies by plate";
+  }
+
   function updateAll() {
+    document.querySelectorAll("[data-eaten-all]").forEach(syncWhole);
     document.querySelectorAll("[data-eaten-summary]").forEach(update);
   }
 
@@ -72,6 +106,13 @@
     return el && el.name && /^ingested_(value|unit)_/.test(el.name);
   }
 
+  // Captured, so the plates are filled before the form saves its draft on this
+  // same event (static/js/form_drafts.js).
+  document.addEventListener("input", function (event) {
+    if (!event.target.matches || !event.target.matches("[data-eaten-all]")) return;
+    fillPlates(event.target);
+    updateAll();
+  }, true);
   document.addEventListener("input", function (event) {
     if (isEatenField(event.target)) updateAll();
   });
