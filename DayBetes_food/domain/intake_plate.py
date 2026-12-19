@@ -102,7 +102,7 @@ class IntakePlateRead:
     updated_at: datetime
     # When the plate was finished; None = not recorded (study §6.3).
     ended_at: datetime | None = None
-    # Share eaten, (0, 1], stored at confirm; None = not recorded (study §6.3).
+    # Share eaten, (0, MAX_EATEN_FRACTION], stored at confirm; None = not recorded (study §6.3).
     eaten_fraction: float | None = None
     # How that fraction was obtained; None = eaten whole or not recorded (study §6.3).
     eaten_fraction_method: FractionMethod | None = None

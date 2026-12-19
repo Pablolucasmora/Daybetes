@@ -2,10 +2,17 @@
 (frontend_conventions.md §7.14)."""
 
 import json
+import re
 from types import SimpleNamespace
 
+import pytest
+from fasthtml.common import to_xml
+
 from DayBetes_food.components.cart.cart_components import MacrosSummary, _eaten_plate_totals
-from DayBetes_food.domain.constants import AmountMethod, PortionOrigin
+from DayBetes_food.components.cart.cart_leftovers import LeftoversForm
+from DayBetes_food.domain.constants import AmountInputUnit, AmountMethod, FractionMethod, PortionOrigin
+from DayBetes_food.domain.intake_plate import MAX_EATEN_FRACTION, PlateEaten, parse_eaten_method
+from DayBetes_food.errors import ValidationError
 
 
 def _portion(plate_id, amount, carbs_100g, calories_100g=100.0):
@@ -81,3 +88,28 @@ def test_how_sure_opens_the_detail_of_each_macro():
     assert "Known in" in html and "Published macros" in html and "Rice" in html
     # Kitchen scale and unknown macros source: 5 % plus 15 %.
     assert "± 20 %" in html
+
+
+@pytest.mark.parametrize("method, sent", [(None, ""), (FractionMethod.WEIGHED, "weighed")])
+def test_the_leftovers_form_carries_how_the_share_was_obtained(method, sent):
+    """An unmarked `Weighed` is None: the pop-up sends it empty, and the final
+    confirm reads it back as None."""
+    eaten = PlateEaten(plate_id=3, value=70.0, unit=AmountInputUnit.PERCENT, method=method)
+    html = to_xml(LeftoversForm(7, [eaten], [(3, "Rice", 0.7, [_portion(3, 100, 20)])]))
+
+    field = re.search(r'<input[^>]*name="eaten_method_3"[^>]*>', html).group()
+    value = re.search(r'value="([^"]*)"', field)
+    assert (value.group(1) if value else "") == sent
+    assert parse_eaten_method(sent) is method
+
+
+def test_a_repeated_plate_can_be_stored(monkeypatch):
+    """Up to MAX_EATEN_FRACTION (measurement §4.4): the query had kept the old limit."""
+    from DayBetes_food.database.queries import intake_plate as queries
+
+    sent = []
+    monkeypatch.setattr(queries, "_execute_query", lambda c, q, params, commit: sent.append(params) or {"id": 3})
+    queries.set_intake_plate_eaten_fraction(None, 1, 3, 1.5)
+    assert sent[0]["fraction"] == 1.5
+    with pytest.raises(ValidationError):
+        queries.set_intake_plate_eaten_fraction(None, 1, 3, MAX_EATEN_FRACTION + 0.1)

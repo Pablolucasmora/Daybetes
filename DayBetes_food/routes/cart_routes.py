@@ -1703,8 +1703,8 @@ def setup_cart_routes(rt):
         `plate_id` list, `ingested_value_<plate_id>` and `ingested_unit_<plate_id>`. An empty value is the
         whole plate; `%` is a percentage and `g` a mass against the plate's live
         total. There are no other units: any other value is a 422, never grams by
-        default (finding 47). The fraction must end up in (0, 1] (decision
-        2026-09-22); out of range is a 422.
+        default (finding 47). The fraction must end up in
+        (0, MAX_EATEN_FRACTION] (decision 2026-12-13); out of range is a 422.
 
         If a plate was not eaten whole and the form does not say
         `leftovers_reviewed=true`, nothing is written: the answer is the leftovers

@@ -161,8 +161,7 @@
   } else {
     bindAll(document);
   }
-  document.body.addEventListener("htmx:afterSwap", function (event) {
-    var target = event && event.detail ? event.detail.target : null;
-    bindAll(target || document);
-  });
+  // The whole page: with an outerHTML swap `detail.target` is the element that was
+  // replaced, so the new form would never be found in it. A bound form is skipped.
+  document.body.addEventListener("htmx:afterSwap", function () { bindAll(document); });
 })();
