@@ -2215,18 +2215,44 @@ def _EatenRow(plate_id: int, label: str, with_help: bool = False, weighed: bool 
     )
 
 
+def _EatenAllRow(event_id: int):
+    """What was eaten of the whole meal, in %: it writes the same share in every
+    plate (static/js/cart_eaten.js). It has no name, so it is neither sent nor kept
+    in the draft: the plates are the data, and it shows their share when it is the
+    same in all of them (frontend_conventions.md §7.14)."""
+    field_id = f"eaten_all_{event_id}"
+    return Div(
+        Label("Eaten · Whole meal", cls="text-[15px] font-semibold text-ink shrink-0", **{"for": field_id}),
+        GuideHelpButton("eaten", "Eaten"),
+        Input(
+            type="text",
+            id=field_id,
+            name="",  # FastHTML would name it after its id
+            inputmode="decimal",
+            autocomplete="off",
+            placeholder="All of it",
+            data_eaten_all="",
+            cls=f"{_QUIET_NUMBER_CLS} flex-1 min-w-0 text-lg",
+        ),
+        Span("%", cls="text-sm text-muted shrink-0"),
+        cls="flex items-center gap-2",
+    )
+
+
 def ConfirmSection(event, eaten_plates: list[tuple[int, str]], prefs=SHOW_ALL):
     """What was eaten of each plate with ingredients, `(plate_id, shown name)`, and
-    the button. With one plate it reads just `Eaten`. A plate not eaten whole opens
+    the button. With one plate it reads just `Eaten`; with several, a first row
+    sets the same share in all of them. A plate not eaten whole opens
     the leftovers pop-up before confirming (frontend_conventions.md §7.14). What is
     typed is a draft kept in this browser until the meal is confirmed."""
     single = len(eaten_plates) == 1
     return Form(
+        None if single else _EatenAllRow(event.id),
         *[
             _EatenRow(
                 plate_id,
                 "Eaten" if single else f"Eaten · {label}",
-                with_help=index == 0,
+                with_help=single and index == 0,
                 weighed=prefs.shows(LoggingField.AMOUNT_METHOD),
             )
             for index, (plate_id, label) in enumerate(eaten_plates)

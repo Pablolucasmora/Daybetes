@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from fasthtml.common import to_xml
 
-from DayBetes_food.components.cart.cart_components import MacrosSummary, _eaten_plate_totals
+from DayBetes_food.components.cart.cart_components import ConfirmSection, MacrosSummary, _eaten_plate_totals
 from DayBetes_food.components.cart.cart_leftovers import LeftoversForm
 from DayBetes_food.domain.constants import AmountInputUnit, AmountMethod, FractionMethod, PortionOrigin
 from DayBetes_food.domain.intake_plate import MAX_EATEN_FRACTION, PlateEaten, parse_eaten_method
@@ -101,6 +101,17 @@ def test_the_leftovers_form_carries_how_the_share_was_obtained(method, sent):
     value = re.search(r'value="([^"]*)"', field)
     assert (value.group(1) if value else "") == sent
     assert parse_eaten_method(sent) is method
+
+
+def test_the_whole_meal_row_only_shows_with_several_plates():
+    """It is a shortcut over the plates: nameless, so it is never sent (§7.14)."""
+    event = SimpleNamespace(id=7)
+    assert "data-eaten-all" not in to_xml(ConfirmSection(event, [(3, "Rice")]))
+
+    html = to_xml(ConfirmSection(event, [(3, "Rice"), (4, "Bread")]))
+    field = re.search(r"<input[^>]*data-eaten-all[^>]*>", html).group()
+    assert not re.search(r'name="[^"]+"', field)
+    assert 'name="ingested_value_3"' in html and 'name="ingested_value_4"' in html
 
 
 def test_a_repeated_plate_can_be_stored(monkeypatch):
