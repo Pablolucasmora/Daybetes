@@ -44,7 +44,7 @@ def _cart_back_button():
     return Button(
         "‹ Back",
         type="button",
-        cls="self-start text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
+        cls="self-start tap_area text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
         onclick=back_js("/menu"),
     )
 

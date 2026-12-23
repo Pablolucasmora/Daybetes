@@ -316,6 +316,7 @@ def setup_assistant_routes(rt):
             preparation=preparation,
             usual=usual,
             plates=plates,
+            title=conversation.title if conversation else None,
             tail=tail,
             mark_seen=tuple(deferred_seen or ()),
         )

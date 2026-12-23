@@ -737,7 +737,7 @@ def workout_page(detail, day_url: str):
     )
     return Div(
         Div(
-            Button("‹ Back", type="button", cls="text-sm font-medium text-gray-700 cursor-pointer px-1 py-1", onclick=back_js(day_url)),
+            Button("‹ Back", type="button", cls="tap_area text-sm font-medium text-gray-700 cursor-pointer px-1 py-1", onclick=back_js(day_url)),
             P("Workout", cls="web_section_label"),
             cls="w-full px-1 flex items-center justify-between",
         ),

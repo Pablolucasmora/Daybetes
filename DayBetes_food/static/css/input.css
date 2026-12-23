@@ -284,10 +284,17 @@ body {
 html.keyboard-open #assistant_composer_dock {
     bottom: calc(var(--keyboard-inset, 0px) + 8px);
 }
+/* iOS pans the view down to show the field: the top bar goes with it, so the
+   meal stays in sight. */
+html.keyboard-open [data-chat-top-bar] {
+    top: var(--viewport-top, 0px);
+}
 /* The page's bottom room is for the island; left in, it stops the sticky
-   composer from coming down to a keyboard lower than the island's top. */
+   composer from coming down to a keyboard lower than the island's top. None is
+   added for the keyboard: iOS lets the view pan past the page's end by the
+   keyboard's height, and with both the composer rose above it at the end. */
 html.keyboard-open :has(> #assistant_composer_dock) {
-    padding-bottom: 0;
+    padding-bottom: 8px;
 }
 /* The island hides with the tap on the composer (.composer-focused, touch
    screens), before the keyboard has risen and been measured. All of it at
@@ -315,12 +322,42 @@ html.composer-focused #floating_island * {
     backdrop-filter: blur(28px) saturate(170%);
 }
 
+/* The blur of a card or a button that floats over the page, which .web_container
+   and .web_button do not have. */
+@utility web_glass_floating {
+    -webkit-backdrop-filter: blur(18px) saturate(180%);
+    backdrop-filter: blur(18px) saturate(180%);
+}
+
 @layer components {
+    /* A small button that answers to a finger a little beyond its edge, with
+       the same look (frontend_conventions.md §8). */
+    .tap_area {
+        position: relative;
+    }
+    .tap_area::after {
+        content: "";
+        position: absolute;
+        inset: -10px;
+    }
+    /* What scrolls with the page has the glass without its blur: phones pay it
+       once per element on every frame of a scroll, and behind it there is only
+       the page's soft wash (frontend_conventions.md §8). The blur also made each one a layer of its own
+       and the anchor of what is placed inside: `isolation` and `position` keep
+       both, for the open lists (dropdown_layer.js) and the badges. */
+    .web_container,
+    .web_button {
+        @apply web_glass;
+        position: relative;
+        isolation: isolate;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
     .web_container {
-        @apply web_glass rounded-3xl;
+        @apply rounded-3xl;
     }
     .web_button {
-        @apply web_glass text-stone-900
+        @apply text-stone-900
                 rounded-lg md:rounded-xl lg:rounded-xl
                 cursor-pointer
                 hover:scale-105 active:scale-95
@@ -338,8 +375,6 @@ html.composer-focused #floating_island * {
         @apply text-white font-semibold;
         background: var(--color-ink);
         border-color: transparent;
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
         box-shadow: 0 4px 12px rgb(43 38 34 / 0.25);
     }
     .web_section_label {
@@ -2114,8 +2149,6 @@ html.composer-focused #floating_island * {
     .db_modal .web_button:not(.web_button_primary) {
         background: var(--color-control);
         border-color: var(--color-line);
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
         box-shadow: none;
     }
     .web_input {

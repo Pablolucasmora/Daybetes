@@ -150,7 +150,11 @@
   if (window.__dbCartScrollGuard) return;
   window.__dbCartScrollGuard = true;
 
+  var CARD_MARGIN_PX = 96; // room for the fixed logo above a card
   var savedScrollY = null;
+  // The meal to show once a confirmed one is gone (frontend §7.14): the one that
+  // takes its place or, if it was the last, the one above.
+  var nextCardId = null;
   // A pop-up that is open inside the card (an ingredient's settings) is
   // reopened after the card is repainted, so changing one setting does not
   // close it. A pop-up that is fading out is closing on purpose and stays
@@ -189,6 +193,14 @@
     );
   }
 
+  function showNextCard() {
+    var card = nextCardId ? document.getElementById(nextCardId) : null;
+    nextCardId = null;
+    if (!card) return;
+    var top = card.getBoundingClientRect().top + window.scrollY - CARD_MARGIN_PX;
+    window.scrollTo({ top: Math.max(0, top), behavior: "auto" });
+  }
+
   function restore(clear) {
     if (savedScrollY === null) return;
     if (Math.abs(window.scrollY - savedScrollY) >= 2) {
@@ -198,11 +210,30 @@
   }
 
   function bind() {
+    // It arrives before the swap, with the confirmed card still in the list.
+    document.body.addEventListener("mealConfirmed", function (event) {
+      var eventId = event && event.detail ? event.detail.event_id : null;
+      var card = document.getElementById("cart_card_event_" + eventId);
+      var next = card && (card.nextElementSibling || card.previousElementSibling);
+      nextCardId = next && next.id ? next.id : null;
+    });
+
     document.body.addEventListener("htmx:beforeSwap", function (event) {
       var detail = event && event.detail ? event.detail : null;
       if (!detail || !isCartTarget(detail.target)) return;
       savedScrollY = window.scrollY;
       openModalId = findOpenModal(detail.target);
+    });
+
+    // A card that goes away (confirmed or deleted) leaves an empty answer, and
+    // htmx sends neither afterSwap nor afterSettle for it. Nothing is restored
+    // then, and the saved position must not wait for an unrelated swap.
+    document.body.addEventListener("htmx:afterRequest", function (event) {
+      var target = event && event.detail ? event.detail.target : null;
+      if (!isCartTarget(target) || document.getElementById(target.id)) return;
+      savedScrollY = null;
+      openModalId = null;
+      showNextCard();
     });
 
     // It is restored at both moments: afterSwap sets the right position right

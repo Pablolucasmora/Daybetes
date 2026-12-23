@@ -117,12 +117,13 @@
     setRestoration("manual");
   }
 
-  // The page reached from the cart: DiaBot where it was left, any other page
-  // at its top. Again on the next frame, once its meal's foods have folded.
+  // The page reached from the cart: DiaBot and Food where they were left, any
+  // other page at its top. Again on the next frame, once its meal's foods have folded.
   function landBack(url) {
     var back = leftAt;
     leftAt = null;
     var y = back && back.url === url && document.getElementById("assistant_thread") ? back.y : 0;
+    if (!y && typeof window.dbFoodScroll === "function") y = window.dbFoodScroll(url);
     window.scrollTo({ top: y, behavior: "auto" });
     if (y) window.requestAnimationFrame(function () { window.scrollTo({ top: y, behavior: "auto" }); });
   }
@@ -135,10 +136,10 @@
     if ("scrollRestoration" in window.history) window.history.scrollRestoration = mode;
   }
 
-  // DiaBot puts itself at its last turn (assistant_page.py), so it keeps the
-  // browser out too.
+  // DiaBot puts itself at its last turn (assistant_page.py) and Food where it
+  // was left (food_view.js), so they keep the browser out too.
   function syncRestoration() {
-    var own = document.querySelector("#main_content #cart_body, #main_content #assistant_thread");
+    var own = document.querySelector("#main_content #cart_body, #main_content #assistant_thread, #main_content [data-food-view]");
     setRestoration(own ? "manual" : "auto");
   }
 

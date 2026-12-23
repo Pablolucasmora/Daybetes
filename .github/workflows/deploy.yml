@@ -24,7 +24,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install --quiet pip-audit
-      - run: pip-audit -r requirements.txt
+      # Ignored one by one, each with its reason in infra_conventions §10.
+      # GHSA-rr9w-vmjp-9cg9: Pillow's ImageMath, which the app does not use; no
+      # fixed version yet. Remove it once there is one.
+      - run: pip-audit -r requirements.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   tests:
     name: Tests

@@ -334,7 +334,7 @@ def MenusPage(places: list, items: list, *, query: str = "", place: str = "", se
             Button(
                 "‹ Food",
                 type="button",
-                cls="self-start text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
+                cls="self-start tap_area text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
                 onclick=back_js("/food"),
             ),
             H1("Menus", cls="text-2xl font-bold text-gray-900 px-1"),

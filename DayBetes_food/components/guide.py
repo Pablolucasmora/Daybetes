@@ -14,7 +14,7 @@ from DayBetes_food.domain.guide import (
 GUIDE_MODAL_ID = "guide_modal"
 GUIDE_MODAL_BODY_ID = "guide_modal_body"
 GUIDE_HELP_BUTTON_CLS = """
-    web_button rounded-full
+    web_button tap_area rounded-full
     h-4 w-4 md:h-5 md:w-5
     text-[10px] md:text-xs
     p-0 leading-none shrink-0

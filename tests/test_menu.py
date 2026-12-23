@@ -2,6 +2,7 @@
 §11.2.12): pure logic of domain/menu.py, no database."""
 
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,6 +14,7 @@ from DayBetes_food.domain.menu import (
     parse_menu_items,
     parse_menu_place,
     parse_menu_price,
+    saved_place_name,
 )
 from DayBetes_food.errors import ValidationError
 
@@ -66,3 +68,40 @@ def test_sections_follow_the_page_order():
         MenuItemRead(3, "La Tasca", "Arroz", None, MenuSection.MAIN, None, now),
     ]
     assert [section for section, _ in menu_sections(items)] == [MenuSection.STARTER, MenuSection.MAIN, MenuSection.DESSERT]
+
+
+@pytest.mark.parametrize("said", ["la tasca", "Tasca", "LA TASCÁ", "La Tasca.", "La Tasca"])
+def test_a_place_said_another_way_is_the_saved_one(said):
+    assert saved_place_name(said, ["Bar Pepe", "La Tasca"]) == "La Tasca"
+
+
+@pytest.mark.parametrize("said", ["La Tasca de Pepe", "Tasquita", "Pepe", "El"])
+def test_a_similar_place_is_never_joined(said):
+    """Two restaurants with similar names must not mix their dishes."""
+    assert saved_place_name(said, ["Bar Pepe", "La Tasca"]) == said
+
+
+def test_a_search_in_an_unknown_place_gives_the_saved_places(monkeypatch):
+    from DayBetes_food.domain.menu import MenuPlace
+    from DayBetes_food.services import assistant_tools as tools
+
+    now = datetime(2026, 12, 23, tzinfo=timezone.utc)
+    monkeypatch.setattr(tools, "list_menu_places", lambda c, u: [MenuPlace("La Tasca de Pepe", 3, now)])
+    monkeypatch.setattr(tools, "search_menu_items", lambda *args: [])
+    ctx = SimpleNamespace(connection=None, user_id=1)
+
+    found = tools._search_menu(ctx, {"query": "arroz", "place": "Casa Pepe"})
+    assert found["results"] == [] and found["saved_places"] == ["La Tasca de Pepe"]
+    assert "saved_places" not in tools._search_menu(ctx, {"query": "arroz", "place": None})
+
+
+def test_a_menu_is_saved_under_the_name_it_already_has(monkeypatch):
+    from DayBetes_food.domain.menu import MenuPlace
+    from DayBetes_food.services import assistant_tools as tools
+
+    now = datetime(2026, 12, 23, tzinfo=timezone.utc)
+    monkeypatch.setattr(tools, "list_menu_places", lambda c, u: [MenuPlace("La Tasca", 3, now)])
+    monkeypatch.setattr(tools, "save_menu_items", lambda c, u, place, items: len(items))
+    dish = {"name": "Arroz", "description": None, "section": "main", "price": None}
+    ctx = SimpleNamespace(connection=None, user_id=1)
+    assert tools._save_menu(ctx, {"place": "tasca", "items": [dish]}) == {"place": "La Tasca", "saved": 1}

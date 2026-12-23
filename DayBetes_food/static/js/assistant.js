@@ -211,7 +211,7 @@
     window.addEventListener(type, stopGlide, { passive: true });
   });
 
-  function scrollToAnswerEnd() {
+  function scrollToAnswerEnd(instant) {
     var last = latestTurn(byId("assistant_thread"));
     if (!last) return;
     var dock = byId("assistant_composer_dock");
@@ -220,7 +220,7 @@
     if (distance <= 1) return;
     stopGlide();
     var start = window.scrollY;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       window.scrollTo(0, start + distance);
       return;
     }
@@ -1148,25 +1148,31 @@
   // that by a keyboard, html gets .keyboard-open and --keyboard-inset, the
   // distance from the layout viewport's bottom to the keyboard's top (0 when the
   // layout shrank, or when iOS pans the view down to its bottom). input.css
-  // lifts the composer by it and hides the island. Losing the focus drops both
+  // lifts the composer by it and hides the island. --viewport-top is how far iOS
+  // has panned the view down to show the field: without it the top bar, sticky to
+  // the layout viewport, stayed above the screen. Losing the focus drops them all
   // at once, so the composer is back on the island while the keyboard slides away.
   var KEYBOARD_MIN_PX = 120; // shorter differences are browser bars, not a keyboard
+  // iOS can stop sending viewport events before its pan has ended, which left the
+  // composer too high or behind the keyboard: measured again while it settles.
+  var KEYBOARD_SETTLE_MS = [100, 300, 600, 1000];
   var viewportProbe = null;
   var keyboardFrame = 0;
   var fullHeight = 0; // the layout viewport's height without a keyboard
 
-  // The bottom of the layout viewport, where `fixed` and `sticky` bottoms are
-  // measured from. Measured with an empty fixed box rather than read from
-  // innerHeight, which browsers report differently while the keyboard is open.
-  function layoutBottom() {
+  // The layout viewport's height, which `fixed` and `sticky` are placed in.
+  // Measured with an empty fixed box rather than read from innerHeight, which
+  // shrinks with the keyboard on iOS. Its height and not its place: once iOS has
+  // panned the view, it gives places from the visible part, not from the page.
+  function layoutHeight() {
     if (!viewportProbe || !viewportProbe.isConnected) {
       viewportProbe = document.createElement("div");
       viewportProbe.setAttribute("aria-hidden", "true");
       viewportProbe.style.cssText =
-        "position:fixed;left:0;bottom:0;width:0;height:0;visibility:hidden;pointer-events:none";
+        "position:fixed;left:0;top:0;bottom:0;width:0;visibility:hidden;pointer-events:none";
       document.body.appendChild(viewportProbe);
     }
-    return viewportProbe.getBoundingClientRect().top;
+    return viewportProbe.getBoundingClientRect().height;
   }
 
   function isTyping() {
@@ -1176,30 +1182,47 @@
     return el.tagName === "INPUT" && !/^(button|checkbox|radio|file|submit|reset|range|color|image)$/i.test(el.type);
   }
 
+  // Whether the last turn's end is on screen, above the composer or just under it.
+  function endInSight() {
+    var last = latestTurn(byId("assistant_thread"));
+    var dock = byId("assistant_composer_dock");
+    return !!last && !!dock && last.getBoundingClientRect().bottom <= dock.getBoundingClientRect().bottom + 80;
+  }
+
   function syncKeyboard() {
     keyboardFrame = 0;
     var root = document.documentElement;
     var vv = window.visualViewport;
     var open = false;
+    var atEnd = false;
     var typing = isTyping();
-    var bottom = layoutBottom();
+    var height = layoutHeight();
     // With no field focused there is no keyboard: this is the full height (also
     // after a rotation). With one, a layout shrunk by the keyboard never lowers it.
-    fullHeight = typing ? Math.max(fullHeight, bottom) : bottom;
+    fullHeight = typing ? Math.max(fullHeight, height) : height;
     if (vv && byId("assistant_composer_dock") && typing && Math.abs(vv.scale - 1) < 0.01) {
       if (fullHeight - vv.height >= KEYBOARD_MIN_PX) {
         open = true;
-        var inset = Math.max(0, bottom - (vv.offsetTop + vv.height));
+        atEnd = !root.classList.contains("keyboard-open") && endInSight();
+        var inset = Math.max(0, height - (vv.offsetTop + vv.height));
         root.style.setProperty("--keyboard-inset", Math.round(inset) + "px");
+        root.style.setProperty("--viewport-top", Math.round(Math.max(0, vv.offsetTop)) + "px");
       }
     }
     root.classList.toggle("keyboard-open", open);
-    if (!open) root.style.removeProperty("--keyboard-inset");
+    if (!open) {
+      root.style.removeProperty("--keyboard-inset");
+      root.style.removeProperty("--viewport-top");
+    }
     // The island goes as soon as a field of the chat takes the focus on a touch
     // screen, not once the keyboard is measured: that only happens when it has
     // finished rising, and the island lingered for half a second until then.
     var touch = !(POINTER_FINE && POINTER_FINE.matches);
     root.classList.toggle("composer-focused", !!(typing && touch && byId("assistant_composer_dock")));
+    // The end of the chat rises with the composer, as in a messaging app; whoever
+    // was reading further up stays there. In one step: a glide pans the view on iOS,
+    // and the composer trembled behind it.
+    if (atEnd) scrollToAnswerEnd(true);
   }
 
   function scheduleKeyboardSync() {
@@ -1210,8 +1233,33 @@
     window.visualViewport.addEventListener("resize", scheduleKeyboardSync);
     window.visualViewport.addEventListener("scroll", scheduleKeyboardSync);
   }
+  // A tap focuses the composer where it is, as inline_fields.js does (§9.1): iOS
+  // otherwise pans the view down to show the field, and in the installed app it
+  // reports less than it panned, so nothing can be placed right (measured in the
+  // iOS 27.3 simulator, 2026-12-23). The composer rises on its own instead. A drag
+  // is not a tap, and a tap on the focused field is left alone: it moves the caret.
+  var TAP_MAX_PX = 10;
+  var tapStart = null;
+  document.addEventListener("touchstart", function (event) {
+    var touch = event.touches && event.touches.length === 1 ? event.touches[0] : null;
+    tapStart = touch ? { x: touch.clientX, y: touch.clientY } : null;
+  }, { passive: true });
+  document.addEventListener("touchend", function (event) {
+    var el = input();
+    if (!el || event.target !== el || document.activeElement === el || !tapStart) return;
+    var touch = event.changedTouches && event.changedTouches[0];
+    if (!touch || Math.abs(touch.clientX - tapStart.x) + Math.abs(touch.clientY - tapStart.y) > TAP_MAX_PX) return;
+    event.preventDefault();
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, { passive: false });
+
   // At once, not on the next frame: the island hides with the tap.
-  document.addEventListener("focusin", syncKeyboard);
+  document.addEventListener("focusin", function () {
+    syncKeyboard();
+    if (!byId("assistant_composer_dock")) return;
+    KEYBOARD_SETTLE_MS.forEach(function (ms) { setTimeout(scheduleKeyboardSync, ms); });
+  });
   // After the event, once a field taking the focus over has it: moving from one
   // field to another keeps the keyboard open.
   document.addEventListener("focusout", function () {

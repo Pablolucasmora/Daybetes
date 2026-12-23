@@ -24,6 +24,7 @@
 
   var LOCK_PX = 10;           // movement before deciding across or down
   var RATIO = 1.5;            // across must beat down by this much
+  var TAP_PX = 24;            // on a control, less than this across is a tap whose finger drifted
   var COMMIT_PX = 90;         // released this far, it changes page
   var FLICK_PX = 50;          // or this far, if fast
   var FLICK_SPEED = 0.35;     // px per ms
@@ -146,6 +147,23 @@
       if (scrollsAcross(el)) return true;
     }
     return false;
+  }
+
+  // What a tap acts on. A swipe may also start here: until it has gone TAP_PX
+  // across, the page stays still and lifting the finger is a tap (§13).
+  var TAPPABLE = "button, a, label, summary, [role='button'], [hx-get], [hx-post]";
+
+  function startsOnControl(target) {
+    var control = target && target.closest ? target.closest(TAPPABLE) : null;
+    return !!control && !control.disabled;
+  }
+
+  // The browser gives no click for a touch whose moves were cancelled (onMove).
+  function tap(g) {
+    if (!g.target.isConnected) return;
+    g.target.dispatchEvent(new MouseEvent("click", {
+      bubbles: true, cancelable: true, view: window, clientX: g.x, clientY: g.y,
+    }));
   }
 
   function blocked() {
@@ -305,7 +323,9 @@
       var now = backTarget();
       if (!html || !now || !sameUrl(now.url, target.url) || busy) return;
       dropPreview(-1);
-      buildPreview(-1, entry, html, 0);
+      // Food comes back where it was, not at its top (§5).
+      var scroll = target.inHistory && typeof window.dbFoodScroll === "function" ? window.dbFoodScroll(target.url) : 0;
+      buildPreview(-1, entry, html, scroll);
     });
   }
 
@@ -630,6 +650,9 @@
       mode: null,
       dx: 0,
       dy: 0,
+      target: event.target,
+      slack: startsOnControl(event.target) ? TAP_PX : 0,
+      lag: 0,  // how far behind the finger the page is, once it moves
       samples: [{ x: touch.clientX, t: Date.now() }],
     };
   }
@@ -665,14 +688,26 @@
     // would carry on after the swipe, and on an iPhone bounce at the top of
     // the new page.
     if (event.cancelable) event.preventDefault();
-    follow(gesture.dx);
+    if (gesture.slack) {
+      if (Math.abs(gesture.dx) < gesture.slack) return;
+      gesture.lag = gesture.dx < 0 ? -gesture.slack : gesture.slack;
+      gesture.slack = 0;
+    }
+    follow(gesture.dx - gesture.lag);
   }
 
-  function onEnd() {
+  function onEnd(event) {
     if (!gesture) return;
     var g = gesture;
     gesture = null;
     if (g.mode !== "across") return;
+    if (g.slack) {
+      // Never moved the page: a tap. Cancelled first, so that a browser that
+      // does give its own click does not make it two.
+      if (event.cancelable) event.preventDefault();
+      tap(g);
+      return;
+    }
     var dx = g.dx;
     var speed = velocity(g);
     var step = dx < 0 ? 1 : -1;
@@ -683,7 +718,7 @@
     if (islandValue()) {
       var preview = readyPreview(step);
       if (allowed && preview && !reducedMotion()) {
-        goToPreview(preview, dx, speed);
+        goToPreview(preview, dx - g.lag, speed);
         return;
       }
       springBack();
@@ -698,12 +733,12 @@
     var action = step < 0 ? backAction() : null;
     var back = step < 0 ? readyPreview(step) : null;
     if (allowed && back && !reducedMotion()) {
-      goToPreview(back, dx, speed);
+      goToPreview(back, dx - g.lag, speed);
       return;
     }
     if (allowed && action) {
       if (previews[-1]) rest(previews[-1]);
-      goBack(action, dx, speed);
+      goBack(action, dx - g.lag, speed);
       return;
     }
     springBack();
@@ -714,7 +749,8 @@
     // Not passive: a swipe across stops the page from scrolling (onMove). The
     // handler is short, so scrolling does not wait on it.
     document.addEventListener("touchmove", onMove, { passive: false });
-    document.addEventListener("touchend", onEnd, { passive: true });
+    // Not passive either: it cancels the browser's click when it makes one.
+    document.addEventListener("touchend", onEnd, { passive: false });
     document.addEventListener("touchcancel", function () {
       if (gesture && gesture.mode === "across") springBack();
       gesture = null;

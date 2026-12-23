@@ -696,7 +696,7 @@ def MacrosSummary(event, portions, compact: bool = False):
                 "How sure? ›",
                 type="button",
                 aria_label="See how sure each macro is",
-                cls="ml-auto bg-transparent border-0 p-0 text-xs font-semibold text-ink underline "
+                cls="tap_area ml-auto bg-transparent border-0 p-0 text-xs font-semibold text-ink underline "
                 "decoration-line underline-offset-4 cursor-pointer",
                 onclick=open_modal_js(f"macros_reliability_{event.id}"),
             )

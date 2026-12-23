@@ -40,7 +40,7 @@ def _help_icon(help_text: str):
         title=help_text,
         onclick=f"alert({help_text!r});",
         cls="""
-            web_button rounded-full
+            web_button tap_area rounded-full
             h-4 w-4 md:h-5 md:w-5
             text-[10px] md:text-xs
             p-0 leading-none

@@ -18,10 +18,15 @@
     wrapper.style.setProperty("--island-h", island.offsetHeight + "px");
     // How far up from the bottom of the screen the island reaches, DiaBot's
     // circle included when it sticks out: what sits on it (the chat's composer) stands
-    // flush on that, measured and not guessed.
+    // flush on that, measured and not guessed. From the wrapper's own `bottom`, never
+    // from innerHeight: while the phone keyboard moves, iOS gives innerHeight and
+    // the island's place from different moments, and the wrong reach stayed,
+    // with the composer stranded high on the screen (user's photos, 2026-12-23).
     var rect = island.getBoundingClientRect();
+    var fromBottom = parseFloat(getComputedStyle(wrapper).bottom) || 0;
     var bumpOn = parseFloat(getComputedStyle(wrapper).getPropertyValue("--bump-on")) || 0;
-    var reach = window.innerHeight - (rect.top + rect.height / 2) + Math.max(bumpOn, rect.height) / 2;
+    var centre = wrapper.getBoundingClientRect().bottom - (rect.top + rect.height / 2);
+    var reach = fromBottom + centre + Math.max(bumpOn, rect.height) / 2;
     document.documentElement.style.setProperty("--island-reach", Math.ceil(reach) + "px");
   }
 
