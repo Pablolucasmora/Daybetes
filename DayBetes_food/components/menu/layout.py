@@ -229,7 +229,7 @@ def Cart(display=True):
         fixed bottom-32 md:bottom-35
         right-4 md:right-auto md:left-1/2 md:translate-x-29
         transition-opacity duration-[100ms] ease-out
-        web_button
+        web_button web_glass_floating
         flex items-center gap-2
         px-4 py-2.5 md:px-5 md:py-3
         rounded-full md:rounded-full lg:rounded-full

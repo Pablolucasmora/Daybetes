@@ -609,7 +609,7 @@ def _history_header(day: date, label: str, back: str | None = None):
         Button(
             "‹ Back",
             type="button",
-            cls="text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
+            cls="tap_area text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
             onclick=back_js(back or day_url(day)),
         ),
         P(label, cls="web_section_label"),

@@ -49,11 +49,14 @@
   var FIELD = ".label_value, .inline_field, .inline_note, .quiet_number";
   var touchStart = null;
 
+  var stillUntil = 0;
+
   function keepStill(y) {
-    var until = Date.now() + 600;
+    stillUntil = Date.now() + 600;
     function back() {
+      if (Date.now() >= stillUntil) return;
       if (Math.abs(window.scrollY - y) > 1) window.scrollTo({ top: y, behavior: "auto" });
-      if (Date.now() < until) requestAnimationFrame(back);
+      if (Date.now() < stillUntil) requestAnimationFrame(back);
     }
     requestAnimationFrame(back);
   }
@@ -61,6 +64,11 @@
   document.addEventListener("touchstart", function (event) {
     var touch = event.touches && event.touches[0];
     touchStart = touch ? { x: touch.clientX, y: touch.clientY } : null;
+  }, { passive: true });
+
+  // The finger scrolls: the page is theirs, not held in place any more.
+  document.addEventListener("touchmove", function () {
+    stillUntil = 0;
   }, { passive: true });
 
   document.addEventListener("touchend", function (event) {

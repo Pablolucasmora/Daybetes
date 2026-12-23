@@ -363,13 +363,14 @@ def MealBar(
             Button(
                 "‹ Back",
                 type="button",
-                cls="shrink-0 text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
+                cls="shrink-0 tap_area text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
                 onclick=back_js("/menu"),
             ),
             Button(
                 Span(
-                    Span(title, cls="truncate leading-tight"),
-                    Span(meal, cls="truncate text-[11px] font-medium text-muted leading-tight"),
+                    # max-w-full: `items-start` sizes them by their text, never cut.
+                    Span(title, cls="max-w-full truncate leading-tight"),
+                    Span(meal, cls="max-w-full truncate text-[11px] font-medium text-muted leading-tight"),
                     cls="min-w-0 flex flex-col items-start",
                 )
                 if title
@@ -1336,6 +1337,8 @@ def _top_bar(*children):
     # long the conversation is.
     return Div(
         *children,
+        # With the phone keyboard open it follows the visible part (input.css).
+        data_chat_top_bar="true",
         cls="sticky top-0 z-[600] w-full flex flex-col gap-3 px-5 pt-6 pb-4 web_glass_strong rounded-b-3xl",
     )
 
@@ -1353,16 +1356,25 @@ def AssistantPage(
     preparation: dict | None = None,
     usual: list | None = None,
     plates: list | None = None,
+    title: str | None = None,
     tail=(),
     mark_seen: tuple[int, ...] = (),
 ):
     """`chats`: the list of chats (ChatsModal), drawn with the page. `preparation`:
     the values offered per row of the meal and field. `usual`: "Usual now".
-    `mark_seen`: the turns a preloaded page drew, marked seen once it is shown
+    `title`: the chat's, in the pill of the bar. `mark_seen`: the turns a preloaded page drew, marked seen once it is shown
     (static/js/assistant.js)."""
     return Div(
         _top_bar(
-            MealBar(event, portions, without_meal=without_meal, pending=pending, preparation=preparation, plates=plates)
+            MealBar(
+                event,
+                portions,
+                without_meal=without_meal,
+                pending=pending,
+                preparation=preparation,
+                plates=plates,
+                title=title,
+            )
         ),
         Div(
             AssistantThread(
@@ -1420,7 +1432,7 @@ def PastChatPage(
                 Button(
                     "‹ Past chats",
                     type="button",
-                    cls="shrink-0 text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
+                    cls="shrink-0 tap_area text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
                     onclick=back_js("/assistant/history"),
                 ),
                 Span(_total_text(portions), cls="text-base font-bold text-gray-900 tabular-nums"),
@@ -1511,7 +1523,7 @@ def PastChatsPage(days: list, query: str = ""):
             Button(
                 "\u2039 Back",
                 type="button",
-                cls="self-start text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
+                cls="self-start tap_area text-sm font-medium text-gray-700 cursor-pointer px-1 py-1",
                 onclick=back_js("/assistant"),
             ),
             H1("Past chats", cls="text-2xl font-bold text-gray-900 px-1"),

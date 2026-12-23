@@ -56,7 +56,7 @@ def AppToast():
         cls="""
             fixed inset-x-0 bottom-24 z-[80]
             mx-auto w-[92vw] max-w-md
-            web_container px-4 py-3 rounded-2xl
+            web_container web_glass_floating px-4 py-3 rounded-2xl
             border border-red-200 bg-red-50 text-red-700
             opacity-0 invisible pointer-events-none
             transition-opacity duration-200
@@ -83,7 +83,7 @@ def UndoBar():
         cls="""
             fixed inset-x-0 bottom-32 z-[79]
             mx-auto w-[92vw] max-w-md
-            web_container px-4 py-3 rounded-2xl
+            web_container web_glass_floating px-4 py-3 rounded-2xl
             flex items-center justify-between gap-3
             opacity-0 invisible pointer-events-none
             transition-opacity duration-200

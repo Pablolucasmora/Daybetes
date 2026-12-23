@@ -1,7 +1,7 @@
 // Keeps an open suggestion list above the cards that come after it
 // (frontend_conventions.md §8).
 //
-// Every glass card (backdrop-filter) is its own stacking context, so the
+// Every glass card (backdrop-filter or isolation) is its own stacking context, so the
 // z-index of a list inside it only counts within that card: the next card
 // is painted on top. While a list is open, every ancestor that creates a
 // stacking context is raised too. Ancestors that already have their own
