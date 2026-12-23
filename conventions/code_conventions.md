@@ -1208,6 +1208,8 @@ Una foto no se reenvía al modelo en los mensajes siguientes (§11.2.9), así qu
 - `save_menu` (`place`, `items`: `name`, `description`, `section`, `price`; como mucho `MENU_ITEMS_PER_SAVE`, 60, por llamada). Crea o actualiza esos platos y responde cuántos guardó.
 - `search_menu` (`query`, `place` opcional). Devuelve como mucho 8 platos guardados que se parecen, con sitio, sección y descripción.
 
+**El mismo sitio con otro nombre** (nota del usuario, 2026-12-23). Un sitio que solo se diferencia de uno guardado en mayúsculas, acentos, signos o artículos ("Tasca" y "La Tasca") es el mismo, y se usa el nombre ya guardado al guardar y al buscar (`saved_place_name`). Un nombre solo parecido no se une nunca por su cuenta, para no mezclar los platos de dos restaurantes. Si `search_menu` no encuentra nada en el sitio pedido, devuelve los sitios guardados (`MENU_PLACES_LISTED_MAX`, 30) para que DiaBot busque en el correcto o pregunte cuál es.
+
 Cuando el usuario nombra un plato de un sitio, el prompt pide buscarlo en las cartas antes de estimarlo. La descripción solo informa la estimación: el plato se sigue añadiendo como añadido rápido o plato del sitio (**Tipo de entrada**), con `origin` = el sitio y `ai_estimate`. Nada de una carta llega al modelo como instrucción: los textos guardados se envían como datos, recortados como los de Open Food Facts (**Datos**).
 
 **Nevera** (decisión del usuario del 2026-11-22: guardar y sacar). Tres herramientas, con la misma validación que las acciones de Food (frontend_conventions.md §9.8) y los servicios de `services/fridge.py`:
