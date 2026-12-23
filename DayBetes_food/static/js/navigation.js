@@ -108,6 +108,8 @@
   // content and where it was scrolled to, so Back brings it back as it was.
   // Not a page that asks not to be kept (hx-history="false").
   function saveCurrent() {
+    // For what a page remembers of itself when it is left (food_view.js).
+    document.dispatchEvent(new CustomEvent("db:page-left"));
     var store = storage();
     mark({ htmx: true });
     if (!store || !window.htmx) return;
@@ -145,6 +147,11 @@
     if (store) store.setItem(PATH_KEY, url);
     current = here();
   }
+
+  // A full load (a reload, the redirect after saving) does not tell htmx which
+  // page it is: it would save this one under the path of the page before it,
+  // and Back would show the wrong page there.
+  setCurrent(here());
 
   // What htmx would bring back for that URL (content and scroll), or null.
   function snapshot(url) {

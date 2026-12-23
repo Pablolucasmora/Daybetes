@@ -8,6 +8,9 @@
 // The search text is health data and does not go in the URL: it is kept in
 // sessionStorage with the URL it belongs to, and given back only when that
 // entry is reached again with Back (popstate). Opening Food anew starts empty.
+//
+// Back also returns to where the list was scrolled to, the one page that does
+// not come back at its top (§5). Kept in memory with the URL it belongs to.
 (function () {
   if (window.__dbFoodView) return;
   window.__dbFoodView = true;
@@ -22,6 +25,8 @@
     ["food_recipes_meal", "meal_type"],
   ];
   var cameBack = false;
+  var leftAt = null;       // { url, y }: the Food page left last
+  var searchReturnY = null; // where to go once the search that came back is drawn
 
   function byId(id) {
     return document.getElementById(id);
@@ -59,9 +64,41 @@
     return path.indexOf("/food/list") === 0 && path.indexOf("/food/list/external") !== 0;
   }
 
+  function here() {
+    return window.location.pathname + window.location.search;
+  }
+
   window.addEventListener("popstate", function () {
     cameBack = true;
   });
+  // A new page is not a way back, even after going back to another page.
+  document.addEventListener("htmx:pushedIntoHistory", function () {
+    cameBack = false;
+  });
+
+  function rememberScroll() {
+    if (document.querySelector("[data-food-view]")) leftAt = { url: here(), y: window.scrollY };
+  }
+
+  // Capture: before navigation.js puts the scroll at the top for the new page.
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    var detail = event.detail || {};
+    if (detail.target && detail.target.id === "main_content" && detail.shouldSwap) rememberScroll();
+  }, true);
+  // Left with a swipe, without a request (navigation.js).
+  document.addEventListener("db:page-left", rememberScroll);
+
+  // Where Back would return to on that Food URL; the swipe's preview shows it
+  // there before arriving (swipe_nav.js, §13).
+  window.dbFoodScroll = function (url) {
+    return leftAt && leftAt.url === url ? leftAt.y : 0;
+  };
+
+  // Twice: the page can still grow as it settles.
+  function scrollBackTo(y) {
+    window.scrollTo({ top: y, behavior: "auto" });
+    window.requestAnimationFrame(function () { window.scrollTo({ top: y, behavior: "auto" }); });
+  }
 
   // The page just arrived, with its list already in it: the search comes back,
   // and is asked for, only after Back.
@@ -71,12 +108,17 @@
     view.setAttribute("data-arrived", "true");
     var input = byId("food_search_input");
     var stored = readStored();
-    var here = window.location.pathname + window.location.search;
+    var y = window.dbFoodScroll(here());
+    searchReturnY = null;
     if (!cameBack) {
       store("", "");
-    } else if (stored && stored.url === here && input && window.htmx) {
+      leftAt = null;
+    } else if (stored && stored.url === here() && input && window.htmx) {
       input.value = stored.text;
+      searchReturnY = y;
       window.htmx.ajax("GET", "/food/list", { source: input, target: "#food-list", swap: "innerHTML" });
+    } else if (y > 0) {
+      scrollBackTo(y);
     }
     cameBack = false;
   }
@@ -94,7 +136,7 @@
     var input = byId("food_search_input");
 
     var url = viewUrl();
-    if (window.location.pathname + window.location.search !== url) {
+    if (here() !== url) {
       // Keeps history.state: it carries dbDepth (navigation.js) and htmx's mark.
       window.history.replaceState(window.history.state, "", url);
     }
@@ -109,5 +151,13 @@
     var target = event.detail ? event.detail.target : null;
     if (!target || target.id !== "food-list" || !event.detail.shouldSwap) return;
     if (window.scrollY > 0) window.scrollTo(0, 0);
+  });
+
+  document.addEventListener("htmx:afterSettle", function (event) {
+    var target = event.detail ? event.detail.target : null;
+    if (searchReturnY === null || !target || target.id !== "food-list") return;
+    var y = searchReturnY;
+    searchReturnY = null;
+    if (y > 0) scrollBackTo(y);
   });
 })();
