@@ -1,12 +1,13 @@
 """What a newcomer meets first (frontend_conventions.md §7.12, §9.2, §9.11,
-§9.18): the My day block and its check-in switch, the home page in Quick mode,
+§9.18): the kit and its check-in switch, the home page in Quick mode,
 DiaBot's single carbs number and plain words. Rendering only, no database."""
 
 import re
 from datetime import datetime
 from types import SimpleNamespace
+from unittest.mock import patch
 
-from fasthtml.common import to_xml
+from fasthtml.common import Div, to_xml
 
 from DayBetes_food.domain.constants import AmountMethod, LoggingMode, MacrosSource, PortionOrigin
 from DayBetes_food.domain.intake_plate import derive_plate_name
@@ -15,16 +16,12 @@ MORNING = datetime(2026, 12, 3, 8, 0)
 
 
 def _menu_block(**kwargs) -> str:
-    from DayBetes_food.components.study_log import menu_study_block
+    from DayBetes_food.components.menu.sections import quick_actions
+    from DayBetes_food.components.study_log import check_in_due
 
-    block, modals = menu_study_block(MORNING, None, None, **kwargs)
-    return to_xml(block) + to_xml(modals)
-
-
-def test_the_block_is_called_my_day():
-    html = _menu_block()
-    assert ">My day<" in html
-    assert ">Study<" not in html
+    assert check_in_due(MORNING, False)
+    with patch("DayBetes_food.components.menu.sections.local_now", lambda: MORNING):
+        return to_xml(quick_actions(None, [], **kwargs))
 
 
 def test_with_the_check_in_on_it_opens_by_itself_and_has_its_button():
@@ -39,8 +36,66 @@ def test_with_the_check_in_off_there_is_no_button_no_pop_up_and_no_auto_open():
     assert "data-check-in-auto" not in html
     assert ">Check-in<" not in html
     assert "study_log_new_daily" not in html
-    # The meter takes the row the check-in leaves.
-    assert "col-span-2" in html
+    # The other devices share out the row.
+    assert "--tools:2" in html
+
+
+def test_the_home_has_a_direct_way_to_each_quick_log():
+    for mode in LoggingMode:
+        html = _home(mode)
+        assert 'hx-get="/food/rescue/form"' in html
+        for kind in ("exercise", "snack", "drinks", "rough"):
+            assert f"/food/rescue/form?kind={kind}" in html
+        # Only Rescue and Rough are kept in memory (§12).
+        assert html.count("data-rescue-preload") == 2
+        # The ticket opens the cart: no floating button over the page (§14).
+        assert 'data-hide-cart="true"' in html
+
+
+def _pen(pen_id, brand, kind, pen_format=None):
+    from DayBetes_food.domain.constants import PenFormat
+
+    return SimpleNamespace(id=pen_id, brand_name=brand, insulin_type=kind, format=pen_format or PenFormat.PREFILLED_PEN,
+                           remaining_units=140, remaining_is_estimate=False)
+
+
+def test_a_pen_is_drawn_as_the_real_one():
+    from DayBetes_food.components.pen_art import PenDrawing
+    from DayBetes_food.domain.constants import InsulinType, PenFormat
+
+    def drawn(*pen):
+        return to_xml(PenDrawing(_pen(1, *pen)))
+
+    assert "fiasp_flextouch.webp" in drawn("Fiasp", InsulinType.RAPID)
+    assert "toujeo.webp" in drawn("Toujeo SoloStar", InsulinType.BASAL)
+    other = drawn("Tresiba", InsulinType.BASAL)
+    assert "plain_basal.svg" in other and ">Tresiba<" in other
+    # A cartridge goes inside the smart pen; with no picture of its own, with its name.
+    inside = drawn("Fiasp", InsulinType.RAPID, PenFormat.CARTRIDGE)
+    assert "smart.webp" in inside and "cartridge_fiasp.webp" in inside
+    named = drawn("Humalog", InsulinType.RAPID, PenFormat.CARTRIDGE)
+    assert "smart.webp" in named and ">Humalog<" in named
+
+
+def test_the_kit_has_the_usual_pen_of_each_type_and_the_form_every_open_one():
+    from DayBetes_food.domain.constants import InsulinType
+
+    pens = [_pen(1, "Fiasp", InsulinType.RAPID), _pen(2, "Toujeo", InsulinType.BASAL), _pen(3, "Humalog", InsulinType.RAPID)]
+    usual = {InsulinType.RAPID: 3, InsulinType.BASAL: 2}
+    html = _menu_block(pens=pens, usual_pens=usual, default_pen_id=2)
+    opened = re.findall(r"dbOpenInjection\((?:'|&#x27;|&#39;)\w+(?:'|&#x27;|&#39;),(?:'|&#x27;|&#39;)(\d+)", html)
+    assert opened == ["3", "2"]
+    assert html.count("data-dose-pen=") == 4  # and the plain one, with none chosen
+    assert html.count('name="units"') == 1
+    # The basal of the day is missing: no tick yet.
+    assert "Basal ✓" not in html
+    assert "Basal ✓" in _menu_block(pens=pens, usual_pens=usual, default_pen_id=3)
+
+
+def test_the_glucometer_is_beside_the_glucose_and_without_pens_the_kit_offers_one():
+    html = _menu_block()
+    assert html.index("glucose_strip_meter") < html.index("meal_ticket")
+    assert "+ New pen" in html
 
 
 def test_a_new_check_in_offers_dont_ask_me_again_and_a_correction_does_not():

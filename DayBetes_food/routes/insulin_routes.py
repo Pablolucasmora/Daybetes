@@ -9,6 +9,7 @@ from DayBetes_food.auth.context import get_current_user_id
 from DayBetes_food.components.injection_meal import NEW_MEAL_VALUE, InjectionMealSelect
 from DayBetes_food.components.insulin_pen import NEW_OPTION_VALUE, pen_label
 from DayBetes_food.components.modal import ModalFormError
+from DayBetes_food.components.pen_art import DosePenDrawing
 from DayBetes_food.components.settings.insulin_settings import (
     insulin_brands_body,
     insulin_brands_page,
@@ -219,7 +220,15 @@ def setup_insulin_routes(rt):
             except NotFoundError:
                 return render_fragment(ModalFormError("That brand is no longer available."))
             pen = get_insulin_pen(connection, int(user_id), pen_id)
-        trigger = {"penCreated": {"id": pen.id, "label": pen_label(pen), "insulin_type": pen.insulin_type.value}}
+        trigger = {
+            "penCreated": {
+                "id": pen.id,
+                "label": pen_label(pen),
+                "insulin_type": pen.insulin_type.value,
+                # For the dose of `Log injection`, typed in the pen itself.
+                "drawing": to_xml(DosePenDrawing(pen, chosen=False)),
+            }
+        }
         return HTMLResponse("", headers={"HX-Trigger": json.dumps(trigger)})
 
     @rt("/insulin/pens/{pen_id}/update")

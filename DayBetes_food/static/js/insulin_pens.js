@@ -103,12 +103,17 @@
   // what is left after it.
   // With `leaves`, the answer itself goes to another page (a new meal, in Food).
   document.body.addEventListener("injectionLogged", function (event) {
-    if (window.dbCloseModal) window.dbCloseModal("menu_injection_modal");
     var detail = event.detail || {};
-    // For a new meal in the cart it is saved when that meal is confirmed (§9.9).
-    notice(detail.in_cart ? "Meal in the cart with its injection" : "Injection logged");
-    if (detail.leaves) return;
-    if (window.htmx) window.htmx.ajax("GET", "/menu", { target: "#main_content", swap: "innerHTML" });
+    function finish() {
+      if (window.dbCloseModal) window.dbCloseModal("menu_injection_modal");
+      // For a new meal in the cart it is saved when that meal is confirmed (§9.9).
+      notice(detail.in_cart ? "Meal in the cart with its injection" : "Injection logged");
+      if (detail.leaves || !document.getElementById("menu_injection_modal")) return;
+      if (window.htmx) window.htmx.ajax("GET", "/menu", { target: "#main_content", swap: "innerHTML" });
+    }
+    // The pen injects before the pop-up closes (dose_pen.js), unless another page comes.
+    if (detail.leaves || !window.dbPlayInjection) finish();
+    else window.dbPlayInjection("menu_injection_modal").then(finish);
   });
 
   // An injection edited or deleted from the injection log, or from the

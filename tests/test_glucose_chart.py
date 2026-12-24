@@ -132,12 +132,22 @@ def test_a_long_gap_says_no_data_and_scans_are_not_drawn():
     assert "no data" not in texts(short)
 
 
-def test_the_home_legend_names_the_basal_and_the_home_chart_has_no_focus():
+def test_the_home_has_the_last_value_and_a_small_curve_that_opens_the_history():
     glucose_day = day(reads=readings(8, 12), meals=[meal(1, 9, 30)], injections=[dose(11.42, 16, InsulinType.BASAL)])
     home = to_xml(glucose_card(glucose_day, at(13), place="home"))
-    legend = re.findall(r"</span>\s*(\w+)\s*</div>", home)
-    assert {"meals", "rapid", "basal"} <= set(legend)
-    assert "data-focus" not in home and "glucose_focus_panel" not in home
+    assert "12:00 · 1 h ago" in home
+    assert 'hx-get="/history"' in home
+    # The detail is in the History: no pills, no focus, no import.
+    assert "glucose_mini" in home and "30g" not in home and "16U" not in home
+    assert "data-focus" not in home and "/glucose/import" not in home
+
+
+def test_the_small_curve_is_cut_at_the_gaps_and_not_drawn_without_readings():
+    home = lambda reads: to_xml(glucose_card(day(reads=reads), at(13), place="home"))  # noqa: E731
+    line = lambda html: re.search(r'<path d="(M[^"]*)" stroke="url', html).group(1)  # noqa: E731
+    assert line(home(readings(8, 12))).count("M") == 1
+    assert line(home(readings(1, 4) + readings(9, 12))).count("M") == 2
+    assert "glucose_mini" not in home([])
 
 
 def panels(glucose_day) -> dict[str, tuple[str, list[str]]]:

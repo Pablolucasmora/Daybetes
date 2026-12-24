@@ -1,7 +1,7 @@
 """Study logs (frontend_conventions.md §9.18, code_conventions.md §11.2.15): the
 `Log` page with the open periods and the last days, the glucometer's readings
 page, the pop-up of each log (the glucometer's is the drawn meter of
-components/glucometer.py), and the menu's `Study` block. static/js/study_log.js
+components/glucometer.py), and the sensor and pop-ups of the home's kit. static/js/study_log.js
 closes a pop-up on `studyLogChanged`, gives the notice and repaints the list
 that shows the logs (`data-study-log-refresh`) or the menu."""
 
@@ -623,81 +623,81 @@ def sensor_hint(current_sensor, now_local: datetime):
     )
 
 
-def _sensor_ring(left: int, life: int, tone: str):
-    """A ring with the part of its life the sensor has left, and the days."""
-    radius = 20
+def _sensor_ring(text, life: int, tone: str, *, share: float):
+    """The sensor's disc in a ring with the `share` of its life left, and `text`."""
+    radius = 21.5
     length = 2 * 3.14159 * radius
-    share = max(0.0, min(1.0, left / life)) if life else 0.0
     return Div(
         NotStr(
             f'<svg viewBox="0 0 48 48" class="sensor_ring_svg" aria-hidden="true">'
             f'<circle cx="24" cy="24" r="{radius}" class="sensor_ring_track"/>'
             f'<circle cx="24" cy="24" r="{radius}" class="sensor_ring_bar" '
-            f'stroke-dasharray="{length * share:.1f} {length:.1f}" transform="rotate(-90 24 24)"/></svg>'
+            f'stroke-dasharray="{length * max(0.0, min(1.0, share)):.1f} {length:.1f}" transform="rotate(-90 24 24)"/></svg>'
         ),
-        Span(str(left), cls="sensor_ring_days"),
+        Span(str(text), cls="sensor_ring_days"),
         cls=f"sensor_ring sensor_ring_{tone}",
     )
 
 
-def SensorCard(current_sensor, now_local: datetime):
-    """The menu's sensor row (frontend §9.23): a ring with the days left, the
-    arm, the brand and when it ends, and `Change`, which opens the applicator.
-    The row itself opens the list of sensor changes."""
-    change = Button(
-        "Change",
-        type="button",
-        cls="sensor_card_change",
-        onclick="event.stopPropagation();" + open_modal_js(new_modal_id(StudyLogKind.SENSOR)),
-    )
-    # The row itself opens the sensor changes, fetched each time.
-    opens = dict(
-        role="button",
-        tabindex="0",
-        aria_label="Sensor changes",
-        hx_get=SENSOR_HISTORY_URL,
-        hx_target=f"#{SENSOR_HISTORY_LIST_ID}",
-        hx_swap="innerHTML",
-        hx_trigger="click, keydown[key=='Enter']",
-        onclick=open_modal_js(SENSOR_HISTORY_MODAL_ID),
-    )
+def _sensor_state(current_sensor, now_local: datetime) -> tuple[int, int, str, str]:
+    """Days left, life, tone of the ring, and those days in words."""
     if current_sensor is None:
-        return Div(
-            _sensor_ring(0, 1, "muted"),
-            Div(
-                Span("Sensor", cls="web_section_label"),
-                Span("No sensor logged", cls="sensor_card_title"),
-                Span("Log the one you wear", cls="sensor_card_sub"),
-                cls="sensor_card_text",
-            ),
-            change,
-            cls="web_button sensor_card",
-            **opens,
-        )
+        return 0, 1, "muted", "log yours"
+    timing = sensor_timing(to_local(current_sensor.row.values.changed_at), now_local, current_sensor.life_days)
+    left = 0 if timing.expired else timing.days_left
+    if timing.expired:
+        return left, current_sensor.life_days, "danger", "ended"
+    if left == 0:
+        return left, current_sensor.life_days, "warning", "ends today"
+    return left, current_sensor.life_days, "warning" if left == 1 else "good", f"day{'' if left == 1 else 's'} left"
+
+
+def SensorKitButton(current_sensor, now_local: datetime):
+    """The sensor of the home's kit (frontend §9.23): the disc with its days left in
+    a ring. It opens the changes, or the applicator while there is none."""
+    left, life, tone, words = _sensor_state(current_sensor, now_local)
+    if current_sensor is None:
+        opens = {"onclick": open_modal_js(new_modal_id(StudyLogKind.SENSOR))}
+    else:
+        opens = {
+            "hx_get": SENSOR_HISTORY_URL,
+            "hx_target": f"#{SENSOR_HISTORY_LIST_ID}",
+            "hx_swap": "innerHTML",
+            "onclick": open_modal_js(SENSOR_HISTORY_MODAL_ID),
+        }
+    return Button(
+        Span(_sensor_ring(left if current_sensor else "+", life, tone, share=left / life), cls="kit_hole kit_tool_hole"),
+        Span("Sensor", cls="kit_tool_name"),
+        Span(words, cls="kit_hint"),
+        type="button",
+        cls="kit_tool",
+        **opens,
+    )
+
+
+def _sensor_card(current_sensor, now_local: datetime):
+    """The sensor worn, on top of its changes: the arm, the brand, when it ends,
+    and `Change`, which opens the applicator."""
     values = current_sensor.row.values
     timing = sensor_timing(to_local(values.changed_at), now_local, current_sensor.life_days)
-    arm = ARM_LABELS[values.arm].lower()
-    if timing.expired:
-        title, tone, left = f"Ended · {arm}", "danger", 0
-    elif timing.days_left == 0:
-        title, tone, left = f"Ends today · {arm}", "warning", 0
-    else:
-        left = timing.days_left
-        title = f"{left} day{'' if left == 1 else 's'} left · {arm}"
-        tone = "warning" if left == 1 else "ink"
+    left, life, tone, words = _sensor_state(current_sensor, now_local)
     brand = current_sensor.brand.name if current_sensor.brand else "Sensor"
     ends = f"ends {timing.ends_at:%a} {timing.ends_at.day} {timing.ends_at:%b %H:%M}"
+    title = f"{left} {words}" if left else words.capitalize()
     return Div(
-        _sensor_ring(left, current_sensor.life_days, tone),
+        _sensor_ring(left, life, tone, share=left / life),
         Div(
-            Span("Sensor", cls="web_section_label"),
-            Span(title, cls="sensor_card_title"),
+            Span(f"{title} · {ARM_LABELS[values.arm].lower()}", cls="sensor_card_title"),
             Span(f"{brand} · {'ended' if timing.expired else ends}", cls="sensor_card_sub"),
             cls="sensor_card_text",
         ),
-        change,
-        cls="web_button sensor_card",
-        **opens,
+        Button(
+            "Change",
+            type="button",
+            cls="sensor_card_change",
+            onclick=close_modal_js(SENSOR_HISTORY_MODAL_ID) + open_modal_js(new_modal_id(StudyLogKind.SENSOR)),
+        ),
+        cls="sensor_card",
     )
 
 
@@ -706,10 +706,12 @@ SENSOR_HISTORY_MODAL_ID = "sensor_history_modal"
 SENSOR_HISTORY_LIST_ID = "sensor_history_list"
 
 
-def SensorHistoryModal():
-    """The pop-up of the sensor changes, filled by GET /log/sensor/history."""
+def SensorHistoryModal(current_sensor, now_local: datetime):
+    """The pop-up of the sensor: the one worn and its changes, filled by
+    GET /log/sensor/history."""
     return ModalLayer(
         P("Sensor changes", cls="text-lg font-semibold"),
+        _sensor_card(current_sensor, now_local) if current_sensor else None,
         Div(id=SENSOR_HISTORY_LIST_ID, cls="flex flex-col gap-2 max-h-[60vh] overflow-y-auto"),
         modal_id=SENSOR_HISTORY_MODAL_ID,
         card_cls="gap-3",
@@ -919,72 +921,31 @@ def glucometer_log_page(rows, now_local: datetime, days: int):
     )
 
 
-def menu_study_block(
+def home_logs(
     now_local: datetime, today_daily=None, current_sensor=None, *, morning_check_in: bool = True, sensor_brands=None,
     check_in=None,
-):
-    """The menu's `My day` block, at the top: the glucometer, the morning check-in,
-    the sensor with the days it has left, the scale, and the way to the rest. From 6:00,
-    while this morning's check-in is missing, it opens by itself once a day
-    (static/js/study_log.js). With the check-in turned off (`morning_check_in`,
-    frontend §9.18) it has no button, does not open and has no pop-up."""
-    check_in_done = today_daily is not None
+) -> tuple[dict, object]:
+    """What the home's kit needs of the daily logs (frontend §9.18): the attributes
+    that open the check-in by itself once a day from 6:00 while this morning's is
+    missing (static/js/study_log.js), and the pop-ups of its devices. With the
+    check-in turned off (`morning_check_in`) it does not open and has no pop-up."""
     auto = (
         {"data_check_in_auto": new_modal_id(StudyLogKind.DAILY), "data_check_in_day": now_local.date().isoformat()}
-        if morning_check_in and check_in_due(now_local, check_in_done)
+        if morning_check_in and check_in_due(now_local, today_daily is not None)
         else {}
     )
-    small_cls = "web_button w-full py-2.5 text-sm font-medium flex flex-col items-center gap-0.5"
-    glucometer = _add_button(StudyLogKind.GLUCOMETER, hint=Span("finger prick", cls="text-[11px] text-gray-500 font-normal"))
-    if not morning_check_in:
-        # Alone in its row, the meter takes the whole width.
-        glucometer = Div(glucometer, cls="col-span-2")
-    kinds = (StudyLogKind.GLUCOMETER, StudyLogKind.DAILY, StudyLogKind.SENSOR, StudyLogKind.WEIGHT)
-    if not morning_check_in:
-        kinds = tuple(kind for kind in kinds if kind is not StudyLogKind.DAILY)
-    return (
-        Div(
-            P("My day", cls="web_section_label px-1"),
-            Div(
-                glucometer,
-                Button(
-                    Span("Check-in" + (" ✓" if check_in_done else "")),
-                    Span("done today" if check_in_done else "this morning", cls="text-[11px] text-gray-500 font-normal"),
-                    type="button",
-                    cls="web_button w-full py-3 text-sm font-medium flex flex-col items-center gap-1",
-                    onclick=open_modal_js(new_modal_id(StudyLogKind.DAILY)),
-                )
-                if morning_check_in
-                else None,
-                Button(
-                    Span("Weight"),
-                    Span("on the scale", cls="text-[11px] text-gray-500 font-normal"),
-                    type="button",
-                    cls=small_cls,
-                    onclick=open_modal_js(new_modal_id(StudyLogKind.WEIGHT)),
-                ),
-                Button(
-                    Span("All logs"),
-                    Span("meds, periods, notes…", cls="text-[11px] text-gray-500 font-normal"),
-                    type="button",
-                    cls=small_cls,
-                    **_page_link("/log"),
-                ),
-                cls="grid grid-cols-2 gap-3",
-            ),
-            SensorCard(current_sensor, now_local),
-            data_menu_study="true",
-            cls="web_container w-full p-4 flex flex-col gap-3",
-            **auto,
+    kinds = [StudyLogKind.GLUCOMETER, StudyLogKind.SENSOR, StudyLogKind.WEIGHT]
+    if morning_check_in:
+        kinds.append(StudyLogKind.DAILY)
+    modals = Div(
+        *_new_modals(
+            now_local, None, today_daily, kinds=tuple(kinds), sensor_brands=_brands(sensor_brands, current_sensor),
+            check_in=check_in,
         ),
-        Div(
-            *_new_modals(
-                now_local, None, today_daily, kinds=kinds, sensor_brands=_brands(sensor_brands, current_sensor), check_in=check_in
-            ),
-            SensorHistoryModal(),
-            _modal_slot(),
-        ),
+        SensorHistoryModal(current_sensor, now_local),
+        _modal_slot(),
     )
+    return auto, modals
 
 
 def form_error(message: str):

@@ -745,24 +745,74 @@ def _ago(minutes: float) -> str:
     return f"{hours / 24:.0f} d ago"
 
 
-def _now_block(glucose_day, now_local: datetime, *, big: bool):
-    last = glucose_day.last
-    if last is None:
-        text = "No sensor data yet" if not glucose_day.has_any_reading else "No sensor data this day"
-        return Div(P(text, cls="text-xs text-muted"), cls="glucose_now")
+def _no_reading(glucose_day):
+    text = "No sensor data yet" if not glucose_day.has_any_reading else "No sensor data this day"
+    return Div(P(text, cls="text-xs text-muted"), cls="glucose_now")
+
+
+def _last_reading(glucose_day, *, big: bool):
     colour = _LEVEL_TEXT.get(glucose_day.level, "text-ink")
+    return (
+        Span(str(glucose_day.last.value), cls=f"glucose_value {colour} {'text-[42px]' if big else 'text-[34px]'}"),
+        Span(glucose_day.arrow or "", cls="text-[22px] font-bold leading-none", aria_label="trend"),
+    )
+
+
+def _reading_time(glucose_day, now_local: datetime) -> str:
+    last = glucose_day.last
     when = last.at.strftime("%H:%M")
     if last.at.date() == now_local.date():
         when += " · " + _ago((now_local - last.at).total_seconds() / 60)
+    return when
+
+
+def _now_block(glucose_day, now_local: datetime):
+    if glucose_day.last is None:
+        return _no_reading(glucose_day)
     return Div(
         Div(
-            Span(str(last.value), cls=f"glucose_value {colour} {'text-[44px]' if big else 'text-[34px]'}"),
-            Span(glucose_day.arrow or "", cls="text-[22px] font-bold leading-none", aria_label="trend"),
+            *_last_reading(glucose_day, big=False),
             Span("mg/dL", cls="text-xs text-muted font-semibold mb-[3px]"),
             cls="flex items-end gap-1.5",
         ),
-        P(when, cls="text-[11px] text-muted mt-[3px] tabular-nums"),
+        P(_reading_time(glucose_day, now_local), cls="text-[11px] text-muted mt-[3px] tabular-nums"),
         cls="glucose_now",
+    )
+
+
+# The least the small curve spans: just after midnight, a few points do not fill it.
+_MINI_MIN_HOURS = 3
+
+
+def _mini_svg(glucose_day, uid: str, now_hours: float | None) -> str:
+    """The curve of the home: the day up to now, with the range behind and its last
+    point; no hours, no meals and nothing to tap (§9.24). It stretches to its box."""
+    span = max(now_hours, _MINI_MIN_HOURS) if now_hours is not None else 24
+    points = [(min(h, span) / span * 24, v) for h, v in _line_points(glucose_day)]
+    if not points:
+        return ""
+    # The gaps are told in hours of the day, before the stretch.
+    segments, rest = [], points
+    for segment in _segments(_line_points(glucose_day)):
+        segments.append(rest[: len(segment)])
+        rest = rest[len(segment):]
+    peak = max(v for _, v in points)
+    frame = _Frame(w=120, h=54, pad_l=1, pad_r=5, pad_t=4, pad_b=4, lanes=0, y_max=min(max(220, peak + 20), 400))
+    top, bottom = frame.y(GLUCOSE_HIGH), frame.y(GLUCOSE_LOW)
+    stop = lambda g: (frame.y(g) - frame.pad_t) / (frame.plot_b - frame.pad_t)  # noqa: E731
+    t, v = points[-1]
+    return (
+        '<svg class="glucose_mini" viewBox="0 0 120 54" preserveAspectRatio="none" aria-hidden="true"><defs>'
+        f'<linearGradient id="{uid}m" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="{frame.pad_t:g}" y2="{frame.plot_b:g}">'
+        f'<stop offset="{stop(GLUCOSE_HIGH + 1):.3f}" stop-color="var(--color-glucose-high)"/>'
+        f'<stop offset="{stop(GLUCOSE_HIGH - 1):.3f}" stop-color="{_INK}"/>'
+        f'<stop offset="{stop(GLUCOSE_LOW + 1):.3f}" stop-color="{_INK}"/>'
+        f'<stop offset="{stop(GLUCOSE_LOW - 1):.3f}" stop-color="var(--color-glucose-low)"/></linearGradient></defs>'
+        f'<rect y="{_f(top)}" width="120" height="{_f(bottom - top)}" fill="rgb(190 224 198 / .45)"/>'
+        f'<path d="{_path(frame, segments)}" stroke="url(#{uid}m)" stroke-width="2.2"/>'
+        # A dot of no length: round whatever the stretch.
+        f'<path d="M{_f(frame.x(t))},{_f(frame.y(v))}h.01" stroke="{_LEVEL_FILL.get(glucose_level(v), _INK)}" stroke-width="8"/>'
+        "</svg>"
     )
 
 
@@ -781,24 +831,11 @@ def _import_chip():
         hx_encoding="multipart/form-data",
         hx_trigger="change",
         hx_swap="none",
-        hx_push_url="false",  # the home card around it would push /glucose/import
+        hx_push_url="false",
         cls="glucose_import",
         onclick="event.stopPropagation()",
         data_glucose_import="true",
     )
-
-
-def _legend(glucose_day):
-    def item(colour: str, text: str):
-        return Div(Span(cls=f"inline-block w-2.5 h-1.5 rounded-sm mr-1 {colour}"), text)
-
-    items = [item("bg-macro-carbs", "meals"), item("bg-ink", "rapid"), item("bg-white border border-ink", "basal")]
-    if glucose_day.workouts or glucose_day.stretches:
-        items.append(item("bg-sport", "sport"))
-    if glucose_day.sleep:
-        items.append(item("bg-ice-deep", "sleep"))
-    layout = "text-left grid grid-cols-2 gap-x-3" if len(items) > 3 else "text-right flex flex-col"
-    return Div(*items, cls=f"text-[11px] text-muted gap-y-0.5 {layout}")
 
 
 def _focus_panel(panels):
@@ -913,37 +950,42 @@ def history_tabs(active: str):
 
 
 def glucose_card(glucose_day, now_local: datetime, *, place: str):
-    """The card of `place` (`home` or `history`), repainted whole after an import."""
+    """The card of `place`, repainted whole after an import: the chart of the History,
+    or its strip on the home, which opens it."""
     is_today = glucose_day.day == now_local.date()
     now_hours = (now_local - glucose_day.start).total_seconds() / 3600 if is_today else None
-    tall = place == "history"
     # One id per place and day: the History keeps the neighbouring days in the
     # page, and a clip or gradient id shared between two charts paints wrong.
     uid = f"g{place}{glucose_day.day:%Y%m%d}"
-    svg, data = glucose_svg(glucose_day, tall=tall, scrub=tall, uid=uid, now_hours=now_hours)
-    # The panel texts go into the page, not into the chart's data.
-    panels = data.pop("panels", [])
     refresh = f"/glucose/card?day={glucose_day.day.isoformat()}&place={place}"
-    # In the History a finger on the chart reads it, so it does not turn the page (frontend §13).
-    swipe = {"data-no-swipe": "true"} if tall else {}
-    chart = Div(NotStr(svg), cls="glucose_chart_box", data_glucose_chart=json.dumps(data), **swipe)
     if place == "home":
+        reading = _no_reading(glucose_day) if glucose_day.last is None else Div(
+            Div(*_last_reading(glucose_day, big=True), cls="flex items-end gap-1.5"),
+            P(_reading_time(glucose_day, now_local), cls="text-[11px] text-muted mt-1 tabular-nums whitespace-nowrap"),
+            cls="glucose_now",
+        )
         return Div(
-            Div(P("Glucose", cls="web_section_label"), _import_chip(), cls="flex items-center justify-between"),
-            chart,
-            Div(_now_block(glucose_day, now_local, big=True), _legend(glucose_day), cls="flex items-end justify-between"),
+            reading,
+            NotStr(_mini_svg(glucose_day, uid, now_hours)),
             id=GLUCOSE_CARD_ID,
             role="link",
+            tabindex="0",
             aria_label="Open today's history",
-            cls="web_container w-full p-4 flex flex-col gap-2 cursor-pointer glucose_card",
+            cls="glucose_strip_day",
             hx_get="/history",
             hx_target="#main_content",
             hx_push_url="true",
+            hx_trigger="click, keydown[key=='Enter']",
             data_glucose_refresh=refresh,
         )
+    svg, data = glucose_svg(glucose_day, tall=True, scrub=True, uid=uid, now_hours=now_hours)
+    # The panel texts go into the page, not into the chart's data.
+    panels = data.pop("panels", [])
+    # A finger on the chart reads it, so it does not turn the page (frontend §13).
+    chart = Div(NotStr(svg), cls="glucose_chart_box", data_glucose_chart=json.dumps(data), data_no_swipe="true")
     return Div(
         history_tabs("glucose"),
-        Div(_now_block(glucose_day, now_local, big=False), _import_chip(), cls="flex items-start justify-between"),
+        Div(_now_block(glucose_day, now_local), _import_chip(), cls="flex items-start justify-between"),
         chart,
         *_focus_panel(panels),
         *_zone_note(glucose_day),

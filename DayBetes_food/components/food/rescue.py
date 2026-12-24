@@ -39,6 +39,8 @@ RESCUE_MODAL_ID = "rescue_modal"
 ROUGH_TAB = "rough"
 # `My foods` of the quick mode (frontend §9.27): every food of the user, no tag.
 MY_FOODS_TAB = "mine"
+# How the home asks for the pop-up on a snack (§9.2): every food of the user, as a snack.
+SNACK_TAB = "snack"
 
 # Solid controls: the pop-up card is a solid panel (frontend_conventions.md §8).
 _FIELD_CLS = "web_input w-full rounded-lg border border-line px-2 py-1.5 text-sm"
@@ -73,19 +75,21 @@ class EatenTarget:
     rough: object = None
 
 
-def rescue_open_attrs(rough: bool = False) -> dict:
+def rescue_open_attrs(kind: str = "", *, preload: bool = True) -> dict:
     """Attributes of any button that opens the rescue pop-up: it asks the
     server for a fresh form, and static/js/rescue.js opens the layer once the
     form is in, so the pop-up appears complete in a single animation (§9.6).
-    `rough` opens it on the Rough tab. It sends the meal selector of the page: only
+    `kind` is the tab it opens on, Rescue by default. `preload` keeps its form in
+    memory, so it opens at once (§12). It sends the meal selector of the page: only
     the one of the history mode of Food, `eaten_event_id`, makes it add to a meal."""
     return {
-        "hx_get": "/food/rescue/form" + (f"?kind={ROUGH_TAB}" if rough else ""),
+        "hx_get": "/food/rescue/form" + (f"?kind={kind}" if kind else ""),
         "hx_include": "#meal_selector, #plate_selector_box select",
         "hx_target": "#rescue_modal_body",
         "hx_swap": "innerHTML",
         "hx_push_url": "false",
         "data_skip_page_loading": "true",
+        **({"data_rescue_preload": "true"} if preload else {}),
     }
 
 
@@ -155,7 +159,9 @@ def _kind_tabs(
     if quick:
         tabs = [rough_tab, *food_tabs, _tab_button("My foods", MY_FOODS_TAB, not rough and kind is None, my_meal_type)]
     else:
-        tabs = [*food_tabs, rough_tab]
+        # Opened from the home's Snack, its tab is there too (§9.2).
+        snack = _tab_button("Snack", MY_FOODS_TAB, not rough, my_meal_type) if kind is None else None
+        tabs = [*food_tabs, snack, rough_tab]
     return Div(
         *tabs,
         role="tablist",

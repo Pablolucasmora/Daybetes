@@ -439,7 +439,8 @@
   });
 
   // ---- The form kept in memory (frontend_conventions.md §12) ----
-  // Asked for 300 ms after a page with a button that opens the pop-up, and
+  // Asked for 300 ms after a page with a button that opens the pop-up and is
+  // marked for it (data-rescue-preload: what is used in a hurry), and
   // again after a save, so a tap in a low never waits for the network: a pure
   // read, kept 60 s and never past a save (page_cache.js). Not in the history
   // mode of Food: there it adds to the meal chosen in `Add to`.
@@ -463,7 +464,7 @@
 
   function openerUrls() {
     var urls = [];
-    document.querySelectorAll('[hx-get^="' + FORM_PATH + '"]').forEach(function (el) {
+    document.querySelectorAll("[data-rescue-preload]").forEach(function (el) {
       var url = openerUrl(el);
       if (url && urls.indexOf(url) < 0) urls.push(url);
     });

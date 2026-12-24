@@ -81,6 +81,18 @@ def get_injection_default_pen(connection, user_id: int, day_start) -> int | None
     return int(row["id"]) if row and row["id"] is not None else None
 
 
+def get_usual_pens(connection, user_id: int) -> dict[InsulinType, int]:
+    """The default pen of each insulin type, by the same rule, for the kit of the
+    home (frontend §9.2). A type with no open pen is not there."""
+    row = _execute_query(
+        connection,
+        f"SELECT {DEFAULT_RAPID_PEN_SQL} AS rapid, {_default_pen_sql(InsulinType.BASAL)} AS basal;",
+        {"user_id": user_id, "exclude_pen_id": None},
+        commit=False,
+    )
+    return {kind: int(row[kind.value]) for kind in InsulinType if row and row[kind.value] is not None}
+
+
 def create_insulin_pen(connection, payload: InsulinPenCreate, commit: bool = True) -> int:
     """Open a pen of an active brand of the same user, checked in the INSERT itself.
 
