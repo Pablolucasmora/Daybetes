@@ -2,9 +2,9 @@
 fridge.py), kept apart so that none of them has to import another just for these
 (code_conventions.md §3.6: labels live in components)."""
 
-from fasthtml.common import Div, Input, Label, Select
+from fasthtml.common import Div, Input, Label, Option, Select
 
-from DayBetes_food.domain.constants import AmountMethod, ServingMethod, StorageLocation
+from DayBetes_food.domain.constants import AmountInputUnit, AmountMethod, ServingMethod, StorageLocation
 from DayBetes_food.domain.guide import AMOUNT_METHOD_LABELS, MACROS_SOURCE_LABELS
 
 # The look of every field of the forms: a comfortable touch height and text-sm
@@ -24,6 +24,15 @@ SERVING_METHOD_LABELS = {method: AMOUNT_METHOD_LABELS[AmountMethod(method.value)
 NOT_GIVEN_LABEL = "- Not given"
 
 
+def amount_unit_option(label: str, unit: AmountInputUnit, factor: float | None = None, selected: bool = False):
+    """A unit of an amount with its grams in `data-factor`, so changing the unit
+    rewrites the number (static/js/amount_unit.js). `factor` is for the units
+    without a constant one: a serving, or 1 % of a total. Presentation only: the
+    server converts by itself (code §7.13)."""
+    grams = unit.grams_factor if factor is None else factor
+    return Option(label, value=unit.value, selected=selected, data_factor=f"{grams:.9g}" if grams else None)
+
+
 def AmountUnitField(input_id: str, value: str, unit_options: list):
     """An amount and its unit on one row, inside a pop-up: the amount takes the
     room, so what is typed shows, and the unit only what its text needs."""
@@ -39,7 +48,14 @@ def AmountUnitField(input_id: str, value: str, unit_options: list):
                 onclick="this.select()",
                 cls=f"{_FIELD_LOOK_CLS} flex-1 min-w-0",
             ),
-            Select(*unit_options, name="amount_unit", aria_label="Unit", cls=f"{_FIELD_LOOK_CLS} shrink-0 max-w-[55%]"),
+            Select(
+                *unit_options,
+                name="amount_unit",
+                aria_label="Unit",
+                data_amount_convert="true",
+                cls=f"{_FIELD_LOOK_CLS} shrink-0 max-w-[55%]",
+            ),
+            data_amount_row="true",
             cls="flex items-center gap-2",
         ),
         cls="flex flex-col gap-1",

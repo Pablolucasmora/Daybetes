@@ -20,6 +20,7 @@ from DayBetes_food.components.modal import (
     modal_icon_button,
     modal_secondary_button,
 )
+from DayBetes_food.components.food.food_shared import amount_unit_option
 from DayBetes_food.components.food.tags import SYSTEM_TAG_LABELS
 from DayBetes_food.components.cart.cart_shared import CHECKBOX_CLS, check_icon
 from DayBetes_food.components.guide import GuideHelpButton
@@ -703,12 +704,12 @@ def _rescue_unit_options(serving_g: float | None):
     exists when the food has a serving, and then it is the starting one."""
     options = []
     if serving_g is not None:
-        options.append(Option("servings", value=AmountInputUnit.PORTION.value, selected=True))
+        options.append(amount_unit_option("servings", AmountInputUnit.PORTION, serving_g, selected=True))
     options.extend(
         [
-            Option("g", value=AmountInputUnit.GRAMS.value, selected=serving_g is None),
-            Option("oz", value=AmountInputUnit.OZ.value),
-            Option("lb", value=AmountInputUnit.LB.value),
+            amount_unit_option("g", AmountInputUnit.GRAMS, selected=serving_g is None),
+            amount_unit_option("oz", AmountInputUnit.OZ),
+            amount_unit_option("lb", AmountInputUnit.LB),
         ]
     )
     return options
@@ -751,7 +752,14 @@ def RescueLine(
                 Button("+", type="button", aria_label="More", data_rescue_step="1", cls=_STEP_BUTTON_CLS),
                 cls="flex items-center rounded-lg border border-line bg-white overflow-hidden",
             ),
-            Select(*_rescue_unit_options(serving_g), name="amount_unit", aria_label="Unit", cls=_FIELD_CLS),
+            Select(
+                *_rescue_unit_options(serving_g),
+                name="amount_unit",
+                aria_label="Unit",
+                data_amount_convert="true",
+                cls=_FIELD_CLS,
+            ),
+            data_amount_row="true",
             cls="grid grid-cols-[1fr_6.5rem] gap-2",
         ),
         # What one serving is, since the line starts in servings (§9.6).
