@@ -230,3 +230,68 @@ def test_the_user_corrects_an_estimate_through_update_food(tools, monkeypatch):
     quick_add.macros_source = MacrosSource.OFFICIAL
     with pytest.raises(module.ToolInputError, match="Only the values"):
         module._correct_estimate(tools.ctx, 20, {"carbs_g": 36})
+
+
+# ---- The macros a menu prints (§8.12, "Cartas") ----
+
+
+@pytest.fixture
+def menu(tools, monkeypatch):
+    from DayBetes_food.domain.constants import MenuSection
+    from DayBetes_food.domain.menu import MenuItemRead
+
+    def save(text, amount="whole dish"):
+        item = MenuItemRead(
+            4, "Bar Paco", "Coca de pisto", None, MenuSection.MAIN, None,
+            datetime(2026, 12, 24, tzinfo=timezone.utc), text, amount,
+        )
+        monkeypatch.setattr(tools.module, "get_menu_item", lambda c, u, id_: item if id_ == 4 else None)
+
+    return save
+
+
+FROM_MENU = {**ESTIMATE, "origin": None, "weight_g": 200, "menu_item_id": 4, "menu_portions": 0.5}
+
+
+def test_printed_carbs_make_it_official(tools, menu):
+    menu("650 kcal 80 carbs 30 fats")
+    result = tools.module._add_estimate(tools.ctx, FROM_MENU)
+    request = tools.added[0]
+    # Half the dish: 40 g of carbs, 15 of fats and 325 kcal in 200 g.
+    assert request.nutrients.carbs_100g == pytest.approx(20.0)
+    assert request.nutrients.fats_100g == pytest.approx(7.5)
+    assert request.nutrients.calories_100g == pytest.approx(162.5)
+    assert request.nutrients.proteins_100g == pytest.approx(3.0)  # not printed: DiaBot's
+    assert request.macros_source is MacrosSource.OFFICIAL and request.origin == "Bar Paco"
+    assert request.estimate_basis is None and request.estimate_reference_id is None
+    assert "From the menu: 650 kcal 80 carbs 30 fats (whole dish) x 0.5." in request.description
+    # Its carbs are not DiaBot's, so they stay out of the calibration.
+    assert result["added"]["kind"] == "menu" and result["added"]["carbs_g"] == pytest.approx(40.0)
+
+
+def test_only_kcal_is_still_an_estimate(tools, menu):
+    menu("650 kcal")
+    tools.module._add_estimate(tools.ctx, FROM_MENU)
+    request = tools.added[0]
+    assert request.macros_source is MacrosSource.AI_ESTIMATE
+    assert request.estimate_basis is EstimateBasis.WHOLE_DISH
+    assert request.nutrients.carbs_100g == pytest.approx(15.0)
+    assert request.nutrients.calories_100g == pytest.approx(119.0)
+
+
+def test_the_users_correction_wins_over_the_menu(tools, menu):
+    menu("80 carbs")
+    tools.state["references"] = [_reference(basis=EstimateBasis.USER_CORRECTED)]
+    with pytest.raises(tools.module.ToolInputError, match="corrected"):
+        tools.module._add_estimate(tools.ctx, FROM_MENU)
+    # An earlier estimate of DiaBot does not.
+    tools.state["references"] = [_reference()]
+    tools.module._add_estimate(tools.ctx, FROM_MENU)
+    assert len(tools.added) == 1
+
+
+@pytest.mark.parametrize("wrong", [{"menu_item_id": 9}, {"menu_portions": None}, {"menu_portions": 0}, {"reference_id": 5}])
+def test_a_wrong_menu_dish_is_rejected(tools, menu, wrong):
+    menu("80 carbs")
+    with pytest.raises(tools.module.ToolInputError):
+        tools.module._add_estimate(tools.ctx, {**FROM_MENU, **wrong})

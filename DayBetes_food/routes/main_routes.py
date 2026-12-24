@@ -33,6 +33,7 @@ from DayBetes_food.database.queries import (
     list_insulin_brands,
     list_open_insulin_pens,
     get_injection_default_pen,
+    get_usual_pens,
     list_planned_intake_events,
     list_portions_by_event,
     list_sensor_brands,
@@ -63,10 +64,10 @@ def setup_main_routes(rt):
     def get(req):
         user_id = get_current_user_id()
         user, latest_event, portions, pens, brands, review_count = None, None, [], [], [], 0
-        default_pen_id = None
+        default_pen_id, usual_pens = None, {}
         today_daily = current_sensor = card = check_in = None
         morning_check_in = True
-        logging_mode = None
+        logging_mode, cart_meals = None, 0
         injection_meals, sensor_brands = MEAL_NOT_READ, None
         if user_id:
             with get_connection() as connection:
@@ -78,12 +79,13 @@ def setup_main_routes(rt):
                     return RedirectResponse(url="/welcome", status_code=303)
                 user = get_user_by_id(connection, int(user_id))
                 events = list_planned_intake_events(connection, int(user_id))
-                latest_event = events[0] if events else None
+                latest_event, cart_meals = events[0] if events else None, len(events)
                 if latest_event:
                     portions = list_portions_by_event(connection, int(user_id), latest_event.id)
                 pens = list_open_insulin_pens(connection, int(user_id))
                 # Basal first thing in the insulin day, else the usual rapid pen (measurement §8.4).
                 default_pen_id = get_injection_default_pen(connection, int(user_id), insulin_day_start(local_now()))
+                usual_pens = get_usual_pens(connection, int(user_id))
                 brands = list_insulin_brands(connection, int(user_id))
                 review_count = count_needs_review(connection, int(user_id))
                 # The study block shows whether this morning's check-in is done (frontend §9.18).
@@ -121,6 +123,8 @@ def setup_main_routes(rt):
                 injection_meals=injection_meals,
                 sensor_brands=sensor_brands,
                 check_in=check_in,
+                cart_meals=cart_meals,
+                usual_pens=usual_pens,
             ),
         )
 

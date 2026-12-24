@@ -239,6 +239,13 @@ def _dish_row(item, *, deletable: bool, show_section: bool):
                 cls="flex items-baseline gap-2",
             ),
             P(detail, cls="text-xs text-gray-500") if detail else None,
+            # What DiaBot read, in view so it can be checked (§9.13).
+            P(
+                Span(item.macros_text, cls="font-medium text-gray-700"), f" · {item.macros_amount}",
+                cls="text-xs text-gray-500 tabular-nums",
+            )
+            if item.macros_text
+            else None,
             cls="flex-1 min-w-0 flex flex-col gap-0.5",
         ),
         trash,

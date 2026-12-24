@@ -45,6 +45,11 @@ class MealType(str, Enum):
     DRINK = "drink"
 
 
+# Taken on their own, not a main meal of the day: the glucose chart draws them on
+# its strip, and they do not end the window of a meal (measurement §14.4).
+SMALL_TAKES = frozenset({MealType.RESCUE, MealType.EXERCISE, MealType.SNACK, MealType.DRINK})
+
+
 @unique
 class IntakeEventState(str, Enum):
     PLANNED = "planned"

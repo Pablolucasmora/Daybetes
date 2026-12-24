@@ -13,7 +13,7 @@ import json
 
 from fasthtml.common import *
 
-from DayBetes_food.components.food.food_shared import AmountUnitField, STORAGE_LABELS
+from DayBetes_food.components.food.food_shared import AmountUnitField, STORAGE_LABELS, amount_unit_option
 from DayBetes_food.components.modal import (
     MODAL_NAME_CLS,
     ModalLayer,
@@ -230,10 +230,13 @@ def FoodActionsStore(entry_type: FoodEntryType, entry_id: int, entry: FoodEntryS
     + of the row does. On success static/js/fridge.js closes it and gives the notice."""
     has_serving = entry.default_portion is not None
     form_id = f"food_actions_store_form_{entry_type.value}_{entry_id}"
-    units = [Option("g", value=AmountInputUnit.GRAMS.value, selected=not has_serving)]
+    units = [amount_unit_option("g", AmountInputUnit.GRAMS, selected=not has_serving)]
     if has_serving:
         units.insert(
-            0, Option(f"serving ({entry.default_portion:g} g)", value=AmountInputUnit.PORTION.value, selected=True)
+            0,
+            amount_unit_option(
+                f"serving ({entry.default_portion:g} g)", AmountInputUnit.PORTION, float(entry.default_portion), selected=True
+            ),
         )
     return Div(
         actions_header("Save to fridge", entry.name or "Unnamed", back_url=food_actions_url(entry_type, entry_id)),

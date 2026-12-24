@@ -75,6 +75,7 @@ from DayBetes_food.components.food.food_list import eaten_meal_label
 from DayBetes_food.components.food.rescue import (
     MY_FOODS_TAB,
     ROUGH_TAB,
+    SNACK_TAB,
     EatenTarget,
     RescueBody,
     RescueLine,
@@ -172,12 +173,13 @@ def _create_rescue_meal(connection, user_id: int, meal_type: MealType, meal_time
 
 def _rescue_tab(kind: str, rough: bool = False) -> SystemTag | None:
     """The food tab of the pop-up: a system tag, Rescue by default, or None for
-    `My foods` of the quick mode (frontend §9.27).
+    every food of the user: `My foods` of the quick mode (frontend §9.27) and the
+    home's Snack (§9.2).
 
     Raises:
         ValidationError: a value outside the closed set.
     """
-    if kind == MY_FOODS_TAB:
+    if kind in (MY_FOODS_TAB, SNACK_TAB):
         return None
     return (None if rough else parse_enum(SystemTag, kind, field="kind")) or SystemTag.RESCUE
 
@@ -224,7 +226,10 @@ def setup_adding_routes(rt):
             rows = get_rescue_entries_suggestions(connection, int(user_id), tab, search="", limit=30)
             event = get_eaten_meal(connection, int(user_id), eaten_id)
             quick = get_logging_prefs(connection, int(user_id)).mode is LoggingMode.QUICK
-            my_meal_type = meal_type_for_time(connection, int(user_id), now.time()) if quick else None
+            if kind == SNACK_TAB:
+                my_meal_type = MealType.SNACK
+            else:
+                my_meal_type = meal_type_for_time(connection, int(user_id), now.time()) if quick else None
             # Adding to an eaten meal there is nothing to choose (§9.6).
             waiting = [] if event else list_waiting_meals(connection, int(user_id))
         if eaten_id and event is None:

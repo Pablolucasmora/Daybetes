@@ -12,12 +12,13 @@ from DayBetes_food.components.injection_zone import (
 from DayBetes_food.components.modal import (
     modal_confirm_button,
     ModalLayer,
-    open_modal_js,
 )
-from DayBetes_food.components.food.rescue import RescueModal, rescue_open_attrs
+from DayBetes_food.components.food.rescue import RescueModal
 from DayBetes_food.components.injection_meal import MEAL_NOT_READ, InjectionMealField
 from DayBetes_food.components.insulin_pen import InsulinPenModal, PenSelect, open_pen_modal_js
-from DayBetes_food.components.study_log import menu_study_block
+from DayBetes_food.components.menu.kit import GlucoseStrip, Kit, Shelf
+from DayBetes_food.components.pen_art import DosePen
+from DayBetes_food.components.study_log import home_logs
 from DayBetes_food.components.meal_types import MEAL_TYPE_LABELS
 from DayBetes_food.domain.constants import InsulinType, LoggingMode
 from DayBetes_food.time_utils import local_now, to_local
@@ -35,15 +36,23 @@ def _meal_totals(portions) -> dict:
     return totals
 
 
-def _current_meal_card(latest_event, portions):
-    """What the user is eating now: the planned meal and its carbs, the number
-    the insulin dose depends on. Tapping it opens the cart."""
+def _ticket(stub, *body, **attrs):
+    return Div(
+        Div(*stub, cls="meal_ticket_stub"), Div(*body, cls="meal_ticket_body"),
+        cls="web_container meal_ticket" + (" cursor-pointer" if attrs else ""), **attrs,
+    )
+
+
+def _current_meal_card(latest_event, portions, cart_meals: int = 1):
+    """What the user is eating now, as a ticket: on its stub the carbs, the number
+    the insulin dose depends on. Tapping it opens the cart, whose floating button
+    the home does not show (frontend §14), so it also says how many more wait there."""
     if not latest_event:
-        return Div(
+        return _ticket(
+            (Span("–", cls="meal_ticket_carbs"), Span("g carbs", cls="meal_ticket_unit")),
             P("Current meal", cls="web_section_label"),
             P("No meal in progress", cls="text-base font-semibold"),
-            P("Add a food and a new meal starts.", cls="text-sm text-gray-600"),
-            cls="web_container w-full p-5 flex flex-col gap-1",
+            P("Add a food and a new meal starts.", cls="text-xs text-muted"),
         )
 
     totals = _meal_totals(portions)
@@ -62,53 +71,42 @@ def _current_meal_card(latest_event, portions):
         for part in (
             MEAL_TYPE_LABELS.get(latest_event.meal_type.value, latest_event.meal_type.value) if latest_event.meal_type else None,
             meal_time.strftime("%H:%M") if meal_time else None,
-            f"{len(portions)} ingredient{'s' if len(portions) != 1 else ''}",
+            f"{len(portions)} item{'s' if len(portions) != 1 else ''}",
         )
         if part
     )
-    secondary = (
-        ("Fats", totals["fats"]),
-        ("Proteins", totals["proteins"]),
-        ("Fiber", totals["fiber"]),
-    )
-    return Div(
+    more = f"+{cart_meals - 1} in cart ›" if cart_meals > 1 else "Open cart ›"
+    return _ticket(
+        (
+            Span(f"{totals['carbs']:.0f}", cls="meal_ticket_carbs"),
+            Span(
+                "g carbs",
+                Span(
+                    cls="h-2 w-2 rounded-full",
+                    style=f"background-color: {reliability};",
+                    title="Data reliability (green = reliable, red = uncertain)",
+                ),
+                cls="meal_ticket_unit",
+            ),
+        ),
         Div(
             P("Current meal", cls="web_section_label"),
-            Span("Open cart ›", cls="text-xs font-semibold text-gray-700"),
-            cls="flex items-center justify-between",
+            Span(more, cls="text-xs font-semibold text-ink shrink-0"),
+            cls="flex items-center justify-between gap-2",
         ),
-        H2(latest_event.name or f"Meal #{latest_event.id}", cls="text-lg font-semibold truncate"),
-        P(subtitle, cls="text-xs text-gray-600 -mt-1"),
-        Div(
-            Span(f"{totals['carbs']:.0f}", cls="text-4xl font-bold tabular-nums"),
-            Span("g carbs", cls="text-sm font-medium text-gray-700"),
-            Span(
-                cls="ml-auto h-3 w-3 rounded-full self-center",
-                style=f"background-color: {reliability};",
-                title="Data reliability (green = reliable, red = uncertain)",
-            ),
-            cls="flex items-baseline gap-2 mt-2",
-        ),
+        H2(latest_event.name or f"Meal #{latest_event.id}", cls="text-base font-semibold truncate"),
+        P(subtitle, cls="text-xs text-muted truncate"),
         P(
-            f"{totals['amount']:.0f} g served · {totals['calories']:.0f} kcal",
-            cls="text-xs text-gray-600",
-        ),
-        Div(
-            *[
-                Div(
-                    P(label, cls="text-[11px] text-gray-600"),
-                    P(f"{value:.1f} g", cls="text-sm font-semibold tabular-nums"),
-                    cls="flex flex-col",
-                )
-                for label, value in secondary
-            ],
-            cls="grid grid-cols-3 gap-2 mt-2 pt-3 border-t border-white",
+            f"{totals['calories']:.0f} kcal · F {totals['fats']:.0f} · P {totals['proteins']:.0f} · Fiber {totals['fiber']:.0f}",
+            cls="text-xs text-muted truncate",
         ),
         role="button",
         tabindex="0",
         hx_get="/cart",
         hx_target="#main_content",
         hx_push_url="true",
+        # Rises as from the floating button (static/js/cart_button.js).
+        data_cart_open="true",
         **{
             "hx-on:keydown": (
                 "if(event.key==='Enter' || event.key===' '){"
@@ -117,7 +115,6 @@ def _current_meal_card(latest_event, portions):
                 "}"
             )
         },
-        cls="web_container w-full p-5 flex flex-col gap-1 cursor-pointer",
     )
 
 
@@ -141,20 +138,42 @@ def _section_title(text: str):
     return P(text, cls="web_section_label px-1")
 
 
-def _quick_log_block():
-    """The way to log a meal in Quick mode (frontend §9.2, §9.27): Food, where
-    choosing a food saves it. No cart, so none of the ways that fill one."""
+def _page_attrs(url: str) -> dict:
+    return {"hx_get": url, "hx_target": "#main_content", "hx_push_url": "true"}
+
+
+def _add_food_block(quick: bool):
+    """The ways to add food: what was eaten, looked up in Food or scanned, and, as
+    text, the ones used now and then. Quick mode has no cart, so only Food, where
+    choosing a food saves it (frontend §9.2, §9.27)."""
+    search = Button("What did you eat?", type="button", cls="home_search_text", **_page_attrs("/food"))
+    if quick:
+        return Div(_section_title("Log a meal"), Div(search, cls="home_search"), cls="flex flex-col gap-2")
+    links = (
+        ("Only carbs", "/food/quick_add/form"),
+        ("New food", "/food/create/catalog/form"),
+        ("New dish", "/food/create/manual_intake/form"),
+        # The Fridge pill of Food, with the current meal already chosen (§9.2).
+        ("From fridge", "/food?filter=fridge"),
+    )
     return Div(
-        _section_title("Log a meal"),
-        Button(
-            "What did you eat?",
-            type="button",
-            cls="web_button bg-white w-full text-left text-sm text-gray-500 px-4 py-3",
-            hx_get="/food",
-            hx_target="#main_content",
-            hx_push_url="true",
+        _section_title("Add to your meal"),
+        Div(
+            search,
+            Button(
+                Img(src="/images/ui/bar_code.svg", alt="", cls="w-6 h-6 invert"),
+                type="button",
+                aria_label="Scan a barcode",
+                cls="home_search_scan",
+                **_page_attrs("/scanner"),
+            ),
+            cls="home_search",
         ),
-        cls="web_container w-full p-4 flex flex-col gap-3",
+        Div(
+            *[Button(label, type="button", cls="kit_link py-1.5", **_page_attrs(url)) for label, url in links],
+            cls="flex justify-between px-1",
+        ),
+        cls="flex flex-col gap-2",
     )
 
 
@@ -174,14 +193,17 @@ def quick_actions(
     injection_meals=MEAL_NOT_READ,
     sensor_brands=None,
     check_in=None,
+    cart_meals: int = 1,
+    usual_pens=None,
 ):
-    """`injection_meals`: the Meal field of `Log injection` as the route read it
+    """`usual_pens`: the id of the default pen of each insulin type.
+    `injection_meals`: the Meal field of `Log injection` as the route read it
     (`dose_meal_choice`, frontend §9.9); `sensor_brands`, the applicator's
     brands (§9.21). Both drawn with the page, so their pop-ups open full."""
     default_pen_type = next((pen.insulin_type for pen in pens if pen.id == default_pen_id), None)
+    kit_pens = [pen for kind in InsulinType for pen in pens if pen.id == (usual_pens or {}).get(kind)]
     now = local_now()
     modal_id = "menu_injection_modal"
-    open_js = open_modal_js(modal_id)
     switch_insulin_js = (
         f"const box=document.getElementById('{modal_id}');"
         "if(!box) return;"
@@ -194,127 +216,50 @@ def quick_actions(
         "hint.classList.toggle('hidden',!!opt&&opt.dataset.insulinType==='basal');"
     )
 
-    create_button_cls = "web_button w-full py-3 text-sm font-medium flex flex-col items-center gap-1"
-    study_block, study_modals = menu_study_block(
+    auto_check_in, study_modals = home_logs(
         now, today_daily, current_sensor, morning_check_in=morning_check_in, sensor_brands=sensor_brands,
         check_in=check_in,
     )
     quick = logging_mode is LoggingMode.QUICK
-    quick_grid = Div(
-        # The glucose of the day goes first (frontend §9.2, §9.24).
-        glucose_card,
+    blocks = Div(
+        # The glucose of now and the glucometer go first (frontend §9.2, §9.24).
+        GlucoseStrip(glucose_card),
         # Quick mode has no meal in progress, only a planned one left to confirm (§9.27).
-        None if quick and not latest_event else _current_meal_card(latest_event, portions),
+        None if quick and not latest_event else _current_meal_card(latest_event, portions, cart_meals),
         _review_reminder(review_count),
         # A day without logged meals to confirm (frontend §9.26).
         guess_reminder,
-        # The study logs of every day, at hand at the top (frontend §9.18).
-        study_block,
-        _quick_log_block()
-        if quick
-        else Div(
-            _section_title("Add to your meal"),
-            Div(
-                Button(
-                    "What did you eat?",
-                    type="button",
-                    cls="web_button bg-white flex-1 text-left text-sm text-gray-500 px-4 py-3",
-                    hx_get="/food",
-                    hx_target="#main_content",
-                    hx_push_url="true",
-                ),
-                Button(
-                    Img(src="/images/ui/bar_code.svg", alt="Scan a barcode", cls="w-7 h-7"),
-                    type="button",
-                    cls="web_button px-3 py-2 flex items-center justify-center",
-                    hx_get="/scanner",
-                    hx_target="#main_content",
-                    hx_push_url="true",
-                ),
-                cls="flex gap-3",
-            ),
-            Div(
-                Button(
-                    Span("Quick add"),
-                    Span("only carbs", cls="text-[11px] text-gray-500 font-normal"),
-                    type="button",
-                    cls=create_button_cls,
-                    hx_get="/food/quick_add/form",
-                    hx_target="#main_content",
-                    hx_push_url="true",
-                ),
-                Button(
-                    Span("New food"),
-                    Span("packaged", cls="text-[11px] text-gray-500 font-normal"),
-                    type="button",
-                    cls=create_button_cls,
-                    hx_get="/food/create/catalog/form",
-                    hx_target="#main_content",
-                    hx_push_url="true",
-                ),
-                Button(
-                    Span("New dish"),
-                    Span("homemade / out", cls="text-[11px] text-gray-500 font-normal"),
-                    type="button",
-                    cls=create_button_cls,
-                    hx_get="/food/create/manual_intake/form",
-                    hx_target="#main_content",
-                    hx_push_url="true",
-                ),
-                # The Fridge pill of Food, with the current meal already chosen (§9.2).
-                Button(
-                    Span("From fridge"),
-                    Span("leftovers", cls="text-[11px] text-gray-500 font-normal"),
-                    type="button",
-                    cls=create_button_cls,
-                    hx_get="/food?filter=fridge",
-                    hx_target="#main_content",
-                    hx_push_url="true",
-                ),
-                cls="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-4 gap-3",
-            ),
-            cls="web_container w-full p-4 flex flex-col gap-3",
-        ),
+        _add_food_block(quick),
+        Div(_section_title("Log right away"), Shelf(), cls="flex flex-col gap-2"),
         Div(
-            _section_title("Insulin"),
-            Button(
-                "Log injection",
-                type="button",
-                cls="web_button web_button_primary w-full py-3 text-sm",
-                onclick=open_js,
+            Div(
+                _section_title("Your kit"),
+                Div(
+                    Button("New pen", type="button", cls="kit_link py-1.5", onclick=open_pen_modal_js()),
+                    # Meds, periods, notes and every log (§9.18).
+                    Button("All logs", type="button", cls="kit_link py-1.5", **_page_attrs("/log")),
+                    cls="flex gap-4 px-1",
+                ),
+                cls="flex items-center justify-between",
             ),
-            # Taking a new pen out of the fridge (frontend_conventions.md §9.9).
-            Button(
-                "New pen",
-                type="button",
-                cls="web_button w-full py-3 text-sm",
-                onclick=open_pen_modal_js(),
+            Kit(
+                kit_pens,
+                modal_id,
+                now,
+                # The pop-up proposes the basal pen until its dose of the day is in (§8.4).
+                basal_done=default_pen_type is not InsulinType.BASAL,
+                current_sensor=current_sensor,
+                morning_check_in=morning_check_in,
+                check_in_done=today_daily is not None,
+                **auto_check_in,
             ),
-            cls="web_container w-full p-4 flex flex-col gap-3",
-        ),
-        # Same pop-up as the bolt of the Food header (frontend_conventions.md §9.6).
-        Div(
-            _section_title("Rescue"),
-            Button(
-                "Log rescue",
-                type="button",
-                cls="web_button w-full py-3 text-sm",
-                **rescue_open_attrs(),
-            ),
-            # Same pop-up, on its Rough tab: a meal without detail (study §6.3).
-            Button(
-                "Log rough meal",
-                type="button",
-                cls="web_button w-full py-3 text-sm",
-                **rescue_open_attrs(rough=True),
-            ),
-            cls="web_container w-full p-4 flex flex-col gap-3",
+            cls="flex flex-col gap-1",
         ),
         cls="w-xs md:w-md flex flex-col gap-5",
     )
 
     injection_modal = ModalLayer(
-        P("Insulin injection", cls="text-lg font-semibold"),
+        P("Log injection", cls="text-lg font-semibold"),
         Form(
             # The type comes from the pen's brand (frontend_conventions.md §9.9).
             Div(
@@ -328,6 +273,21 @@ def quick_actions(
                     cls="web_input border border-white rounded-lg px-2 py-1 text-base w-full min-w-0",
                     onchange=switch_insulin_js,
                 ),
+                cls="flex flex-col gap-1",
+            ),
+            Div(
+                Label(
+                    "Dose (U)",
+                    # Optional only for rapid: hidden when the chosen pen is basal.
+                    Span(
+                        " - optional",
+                        data_menu_dose_optional="true",
+                        cls="hidden" if default_pen_type is InsulinType.BASAL else None,
+                    ),
+                    cls="text-xs text-gray-600",
+                    **{"for": "menu_injection_units"},
+                ),
+                DosePen(pens, default_pen_id, input_id="menu_injection_units"),
                 cls="flex flex-col gap-1",
             ),
             Div(
@@ -366,29 +326,6 @@ def quick_actions(
                     ),
                     cls="flex flex-col gap-1 flex-1 min-w-0",
                 ),
-                Div(
-                    Label(
-                        "Dose (U)",
-                        # Optional only for rapid: hidden when the chosen pen is basal.
-                        Span(
-                            " - optional",
-                            data_menu_dose_optional="true",
-                            cls="hidden" if default_pen_type is InsulinType.BASAL else None,
-                        ),
-                        cls="text-xs text-gray-600",
-                    ),
-                    Input(
-                        type="text",
-                        name="units",
-                        inputmode="decimal",
-                        pattern="[0-9]+([\\.,][0-9]+)?",
-                        placeholder="e.g. 8.5",
-                        aria_label="Dose in units",
-                        cls="web_input border border-white rounded-lg px-2 py-1 text-sm",
-                    ),
-                    cls="flex flex-col gap-1 flex-1 min-w-0",
-                ),
-                cls="grid grid-cols-2 gap-3",
             ),
             InjectionMealField("menu_injection_meal", can_create=True, choice=injection_meals),
             InjectionZonePicker(),
@@ -397,8 +334,8 @@ def quick_actions(
             Div(id="menu_injection_error"),
             Div(
                 modal_confirm_button(
-                    "OK",
-                    cls="ml-auto",
+                    "Log injection",
+                    cls="w-full",
                     hx_post="/menu/injection_log",
                     hx_include="closest form",
                     hx_target="#menu_injection_error",
@@ -409,15 +346,17 @@ def quick_actions(
             cls="flex flex-col gap-3",
         ),
         modal_id=modal_id,
-        card_cls="gap-3",
+        card_cls="gap-3 max-h-[88vh] overflow-y-auto",
     )
 
     actions = Div(
-        quick_grid,
+        blocks,
         injection_modal,
         InsulinPenModal(brands, now.date().isoformat()),
         RescueModal(),
         study_modals,
+        # The ticket opens the cart here (frontend §14).
+        data_hide_cart="true",
         cls="relative"
     )
 

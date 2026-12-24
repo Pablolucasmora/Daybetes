@@ -19,7 +19,7 @@ only chooses the food, the amount and how the amount was obtained (U2).
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import Enum
 
@@ -48,6 +48,7 @@ from DayBetes_food.database.queries import (
     list_estimate_references,
     list_splash_buttons,
     list_menu_places,
+    get_menu_item,
     save_menu_items,
     search_menu_items,
     get_off_product_by_code,
@@ -79,6 +80,8 @@ from DayBetes_food.domain.menu import (
     MENU_PLACE_MAX_LENGTH,
     MENU_PLACES_LISTED_MAX,
     MENU_SEARCH_RESULTS_MAX,
+    MenuItemRead,
+    menu_macros_note,
     parse_menu_items,
     parse_menu_place,
     saved_place_name,
@@ -400,8 +403,20 @@ TOOL_DEFINITIONS = [
                         },
                         "section": {"type": "string", "enum": [section.value for section in MenuSection]},
                         "price": {"type": ["number", "null"], "description": "As printed, or null."},
+                        "macros": {
+                            "type": ["string", "null"],
+                            "description": "Only the values the menu prints for the dish, each number before its "
+                            "name, with these names: kcal, carbs, sugars, fats, saturated, proteins, fiber "
+                            "(\"650 kcal 45 carbs 30 fats 40 proteins\"). Leave out salt and anything else. "
+                            "Null when it prints none: never estimate them here.",
+                        },
+                        "macros_amount": {
+                            "type": ["string", "null"],
+                            "description": "The amount those values are for: \"whole dish\" (the usual), "
+                            "\"100 g\", \"250 g serving\". Null without macros.",
+                        },
                     },
-                    "required": ["name", "description", "section", "price"],
+                    "required": ["name", "description", "section", "price", "macros", "macros_amount"],
                     "additionalProperties": False,
                 },
             },
@@ -413,7 +428,8 @@ TOOL_DEFINITIONS = [
     _tool(
         "search_menu",
         "Search the dishes saved from the user's restaurant menus: name, description and place. "
-        "Use it before estimating a dish of a place (\"el arroz de La Tasca\"). At most 8 rows.",
+        "Use it before estimating a dish of a place (\"el arroz de La Tasca\"). At most 8 rows. A dish "
+        "with macros is added with add_estimate and its menu_item_id, so its printed values are used.",
         {
             "query": {"type": "string", "description": "A few words of the dish."},
             "place": {**_NULLABLE_TEXT, "description": "Only this place, or null for any."},
@@ -449,13 +465,25 @@ TOOL_DEFINITIONS = [
         "energy. To improve a reference with ingredients, send reference_id and ingredients; "
         "if it was already estimated from ingredients, first ask the user with offer_replies "
         "and send update_reference true only after a yes. different_dish true only when the "
-        "user says it is another dish with the same name.",
+        "user says it is another dish with the same name. When search_menu gives macros for "
+        "the dish, send its menu_item_id and menu_portions, without reference_id or ingredients: "
+        "the server takes the printed values and yours only fill in what the menu does not print, "
+        "so still give every nutrient, consistent with the printed ones.",
         {
             "name": {"type": "string"},
             "weight_g": {"type": "number"},
             "pieces": {
                 "type": ["integer", "null"],
                 "description": "How many separate pieces the user counted (2 croquetas: 2), so +1 adds one piece.",
+            },
+            "menu_item_id": {
+                "type": ["integer", "null"],
+                "description": "menu_item_id of search_menu, for a dish with macros.",
+            },
+            "menu_portions": {
+                "type": ["number", "null"],
+                "description": "How many times macros_amount weight_g is: 1 for the whole dish, 0.5 for half, "
+                "2.5 for 250 g when the values are for 100 g.",
             },
             "reference_id": {
                 "type": ["integer", "null"],
@@ -1534,6 +1562,38 @@ def _ingredient_estimate(ctx: ToolContext, tool_input: dict, weight_g: float) ->
     return dish_from_ingredients(ingredients, references, caffeine * 100 / weight_g), ingredients
 
 
+def _menu_dish(ctx: ToolContext, tool_input: dict) -> tuple[MenuItemRead, float] | None:
+    """The saved dish whose printed macros an estimate uses, and how many times
+    their amount was eaten (§8.12, "Cartas"); None when it uses none."""
+    if tool_input.get("menu_item_id") is None:
+        return None
+    if tool_input.get("reference_id") is not None or tool_input.get("ingredients") is not None:
+        raise ToolInputError("Send menu_item_id without reference_id or ingredients.")
+    item = get_menu_item(ctx.connection, ctx.user_id, tool_id(tool_input.get("menu_item_id"), "menu_item_id"))
+    if item is None:
+        raise ToolInputError("There is no such menu dish: take menu_item_id from search_menu.")
+    if not item.macros:
+        raise ToolInputError("The menu prints no macros for that dish: estimate it with menu_item_id null.")
+    portions = tool_number(tool_input.get("menu_portions"), "menu_portions", required=True)
+    if portions <= 0:
+        raise ToolInputError("menu_portions must be greater than 0.")
+    return item, portions
+
+
+def _corrected_reference(ctx: ToolContext, name: str, origin: str | None):
+    """The user's own correction of this dish at this place, or None."""
+    return next(
+        (
+            reference
+            for reference in list_estimate_references(
+                ctx.connection, ctx.user_id, name, ESTIMATE_REFERENCE_DAYS, ESTIMATE_REFERENCES_MAX
+            )
+            if reference.estimate_basis is EstimateBasis.USER_CORRECTED and _same_place(reference.origin, origin)
+        ),
+        None,
+    )
+
+
 def _add_estimate(ctx: ToolContext, tool_input: dict) -> dict:
     weight = tool_number(tool_input.get("weight_g"), "weight_g", required=True)
     try:
@@ -1543,7 +1603,21 @@ def _add_estimate(ctx: ToolContext, tool_input: dict) -> dict:
         note = parse_manual_intake_description(tool_input.get("note"))
         homemade = tool_bool(tool_input.get("homemade"), "homemade")
         update_reference = bool(tool_bool(tool_input.get("update_reference"), "update_reference"))
-        reference = _estimate_reference(ctx, tool_input, name, origin)
+        menu_dish = _menu_dish(ctx, tool_input)
+        if menu_dish is not None:
+            origin = menu_dish[0].place
+        # Carbs printed by the place itself are published data, not an estimate (study §6.3).
+        official = menu_dish is not None and "carbs_100g" in menu_dish[0].macros
+        if official:
+            reference = None
+            corrected = _corrected_reference(ctx, name, origin)
+            if corrected is not None and not tool_bool(tool_input.get("different_dish"), "different_dish"):
+                raise ToolInputError(
+                    f"The user corrected this dish ({_reference_text(corrected)}): reuse it with reference_id and "
+                    "menu_item_id null; their correction wins."
+                )
+        else:
+            reference = _estimate_reference(ctx, tool_input, name, origin)
         description = note
         if tool_input.get("ingredients") is not None:
             if reference is not None and reference.estimate_basis is EstimateBasis.USER_CORRECTED:
@@ -1568,6 +1642,11 @@ def _add_estimate(ctx: ToolContext, tool_input: dict) -> dict:
             description = note or reference.description
         else:
             totals = _estimate_totals(tool_input, _ESTIMATE_TOTALS.values())
+            if menu_dish is not None:
+                item, portions = menu_dish
+                totals.update({field: value * portions for field, value in item.macros.items()})
+                printed_kcal = totals.pop("calories_100g", None)
+                description = menu_macros_note(item, portions, note)
             missing = [_ESTIMATE_TOTALS[field] for field, value in totals.items() if value is None]
             if missing:
                 raise ToolInputError(
@@ -1576,15 +1655,21 @@ def _add_estimate(ctx: ToolContext, tool_input: dict) -> dict:
                     + "."
                 )
             nutrients = complete_ai_estimate(nutrients_from_totals(totals, weight_g))
-            basis = EstimateBasis.WHOLE_DISH
+            if official:
+                if printed_kcal is not None:
+                    energy = nutrients_from_totals({"calories_100g": printed_kcal}, weight_g)
+                    nutrients = replace(nutrients, calories_100g=energy.calories_100g)
+                basis = None
+            else:
+                basis = EstimateBasis.WHOLE_DISH
         require_carbs(nutrients)
         request = QuickAddRequest(
             name=name,
             weight_g=weight_g,
             nutrients=nutrients,
             description=description,
-            # Both are the assistant's estimate (§8.12, study §6.3).
-            macros_source=MacrosSource.AI_ESTIMATE,
+            # The assistant's estimate (§8.12, study §6.3), unless the menu prints the carbs.
+            macros_source=MacrosSource.OFFICIAL if official else MacrosSource.AI_ESTIMATE,
             amount_method=AmountMethod.AI_ESTIMATE,
             origin=origin,
             estimate_basis=basis,
@@ -1602,8 +1687,9 @@ def _add_estimate(ctx: ToolContext, tool_input: dict) -> dict:
                 "grams": _round(weight_g),
                 "carbs_g": _round(nutrients.carbs_100g * weight_g / 100),
                 "amount_method": AmountMethod.AI_ESTIMATE.value,
-                "kind": "estimate",
-                "estimate_basis": basis.value,
+                # Printed carbs say nothing of how DiaBot estimates them (calibration).
+                "kind": "menu" if official else "estimate",
+                "estimate_basis": basis.value if basis is not None else None,
                 # The same values as last time: only the weight was estimated now.
                 "same_values_as": reference.id if reference is not None and tool_input.get("ingredients") is None else None,
                 "food_id": portion_id,
@@ -2172,11 +2258,14 @@ def _search_menu(ctx: ToolContext, tool_input: dict) -> dict:
         "results": [
             _compact(
                 {
+                    "menu_item_id": item.id if item.macros_text else None,
                     "place": _third_party_text(item.place),
                     "name": _third_party_text(item.name),
                     "section": item.section.value,
                     "description": _third_party_text(item.description),
                     "price": item.price,
+                    "macros": item.macros_text,
+                    "macros_amount": _third_party_text(item.macros_amount),
                 }
             )
             for item in items

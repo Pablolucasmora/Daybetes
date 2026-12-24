@@ -1,8 +1,9 @@
 """Dishes read from restaurant menus (code_conventions.md §8.12, "Cartas"; §11.2.12).
 
 What DiaBot keeps of a menu: the place, and for each dish its name, its main
-ingredients in DiaBot's own words, its section and its price. Never the photo,
-the menu's literal text or macros. Pure logic: no database.
+ingredients in DiaBot's own words, its section, its price and, when the menu
+prints them, its macros. Never the photo or the menu's literal text. Pure logic:
+no database.
 """
 
 import math
@@ -12,7 +13,8 @@ from datetime import datetime
 
 from DayBetes_food.domain.constants import MenuSection
 from DayBetes_food.domain.food import normalize_food_text
-from DayBetes_food.domain.manual_intake import MANUAL_INTAKE_ORIGIN_MAX_LENGTH
+from DayBetes_food.domain.manual_intake import MANUAL_INTAKE_DESCRIPTION_MAX_LENGTH, MANUAL_INTAKE_ORIGIN_MAX_LENGTH
+from DayBetes_food.domain.nutrition import SMART_MACROS_MAX_LENGTH, parse_smart_macros
 from DayBetes_food.domain.search_text import normalize_search_text
 from DayBetes_food.errors import ValidationError
 
@@ -21,6 +23,8 @@ MENU_PLACE_MAX_LENGTH = MANUAL_INTAKE_ORIGIN_MAX_LENGTH
 MENU_ITEM_NAME_MAX_LENGTH = 255  # = VARCHAR(255)
 MENU_ITEM_DESCRIPTION_MAX_LENGTH = 300  # = VARCHAR(300)
 MENU_PRICE_MAX = 999999.99  # = NUMERIC(8,2)
+MENU_MACROS_MAX_LENGTH = SMART_MACROS_MAX_LENGTH  # = VARCHAR(500)
+MENU_MACROS_AMOUNT_MAX_LENGTH = 60  # = VARCHAR(60)
 # Dishes one save_menu call may carry, and dishes search_menu returns (§8.12).
 MENU_ITEMS_PER_SAVE = 60
 MENU_SEARCH_RESULTS_MAX = 8
@@ -51,6 +55,9 @@ class MenuItemCreate:
     description: str | None
     section: MenuSection
     price: float | None
+    # What the menu prints, as smart macros, and the amount it is for; both or none.
+    macros_text: str | None = None
+    macros_amount: str | None = None
 
 
 @dataclass(frozen=True)
@@ -62,6 +69,13 @@ class MenuItemRead:
     section: MenuSection
     price: float | None
     updated_at: datetime
+    macros_text: str | None = None
+    macros_amount: str | None = None
+
+    @property
+    def macros(self) -> dict[str, float]:
+        """Field per 100 g -> what the menu prints for `macros_amount`."""
+        return {field: value for field, value in parse_smart_macros(self.macros_text or "").items() if value is not None}
 
 
 @dataclass(frozen=True)
@@ -120,6 +134,22 @@ def parse_menu_price(raw) -> float | None:
     return round(price, 2)
 
 
+def parse_menu_macros(macros, amount) -> tuple[str | None, str | None]:
+    """The macros a menu prints for a dish, as smart macros ("650 kcal 45 carbs"),
+    and the amount they are for ("whole dish", "100 g"). Both or neither."""
+    text = _text(macros, "macros", MENU_MACROS_MAX_LENGTH, required=False)
+    amount = _text(amount, "macros_amount", MENU_MACROS_AMOUNT_MAX_LENGTH, required=False)
+    if text is None:
+        return None, None
+    if amount is None:
+        raise ValidationError(
+            "macros_amount is required with macros: the amount they are for.", fields={"macros_amount": "required"}
+        )
+    if not any(value is not None for value in parse_smart_macros(text).values()):
+        raise ValidationError("macros has no value.", fields={"macros": "invalid"})
+    return text, amount
+
+
 def parse_menu_items(raw) -> list[MenuItemCreate]:
     """The dishes of a save_menu call, validated. The same name twice (ignoring
     case) keeps the last one, as the unique index would."""
@@ -138,6 +168,7 @@ def parse_menu_items(raw) -> list[MenuItemCreate]:
             section = MenuSection(entry.get("section"))
         except ValueError as error:
             raise ValidationError("section is not a known section.", fields={"section": "invalid"}) from error
+        macros_text, macros_amount = parse_menu_macros(entry.get("macros"), entry.get("macros_amount"))
         item = MenuItemCreate(
             name=_text(entry.get("name"), "name", MENU_ITEM_NAME_MAX_LENGTH, required=True),
             description=_text(
@@ -145,10 +176,20 @@ def parse_menu_items(raw) -> list[MenuItemCreate]:
             ),
             section=section,
             price=parse_menu_price(entry.get("price")),
+            macros_text=macros_text,
+            macros_amount=macros_amount,
         )
         items.pop(item.name.lower(), None)
         items[item.name.lower()] = item
     return list(items.values())
+
+
+def menu_macros_note(item: MenuItemRead, portions: float, note: str | None) -> str:
+    """The notes of a quick add with the macros of a menu: what it prints, then the
+    model's note, within the column's limit (§7.3)."""
+    printed = f"From the menu: {item.macros_text} ({item.macros_amount})"
+    printed += f" x {portions:g}." if portions != 1 else "."
+    return (f"{printed} {note}" if note else printed)[:MANUAL_INTAKE_DESCRIPTION_MAX_LENGTH]
 
 
 def menu_sections(items: list[MenuItemRead]) -> list[tuple[MenuSection, list[MenuItemRead]]]:

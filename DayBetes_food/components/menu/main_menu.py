@@ -21,6 +21,8 @@ def main_menu(
     injection_meals=MEAL_NOT_READ,
     sensor_brands=None,
     check_in=None,
+    cart_meals: int = 1,
+    usual_pens=None,
 ):
     """The home page from the data the route read (code_conventions.md §1.4)."""
 
@@ -41,6 +43,8 @@ def main_menu(
                           injection_meals=injection_meals,
                           sensor_brands=sensor_brands,
                           check_in=check_in,
+                          cart_meals=cart_meals,
+                          usual_pens=usual_pens,
                       ),
                       cls="""
                       mt-2

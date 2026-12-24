@@ -18,7 +18,7 @@ from DayBetes_food.components.food.food_actions import (
     actions_option,
     actions_view_attrs,
 )
-from DayBetes_food.components.food.food_shared import AmountUnitField, FORM_FIELD_CLS, STORAGE_LABELS
+from DayBetes_food.components.food.food_shared import AmountUnitField, FORM_FIELD_CLS, STORAGE_LABELS, amount_unit_option
 from DayBetes_food.components.modal import close_modal_js, modal_confirm_button, modal_secondary_button
 from DayBetes_food.domain.constants import AmountInputUnit, StorageLocation
 from DayBetes_food.domain.fridge import FRIDGE_NAME_MAX_LENGTH, FridgeItem, other_location
@@ -320,9 +320,10 @@ def FridgeTakeForm(item: FridgeItem):
     the real weight (measurement §4.8.3). A validation error stays in the form."""
     fridge = item.fridge
     form_id = f"fridge_take_form_{fridge.id}"
-    units = [Option("%", value=AmountInputUnit.PERCENT.value, selected=True)]
+    percent_g = None if fridge.content_weight is None else float(fridge.content_weight) / 100
+    units = [amount_unit_option("%", AmountInputUnit.PERCENT, percent_g, selected=True)]
     if fridge.content_weight is not None:
-        units.append(Option(f"g (of {fridge.content_weight:.1f} g)", value=AmountInputUnit.GRAMS.value))
+        units.append(amount_unit_option(f"g (of {fridge.content_weight:.1f} g)", AmountInputUnit.GRAMS))
     return Div(
         actions_header("Add to meal", item.display_name, back_url=fridge_actions_url(fridge.id)),
         Form(

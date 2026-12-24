@@ -15,7 +15,7 @@ def morning_check_in_row(enabled: bool):
     return Label(
         Div(
             Span("Morning check-in", cls="text-sm font-semibold text-stone-900"),
-            Span("How you slept, in My day. It opens by itself each morning.", cls="text-xs text-muted"),
+            Span("How you slept, in the kit of the home page. It opens by itself each morning.", cls="text-xs text-muted"),
             cls="flex flex-col text-left",
         ),
         Div(

@@ -8,16 +8,14 @@ import pytest
 
 from DayBetes_food.domain.constants import CgmReadingKind, PenDoseStatus
 from DayBetes_food.domain.glucose import (
-    MEAL_SPEED_DEFAULT_KCAL_MIN,
     AppRapid,
     PenInjection,
     PenRecord,
     awaiting_answer,
     carry_answers,
     counts_as_dose,
-    estimated_meal_minutes,
     glucose_stats,
-    meal_speed,
+    meal_window,
     parse_libreview_csv,
     resolve_pen,
     trend_arrow,
@@ -168,15 +166,36 @@ def test_answers_are_kept_across_a_reimport():
 # --- Meal window (measurement §14.4) --------------------------------------------
 
 
-def test_meal_speed_uses_the_median_or_the_default():
-    assert meal_speed([(500, 20)] * 4) == MEAL_SPEED_DEFAULT_KCAL_MIN
-    assert meal_speed([(600, 20), (300, 20), (400, 20), (200, 20), (1000, 20)]) == 20
+def test_a_meal_acts_for_three_hours_or_six_with_fat_or_protein():
+    short, long = timedelta(hours=3), timedelta(hours=6)
+    assert meal_window(20, 34.9) == short
+    assert meal_window(35, 0) == long and meal_window(None, 40) == long
+    # Unknown grams do not make it long; a meal without detail has the user's word.
+    assert meal_window(None, None) == short
+    assert meal_window(None, None, high_protein=True) == long
+    assert meal_window(None, None, high_fat=False) == short
 
 
-def test_estimated_meal_minutes_are_clamped():
-    assert estimated_meal_minutes(None, 25) == 5
-    assert estimated_meal_minutes(500, 25) == 20
-    assert estimated_meal_minutes(5000, 25) == 60
+def test_the_next_main_meal_ends_the_window_and_a_rescue_does_not(monkeypatch):
+    from types import SimpleNamespace
+
+    from DayBetes_food.domain.constants import MealType
+    from DayBetes_food.services import glucose as service
+
+    def event(event_id, hours, meal_type, fatty=False):
+        return SimpleNamespace(
+            id=event_id, meal_time=T0 + timedelta(hours=hours), meal_type=meal_type, is_rough=True, rough_carbs=30.0,
+            rough_high_fat=fatty, rough_high_protein=None,
+        )
+
+    events = [
+        event(1, 0, MealType.LUNCH, fatty=True), event(2, 1, MealType.RESCUE), event(3, 4, MealType.DINNER),
+    ]
+    monkeypatch.setattr(service, "list_consumed_intake_events_between", lambda *a: events)
+    monkeypatch.setattr(service, "list_portions_by_events", lambda *a: [])
+    monkeypatch.setattr(service, "meal_title", lambda e: "Meal")
+    meals = service.load_meals(None, 1, T0, T0 + timedelta(days=1), timezone.utc)
+    assert [(m.end - T0) / timedelta(hours=1) for m in meals] == [4, 4, 7]
 
 
 # --- Trend and figures (frontend §9.24) ---------------------------------------

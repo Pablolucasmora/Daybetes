@@ -1,4 +1,4 @@
-"""The iPhone shortcut that logs a gel or a drink in one tap (code_conventions.md
+"""The iPhone shortcut that logs a rescue, a gel or a drink in one tap (code_conventions.md
 §5.2.1, frontend_conventions.md §9.16): what its requests carry, already parsed."""
 
 import re
@@ -11,9 +11,8 @@ from DayBetes_food.errors import ValidationError
 
 SHORTCUT_TOKEN_NAME_MAX_LENGTH = 60
 SHORTCUT_PATH_PREFIX = "/shortcut/"
-# The lists a shortcut can offer: the tabs of the quick log pop-up, without rescue,
-# which is treated on the spot in the app.
-SHORTCUT_LISTS = (SystemTag.EXERCISE, SystemTag.DRINKS)
+# The lists a shortcut can offer: the tabs of the quick log pop-up.
+SHORTCUT_LISTS = (SystemTag.RESCUE, SystemTag.EXERCISE, SystemTag.DRINKS)
 # A tap may arrive late (no signal while running), never from the future.
 SHORTCUT_MAX_FUTURE = timedelta(minutes=5)
 SHORTCUT_MAX_AGE = timedelta(days=7)
@@ -58,7 +57,7 @@ def parse_shortcut_list(raw) -> SystemTag:
     except ValueError:
         tag = None
     if tag not in SHORTCUT_LISTS:
-        raise ValidationError("The list must be exercise or drinks.", fields={"list": "invalid"})
+        raise ValidationError("The list must be rescue, exercise or drinks.", fields={"list": "invalid"})
     return tag
 
 

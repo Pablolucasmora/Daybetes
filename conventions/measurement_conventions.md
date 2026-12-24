@@ -1274,14 +1274,14 @@ Las lecturas del sensor continuo llegan importando el CSV de LibreView desde la 
 - **Faltantes:** no se rellenan. Un hueco (calentamiento de un sensor nuevo, pérdida de conexión) es un hueco: la gráfica corta la línea cuando entre dos lecturas históricas seguidas pasan más de `CGM_GAP_MINUTES` (20 min).
 - **Sensor y glucómetro no se mezclan:** el glucómetro sigue en `glucometer_reading` y la gráfica los dibuja aparte.
 
-### 14.4 Ventana de una comida sin hora de fin (derivado, decisión del usuario del 2026-12-09)
+### 14.4 Ventana de una comida (derivado, decisión del usuario del 2026-12-24; sustituye a la del 2026-12-09)
 
-La gráfica de glucosa sombrea cada comida desde `meal_time` hasta su fin. Si la comida no tiene `ended_at`, el fin se **estima** al dibujar y no se guarda (§13: se puede recalcular).
+El tramo de una comida en la gráfica de glucosa es **lo que tarda en afectar a la glucosa**, no lo que se tarda en comerla. Empieza en `meal_time`, se calcula al dibujar y no se guarda (§13: se puede recalcular). `ended_at` no lo cambia.
 
-- **Velocidad del usuario:** la mediana de kcal por minuto de sus últimas 30 comidas consumidas con `ended_at` y más de 0 kcal (`MEAL_SPEED_SAMPLE`). Con menos de 5 (`MEAL_SPEED_MIN_SAMPLE`), 25 kcal/min (`MEAL_SPEED_DEFAULT_KCAL_MIN`).
-- **Duración:** kcal de la comida ÷ velocidad, acotada entre 5 y 60 min (`MEAL_WINDOW_MINUTES_RANGE`). Una comida sin kcal dura el mínimo.
-- **Versión de la fórmula:** `meal_window_v1`. Es una ayuda visual, no entra en el análisis.
-- La ventana estimada se dibuja con el final desvanecido, para que se distinga de una con fin real.
+- **Duración:** 3 h (`MEAL_WINDOW`), o 6 h (`MEAL_WINDOW_LONG`) si la comida llega a 35 g de grasa **o** a 35 g de proteína (`MEAL_WINDOW_LONG_GRAMS`). Una comida sin detalle dura 6 h si se marcó `High fat` o `High protein`. Si no se sabe la grasa ni la proteína, 3 h.
+- **La siguiente comida la corta**, dure 3 o 6 h. Un rescate, un gel, un snack o una bebida (`SMALL_TAKES`) no la cortan.
+- **El umbral es preliminar.** Sale de las cantidades que probó un estudio de 2013 en jóvenes con diabetes tipo 1 (35 g de grasa, 40 g de proteína; doi 10.2337/dc13-1195), redondeadas por el usuario; no es un límite demostrado. Se revisa con los datos del estudio propio.
+- **Versión de la fórmula:** `meal_window_v2`. Es una ayuda visual, no entra en el análisis: para él la grasa y la proteína siguen siendo continuas, sin umbral (`study_conventions.md` §2.2).
 
 ### 14.5 Datos del reloj (decisión del usuario del 2026-12-10)
 

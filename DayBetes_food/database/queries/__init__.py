@@ -157,6 +157,7 @@ from DayBetes_food.database.queries.shortcut_token import (
     list_meal_ids_near,
 )
 from DayBetes_food.database.queries.menu import (
+    get_menu_item,
     save_menu_items,
     search_menu_items,
     list_menu_places,
@@ -314,6 +315,7 @@ from DayBetes_food.database.queries.insulin_pen import (
     create_insulin_pen,
     list_open_insulin_pens,
     get_injection_default_pen,
+    get_usual_pens,
     list_insulin_pens_by_ids,
     get_insulin_pen,
     get_open_insulin_pen,
@@ -542,6 +544,7 @@ __all__ = [
     "create_insulin_pen",
     "list_open_insulin_pens",
     "get_injection_default_pen",
+    "get_usual_pens",
     "list_insulin_pens_by_ids",
     "get_insulin_pen",
     "get_open_insulin_pen",
@@ -570,6 +573,7 @@ __all__ = [
     "count_shortcut_review",
     "delete_shortcut_tap",
     "list_meal_ids_near",
+    "get_menu_item",
     "save_menu_items",
     "search_menu_items",
     "list_menu_places",

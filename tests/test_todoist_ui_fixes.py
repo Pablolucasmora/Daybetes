@@ -91,6 +91,15 @@ def test_without_a_serving_the_line_says_nothing_of_it(components):
     assert "serving =" not in to_xml(rescue.RescueLine("catalog", 1, "Juice", None))
 
 
+def test_every_unit_of_a_rescue_line_carries_its_grams(components):
+    _, rescue, _ = components
+    html = to_xml(rescue.RescueLine("catalog", 1, "Gel", 40.0))
+    for unit, factor in (("portion", "40"), ("g", "1"), ("oz", "28.3495231"), ("lb", "453.59237")):
+        assert f'value="{unit}"' in html and f'data-factor="{factor}"' in html
+    assert 'data-amount-convert="true"' in html and 'data-amount-row="true"' in html
+    assert 'value="portion"' not in to_xml(rescue.RescueLine("catalog", 1, "Juice", None))
+
+
 def test_saving_the_last_one_to_review_goes_back_to_food(monkeypatch):
     import inspect
     from DayBetes_food.routes.food import entries
