@@ -19,7 +19,6 @@ from DayBetes_food.database.queries.glucose import (
     insert_pen_records,
     has_cgm_readings,
     list_cgm_readings,
-    list_ended_meals,
     list_pen_injections,
 )
 from DayBetes_food.database.queries.health import (
@@ -29,17 +28,24 @@ from DayBetes_food.database.queries.health import (
     list_zone_changes,
     lock_user,
 )
-from DayBetes_food.domain.constants import CgmReadingKind, InsulinType, MealType, PenDoseStatus, SleepKind, StudyLogKind, WorkoutKind
+from DayBetes_food.domain.constants import (
+    SMALL_TAKES,
+    CgmReadingKind,
+    InsulinType,
+    MealType,
+    PenDoseStatus,
+    SleepKind,
+    StudyLogKind,
+    WorkoutKind,
+)
 from DayBetes_food.domain.glucose import (
-    MEAL_SPEED_SAMPLE,
     SENSOR_WARMUP_MAX,
     GlucoseStats,
     awaiting_answer,
     counts_as_dose,
-    estimated_meal_minutes,
     glucose_level,
     glucose_stats,
-    meal_speed,
+    meal_window,
     parse_libreview_csv,
     trend_arrow,
 )
@@ -113,8 +119,7 @@ class DayInjection:
 class DayMeal:
     id: int
     start: datetime  # local
-    end: datetime  # local
-    estimated_end: bool
+    end: datetime  # local: until when it acts on the glucose (measurement §14.4)
     title: str
     kcal: float | None
     carbs: float | None
@@ -207,24 +212,25 @@ def load_meals(connection, user_id: int, start: datetime, end: datetime, zone: Z
     portions: dict[int, list] = {}
     for portion in list_portions_by_events(connection, user_id, [e.id for e in events]):
         portions.setdefault(portion.destination_id, []).append(portion)
-    ended = list_ended_meals(connection, user_id, MEAL_SPEED_SAMPLE)
-    ended_portions: dict[int, list] = {}
-    for portion in list_portions_by_events(connection, user_id, [event_id for event_id, _ in ended]):
-        ended_portions.setdefault(portion.destination_id, []).append(portion)
-    speed = meal_speed(
-        [((nutrient_totals(ended_portions.get(event_id, []))["calories"] or 0.0), minutes) for event_id, minutes in ended]
-    )
+    # A main meal ends the window of the one before; a rescue, a gel, a snack or a
+    # drink does not (measurement §14.4).
+    main_starts = sorted(e.meal_time for e in events if e.meal_type not in SMALL_TAKES)
     meals = []
     for event in events:
         totals = nutrient_totals(portions.get(event.id, []))
-        kcal = totals["calories"]
         carbs = totals["carbs"] if not event.is_rough else event.rough_carbs
-        begin = event.meal_time.astimezone(zone)
-        if event.ended_at is not None and event.ended_at > event.meal_time:
-            finish, estimated = event.ended_at.astimezone(zone), False
-        else:
-            finish, estimated = begin + timedelta(minutes=estimated_meal_minutes(kcal, speed)), True
-        meals.append(DayMeal(event.id, begin, finish, estimated, meal_title(event), kcal, carbs, event.meal_type))
+        finish = event.meal_time + meal_window(
+            totals["fats"], totals["proteins"], high_fat=event.rough_high_fat, high_protein=event.rough_high_protein
+        )
+        following = next((at for at in main_starts if at > event.meal_time), None)
+        if following is not None:
+            finish = min(finish, following)
+        meals.append(
+            DayMeal(
+                event.id, event.meal_time.astimezone(zone), finish.astimezone(zone), meal_title(event),
+                totals["calories"], carbs, event.meal_type,
+            )
+        )
     return meals
 
 

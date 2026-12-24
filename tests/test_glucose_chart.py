@@ -29,7 +29,7 @@ def readings(start: float, end: float, value=lambda h: 130):
 
 
 def meal(meal_id: int, hours: float, carbs: float, meal_type=MealType.LUNCH) -> DayMeal:
-    return DayMeal(meal_id, at(hours), at(hours + 2), False, "Lunch", None, carbs, meal_type)
+    return DayMeal(meal_id, at(hours), at(hours + 2), "Lunch", None, carbs, meal_type)
 
 
 def dose(hours: float, units, kind=InsulinType.RAPID, meal_id: int | None = None) -> DayInjection:
@@ -159,7 +159,7 @@ def test_a_meal_focus_tells_its_doses_and_its_glucose():
     assert "11:45 · 3U bolus · 15 min before" in lines
     assert "14:30 · 1U correction · 2 h 30 min after" in lines
     assert "Start 140 · peak 178 at 12:45, 45 min after · 140 at 14:00" in lines
-    assert data["focus"][key] == [12.0, 14.5]
+    assert data["focus"][key] == [12.0, 14.0]
     layer = re.search(rf'data-focus-layer="{key}".*?</g>', markup).group(0)
     assert layer.count("<line") == 2  # one line per dose
 

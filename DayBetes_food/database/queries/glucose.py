@@ -160,25 +160,6 @@ def list_cgm_readings(connection, user_id: int, start: datetime, end: datetime) 
     ]
 
 
-def list_ended_meals(connection, user_id: int, limit: int) -> list[tuple[int, float]]:
-    """(event id, minutes) of the user's last consumed meals with an end
-    (measurement §14.4), the latest first; their energy comes from their portions."""
-    rows = _execute_query_many(
-        connection,
-        """
-        SELECT id, EXTRACT(EPOCH FROM (ended_at - meal_time)) / 60 AS minutes
-        FROM intake_event
-        WHERE users_id = %(user_id)s AND state = 'consumed' AND deleted_at IS NULL
-          AND ended_at IS NOT NULL AND NOT is_rough
-        ORDER BY meal_time DESC
-        LIMIT %(limit)s;
-        """,
-        {"user_id": user_id, "limit": limit},
-        commit=False,
-    )
-    return [(int(row["id"]), float(row["minutes"])) for row in rows]
-
-
 def has_cgm_readings(connection, user_id: int) -> bool:
     row = _execute_query(
         connection,

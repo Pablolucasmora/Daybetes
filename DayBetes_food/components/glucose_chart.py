@@ -256,7 +256,7 @@ def _lowest(day: _Day, a: float, b: float) -> str | None:
 def _meal_focus(day: _Day, group, doses) -> _Focus:
     a = day.h(group[0].start)
     end = max(day.h(m.end) for m in group)
-    b = min(end + 0.5, 24)
+    b = min(end, 24)
     title = group[0].title + (f" + {len(group) - 1} more" if len(group) > 1 else "") + f" · {_hhmm(a)}"
     lines = []
     if len(group) > 1:
@@ -280,9 +280,9 @@ def _meal_focus(day: _Day, group, doses) -> _Focus:
     if inside:
         t, v = max(inside, key=lambda p: p[1])
         pieces.append(f"peak {v} at {_hhmm(t)}, {_gap_words((t - a) * 60)} after")
-    last = day.at(end)
+    last = day.at(b)
     if last is not None:
-        pieces.append(f"{last} at {_hhmm(end)}")
+        pieces.append(f"{last} at {_hhmm(b)}")
     lines.append(" · ".join(pieces) if pieces else "No sensor data in this stretch")
     return _Focus("", a, b, title, tuple(lines), tuple(day.h(d.at) for d in doses))
 

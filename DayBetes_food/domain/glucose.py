@@ -38,12 +38,11 @@ PEN_FIRST_PURGE_UNITS = Decimal("1")
 PEN_MATCH_TOLERANCE = timedelta(minutes=30)
 PEN_CHECK_MAX_UNITS = Decimal("0.5")
 
-# Meal window without an end (measurement §14.4, meal_window_v1).
-MEAL_SPEED_SAMPLE = 30
-MEAL_SPEED_MIN_SAMPLE = 5
-MEAL_SPEED_DEFAULT_KCAL_MIN = 25.0
-MEAL_WINDOW_MINUTES_MIN = 5
-MEAL_WINDOW_MINUTES_MAX = 60
+# How long a meal acts on the glucose, as the chart shows it (measurement §14.4,
+# meal_window_v2). The threshold is provisional: a drawing aid, not for the analysis.
+MEAL_WINDOW = timedelta(hours=3)
+MEAL_WINDOW_LONG = timedelta(hours=6)
+MEAL_WINDOW_LONG_GRAMS = 35.0
 
 # Trend arrow (§9.24): mg/dL per minute against the reading 10-20 min before.
 TREND_LOOKBACK = (timedelta(minutes=10), timedelta(minutes=20))
@@ -339,19 +338,14 @@ def awaiting_answer(injection: PenInjection, app_times: list[datetime]) -> bool:
 # --- Meal windows (measurement §14.4) ----------------------------------------
 
 
-def meal_speed(samples: list[tuple[float, float]]) -> float:
-    """kcal per minute of the user: the median of (kcal, minutes) samples of
-    their last meals with an end, or the default with too few."""
-    speeds = [kcal / minutes for kcal, minutes in samples[:MEAL_SPEED_SAMPLE] if kcal > 0 and minutes > 0]
-    if len(speeds) < MEAL_SPEED_MIN_SAMPLE:
-        return MEAL_SPEED_DEFAULT_KCAL_MIN
-    return statistics.median(speeds)
-
-
-def estimated_meal_minutes(kcal: float | None, speed: float) -> float:
-    if not kcal or kcal <= 0:
-        return float(MEAL_WINDOW_MINUTES_MIN)
-    return min(max(kcal / speed, MEAL_WINDOW_MINUTES_MIN), MEAL_WINDOW_MINUTES_MAX)
+def meal_window(
+    fats: float | None, proteins: float | None, *, high_fat: bool | None = None, high_protein: bool | None = None
+) -> timedelta:
+    """How long a meal acts on the glucose: longer with enough fat or protein. A
+    meal without detail has no grams, only what the user said of it. An unknown
+    amount does not make it long."""
+    long = high_fat or high_protein or any(g is not None and g >= MEAL_WINDOW_LONG_GRAMS for g in (fats, proteins))
+    return MEAL_WINDOW_LONG if long else MEAL_WINDOW
 
 
 # --- Trend and figures (frontend §9.24) ---------------------------------------
