@@ -105,3 +105,36 @@ def test_a_menu_is_saved_under_the_name_it_already_has(monkeypatch):
     dish = {"name": "Arroz", "description": None, "section": "main", "price": None}
     ctx = SimpleNamespace(connection=None, user_id=1)
     assert tools._save_menu(ctx, {"place": "tasca", "items": [dish]}) == {"place": "La Tasca", "saved": 1}
+
+
+def _dish(**values):
+    return {"name": "Arroz", "description": None, "section": "main", "price": None, **values}
+
+
+def test_printed_macros_are_kept_with_their_amount():
+    item = parse_menu_items([_dish(macros="650 kcal  45 carbs", macros_amount="whole dish")])[0]
+    assert (item.macros_text, item.macros_amount) == ("650 kcal 45 carbs", "whole dish")
+    # An amount without macros says nothing; a dish without them stays empty.
+    for dish in (_dish(), _dish(macros_amount="100 g")):
+        item = parse_menu_items([dish])[0]
+        assert item.macros_text is None and item.macros_amount is None
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"macros": "650 kcal"},
+        {"macros": "2 salt", "macros_amount": "100 g"},
+        {"macros": "kcal 650", "macros_amount": "100 g"},
+        {"macros": "650 kcal", "macros_amount": "x" * 61},
+    ],
+)
+def test_macros_the_table_or_the_grammar_reject(values):
+    with pytest.raises(ValidationError):
+        parse_menu_items([_dish(**values)])
+
+
+def test_the_macros_check_of_the_table():
+    from DayBetes_food.database.schema import DBSchema
+
+    assert "(macros_text IS NULL) = (macros_amount IS NULL)" in DBSchema.menu_item

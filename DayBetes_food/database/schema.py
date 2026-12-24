@@ -103,7 +103,12 @@ from DayBetes_food.domain.insulin_pen import (
     PEN_UNITS_RANGE,
 )
 from DayBetes_food.domain.meal_type_schedule import AUTO_ASSIGNABLE_MEAL_TYPES
-from DayBetes_food.domain.menu import MENU_ITEM_DESCRIPTION_MAX_LENGTH, MENU_PRICE_MAX
+from DayBetes_food.domain.menu import (
+    MENU_ITEM_DESCRIPTION_MAX_LENGTH,
+    MENU_MACROS_AMOUNT_MAX_LENGTH,
+    MENU_MACROS_MAX_LENGTH,
+    MENU_PRICE_MAX,
+)
 from DayBetes_food.domain.nutrition import NUTRIENT_LIMITS, NumericRange
 from DayBetes_food.domain.recipe import RECIPE_MEAL_TYPES, RECIPE_SERVINGS_RANGE
 from DayBetes_food.domain.splash_button import SPLASH_BUTTON_AMOUNT_RANGE, SPLASH_BUTTONS_MAX
@@ -132,6 +137,10 @@ def _range_check(column: str, limits: NumericRange) -> str:
         else f"{column} >= {_sql_number(limits.minimum)}"
     )
     return f"{column} IS NULL OR ({low} AND {column} <= {_sql_number(limits.maximum)})"
+
+
+# The macros a menu prints go with the amount they are for (§11.2.12).
+MENU_ITEM_MACROS_CHECK = "(macros_text IS NULL) = (macros_amount IS NULL)"
 
 
 def catalog_check_constraints() -> dict[str, str]:
@@ -934,6 +943,9 @@ class DBSchema:
         price NUMERIC(8,2) -- as printed, no currency; NULL = not shown
             CONSTRAINT ck_menu_item_price
             CHECK (price IS NULL OR (price >= 0 AND price <= {MENU_PRICE_MAX})),
+        macros_text VARCHAR({MENU_MACROS_MAX_LENGTH}), -- only what the menu prints, as smart macros; NULL = none
+        macros_amount VARCHAR({MENU_MACROS_AMOUNT_MAX_LENGTH}), -- the amount macros_text is for ("whole dish", "100 g")
+        CONSTRAINT ck_menu_item_macros CHECK ({MENU_ITEM_MACROS_CHECK}),
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     );

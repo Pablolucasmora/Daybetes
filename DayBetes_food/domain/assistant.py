@@ -1174,7 +1174,7 @@ class AddedCard:
     carbs_g: float | None
     amount_method: str | None
     servings: float | None
-    kind: str | None  # None: a food or dish; "recipe" or "estimate"
+    kind: str | None  # None: a food or dish; "recipe", "estimate" or "menu"
     preparation: str | None = None  # what the user said of how it was prepared
 
 

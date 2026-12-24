@@ -157,6 +157,7 @@ from DayBetes_food.database.queries.shortcut_token import (
     list_meal_ids_near,
 )
 from DayBetes_food.database.queries.menu import (
+    get_menu_item,
     save_menu_items,
     search_menu_items,
     list_menu_places,
@@ -572,6 +573,7 @@ __all__ = [
     "list_meal_ids_near",
     "save_menu_items",
     "search_menu_items",
+    "get_menu_item",
     "list_menu_places",
     "list_menu_items",
     "delete_menu_item",
