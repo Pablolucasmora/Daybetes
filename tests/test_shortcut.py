@@ -28,15 +28,17 @@ def test_the_token_travels_as_bearer_only():
     assert bearer_token("") == ""
 
 
-def test_only_exercise_and_drinks_are_shortcut_lists():
+def test_the_tabs_of_the_quick_log_are_the_shortcut_lists():
+    assert parse_shortcut_list("rescue") is SystemTag.RESCUE
     assert parse_shortcut_list("exercise") is SystemTag.EXERCISE
     assert parse_shortcut_list("DRINKS") is SystemTag.DRINKS
-    for bad in ("rescue", "", "lunch"):
+    for bad in ("", "lunch"):
         with pytest.raises(ValidationError):
             parse_shortcut_list(bad)
 
 
-def test_drinks_log_as_drink_meals():
+def test_each_list_logs_its_own_meal_type():
+    assert SYSTEM_TAG_MEAL_TYPE[SystemTag.RESCUE] is MealType.RESCUE
     assert SYSTEM_TAG_MEAL_TYPE[SystemTag.DRINKS] is MealType.DRINK
 
 

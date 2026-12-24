@@ -98,18 +98,18 @@ def _code(text: str):
 
 
 def shortcut_guide(base_url: str):
-    """How to build the shortcuts in the Shortcuts app; the same for Gel and Drink."""
-    foods_url = f"{base_url}/shortcut/foods?list=exercise"
+    """How to build the shortcuts in the Shortcuts app; the same for Rescue, Gel and Drink."""
+    foods_url = f"{base_url}/shortcut/foods?list=rescue"
     log_url = f"{base_url}/shortcut/log"
     return Div(
         P("Build the shortcut", cls="web_section_label"),
         P(
-            "Do it once for Gel (list exercise) and once for Drink (list drinks). Where it says exercise, "
-            "write drinks in the second one.",
+            "Make one for each: Rescue (list rescue), Gel (list exercise) and Drink (list drinks). These steps "
+            "are for Rescue; in the others, change the name and write their list where it says rescue.",
             cls="text-xs text-muted",
         ),
         Ol(
-            _step(1, "In the Shortcuts app, tap + and name it ", B("Gel"), "."),
+            _step(1, "In the Shortcuts app, tap + and name it ", B("Rescue"), "."),
             _step(
                 2,
                 "Add ",
@@ -154,7 +154,7 @@ def shortcut_guide(base_url: str):
                 " (step 5), ",
                 _code("list"),
                 " = ",
-                _code("exercise"),
+                _code("rescue"),
                 ", ",
                 _code("tapped_at"),
                 " (step 6) and ",
@@ -169,7 +169,7 @@ def shortcut_guide(base_url: str):
             "As it is, the shortcut needs a connection. To log without one, save the body of step 8 as a line "
             "in a file (Append to Text File, DayBetes/queue.txt) instead of sending it, and add a second "
             "shortcut that reads that file, sends each line to the same URL and empties it; run it at the end "
-            "of Gel. A line sent twice is logged once, and the time is the time of the tap.",
+            "of each one. A line sent twice is logged once, and the time is the time of the tap.",
             cls="text-xs text-gray-700 leading-relaxed",
         ),
         cls="w-full flex flex-col gap-2",
@@ -180,8 +180,8 @@ def shortcuts_settings_page(tokens: list[ShortcutTokenRead], base_url: str):
     return Div(
         SubpageHeader("Shortcuts"),
         P(
-            "Log a gel or a drink from an iPhone or Apple Watch shortcut, in one tap. Each token only lets a "
-            "shortcut list your Exercise and Drinks foods and log one of them.",
+            "Log a rescue, a gel or a drink from an iPhone or Apple Watch shortcut, in one tap. Each token only lets a "
+            "shortcut list your Rescue, Exercise and Drinks foods and log one of them.",
             cls="text-sm text-gray-700",
         ),
         Form(

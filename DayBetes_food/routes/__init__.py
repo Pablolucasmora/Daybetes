@@ -14,7 +14,7 @@ This package contains all route setup functions for different modules:
 - meal_guess_routes: Probable meals of a day without logged meals, to confirm
 - settings_routes: User settings
 - study_log_routes: Study logs (glucometer, check-in, context, periods…)
-- shortcut_routes: The iPhone shortcut that logs a gel or a drink (token, no session)
+- shortcut_routes: The iPhone shortcut that logs a rescue, a gel or a drink (token, no session)
 - undo_routes: Undo the last change that can be undone, and its middleware
 - welcome_routes: The welcome of a new account
 """
