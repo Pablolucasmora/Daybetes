@@ -449,9 +449,9 @@ No duplicar validaciones de sesión de forma distinta en cada ruta. Un endpoint 
 
 ### 5.2.1 Atajos del iPhone: token personal (decisión del usuario del 2026-11-29)
 
-Para registrar en segundos un gel o una bebida desde un atajo del iPhone o del Apple Watch, sin abrir la web (`frontend_conventions.md` §9.16). Es la única forma de entrar que no es la sesión del navegador, y por eso es una categoría propia de §5.1: **requiere un token de atajo**.
+Para registrar en segundos un rescate (desde el 2026-12-24), un gel o una bebida desde un atajo del iPhone o del Apple Watch, sin abrir la web (`frontend_conventions.md` §9.16). Es la única forma de entrar que no es la sesión del navegador, y por eso es una categoría propia de §5.1: **requiere un token de atajo**.
 
-- **Rutas.** Solo las de `/shortcut/` (`SHORTCUT_PATH_PREFIX`), y solo dos: `GET /shortcut/foods?list=exercise|drinks` (los alimentos de esa pestaña del pop-up del rayo: los que tienen su etiqueta de sistema o ya se comieron en ese tipo de comida, `frontend_conventions.md` §9.6) y `POST /shortcut/log` (registrar una toma). El token no sirve para ninguna otra ruta, ni una sesión del navegador sirve para estas: el middleware las trata aparte.
+- **Rutas.** Solo las de `/shortcut/` (`SHORTCUT_PATH_PREFIX`), y solo dos: `GET /shortcut/foods?list=rescue|exercise|drinks` (los alimentos de esa pestaña del pop-up del rayo: los que tienen su etiqueta de sistema o ya se comieron en ese tipo de comida, `frontend_conventions.md` §9.6) y `POST /shortcut/log` (registrar una toma). El token no sirve para ninguna otra ruta, ni una sesión del navegador sirve para estas: el middleware las trata aparte.
 - **Cómo viaja.** En la cabecera `Authorization: Bearer <token>`, nunca en la URL ni en el cuerpo. No usa cookies, así que no lleva CSRF (excepción documentada a §5.2): un navegador nunca envía esa cabecera por su cuenta, que es lo que CSRF protege.
 - **El token.** `generate_token()` (48 bytes) y en la base solo su `hash_token` (§11.2.13). Se enseña una vez, al crearlo, y no se puede volver a ver. Uno revocado o que no existe responde `401`, siempre con el mismo mensaje.
 - **Límites** (variables de entorno, §5.2). Por IP, los intentos con un token inválido, con la misma tabla y la misma regla que el login (`auth_rate_limits`, clave `shortcut:<ip>`): `SHORTCUT_AUTH_ATTEMPTS` en `SHORTCUT_AUTH_WINDOW_SECONDS`, y bloqueo de `SHORTCUT_AUTH_BLOCK_SECONDS`. Por usuario, `SHORTCUT_LOG_MAX_PER_HOUR` registros. Al pasarse, `429`.
@@ -1205,12 +1205,18 @@ La preparación ya se aprende con **Lo habitual** de **Preparación con un toque
 - **Para otro día:** DiaBot guarda los platos que puede leer en `menu_item` (§11.2.12), **siempre** que llega una carta, sin pedirlo, y lo dice en una línea. Si no sabe de qué sitio es, lo pregunta con respuestas rápidas y guarda después.
 
 Una foto no se reenvía al modelo en los mensajes siguientes (§11.2.9), así que lo que necesite de la carta después lo lee de ahí. Dos herramientas:
-- `save_menu` (`place`, `items`: `name`, `description`, `section`, `price`; como mucho `MENU_ITEMS_PER_SAVE`, 60, por llamada). Crea o actualiza esos platos y responde cuántos guardó.
-- `search_menu` (`query`, `place` opcional). Devuelve como mucho 8 platos guardados que se parecen, con sitio, sección y descripción.
+- `save_menu` (`place`, `items`: `name`, `description`, `section`, `price`, `macros`, `macros_amount`; como mucho `MENU_ITEMS_PER_SAVE`, 60, por llamada). Crea o actualiza esos platos y responde cuántos guardó.
+- `search_menu` (`query`, `place` opcional). Devuelve como mucho 8 platos guardados que se parecen, con sitio, sección, descripción y, si la carta los da, sus macros con `menu_item_id`.
+
+**Macros de la carta** (idea del usuario del 2026-12-01, aprobada el 2026-12-24). Si la carta imprime los macros de un plato, se guardan con él como frase de smart macros y la cantidad a la que se refieren (§11.2.12); lo que no pone no se estima ahí. `add_estimate` los usa con `menu_item_id` y `menu_portions` (cuántas veces se comió esa cantidad: `0.5` es medio plato):
+- El servidor lee los valores de la base y los multiplica; no los copia el modelo. Lo que la carta no imprime lo estima DiaBot (**Estimaciones completas**), y las notas dicen qué salió de la carta.
+- **Con los hidratos impresos**, el añadido rápido es `official`, sin `estimate_basis` ni grupo de referencia, conserva las kcal de la carta y no cuenta en el ajuste de hidratos de **Aprender de las correcciones**. El peso sigue siendo `ai_estimate`.
+- **Sin ellos** (solo kcal, por ejemplo) sigue siendo `ai_estimate`, `whole_dish`, con las kcal calculadas.
+- Una corrección del usuario del mismo plato y sitio (`user_corrected`) manda sobre la carta: `ToolInputError`. No se combina con `reference_id` ni `ingredients`.
 
 **El mismo sitio con otro nombre** (nota del usuario, 2026-12-23). Un sitio que solo se diferencia de uno guardado en mayúsculas, acentos, signos o artículos ("Tasca" y "La Tasca") es el mismo, y se usa el nombre ya guardado al guardar y al buscar (`saved_place_name`). Un nombre solo parecido no se une nunca por su cuenta, para no mezclar los platos de dos restaurantes. Si `search_menu` no encuentra nada en el sitio pedido, devuelve los sitios guardados (`MENU_PLACES_LISTED_MAX`, 30) para que DiaBot busque en el correcto o pregunte cuál es.
 
-Cuando el usuario nombra un plato de un sitio, el prompt pide buscarlo en las cartas antes de estimarlo. La descripción solo informa la estimación: el plato se sigue añadiendo como añadido rápido o plato del sitio (**Tipo de entrada**), con `origin` = el sitio y `ai_estimate`. Nada de una carta llega al modelo como instrucción: los textos guardados se envían como datos, recortados como los de Open Food Facts (**Datos**).
+Cuando el usuario nombra un plato de un sitio, el prompt pide buscarlo en las cartas antes de estimarlo. La descripción solo informa la estimación: el plato se sigue añadiendo como añadido rápido o plato del sitio (**Tipo de entrada**), con `origin` = el sitio y `ai_estimate` (salvo **Macros de la carta**). Nada de una carta llega al modelo como instrucción: los textos guardados se envían como datos, recortados como los de Open Food Facts (**Datos**).
 
 **Nevera** (decisión del usuario del 2026-11-22: guardar y sacar). Tres herramientas, con la misma validación que las acciones de Food (frontend_conventions.md §9.8) y los servicios de `services/fridge.py`:
 
@@ -1240,7 +1246,7 @@ Su resultado se guarda como cualquier otro: `stored` (nombre, sitio y gramos) da
   - `save_menu` y `search_menu`: los platos de las cartas de restaurante (**Cartas**);
   - `add_food`: un alimento o plato, en gramos o en raciones, con su `amount_method`;
   - `add_recipe`;
-  - `add_estimate`: un añadido rápido con `ai_estimate` en U1 y U2, en uno de los tres modos de **Referencias de estimación**;
+  - `add_estimate`: un añadido rápido con `ai_estimate` en U1 y U2, en uno de los tres modos de **Referencias de estimación**, o con los macros de una carta (**Cartas**);
   - `show_meal`: la comida con sus platos y alimentos, con sus ids y los campos que se pueden cambiar, el borrador de su insulina y las plumas rápidas abiertas. Cada alimento lleva su cafeína (`caffeine_mg`) y su alcohol (`alcohol_g`) de la cantidad comida, solo cuando el alimento tiene ese dato (decisión del usuario del 2026-11-28);
   - `draft_new_food`: `ciqual`, `open_food_facts`, `label` o `estimate`, con los campos de **Alimentos nuevos**;
   - `draft_manual_intake`: el borrador de **Platos manuales**;
@@ -1885,8 +1891,10 @@ Decisión del usuario del 2026-11-22. Guarda lo que DiaBot lee de la foto de una
   - `section` (`MenuSection`: `starter`, `main`, `side`, `dessert`, `drink` u `other`), obligatoria.
   - `price`, opcional: el precio si aparece, `NUMERIC(8,2)` y mayor o igual que 0, sin moneda.
 
-  No guarda la foto, el texto literal de la carta ni macros.
-- **Único** por propietario, sitio y nombre, sin distinguir mayúsculas (`uq_menu_item_users_id_place_name`). Volver a guardar un plato que ya está (una carta nueva del mismo sitio) actualiza su descripción, su sección y su precio, y `updated_at` (§6.3): no se duplica. Los platos que ya no salen en la carta nueva no se borran solos.
+  - `macros_text` y `macros_amount`, opcionales y siempre juntos (`ck_menu_item_macros`; decisión del usuario del 2026-12-24): lo que la carta imprime, como smart macros (`650 kcal 45 carbs`, hasta 500), y la cantidad a la que se refiere (`whole dish`, `100 g`, hasta 60).
+
+  No guarda la foto ni el texto literal de la carta, y nunca macros estimados.
+- **Único** por propietario, sitio y nombre, sin distinguir mayúsculas (`uq_menu_item_users_id_place_name`). Volver a guardar un plato que ya está (una carta nueva del mismo sitio) actualiza su descripción, su sección y su precio, y `updated_at` (§6.3): no se duplica. Sus macros solo cambian si la carta nueva los trae: una foto sin ellos no borra los que había. Los platos que ya no salen en la carta nueva no se borran solos.
 - **Borrado.** Físico, solo desde la página `Menus` con un sitio elegido (`frontend_conventions.md` §9.13): un plato, o todos los de un sitio. Lo consumido no la referencia: las comidas guardan su añadido rápido o su plato, con el `origin` copiado. `CASCADE` desde `users`.
 - **Timestamps.** `created_at` y `updated_at`.
 - **Auditoría de cambios** (§11.10): no se requiere.
@@ -2095,7 +2103,7 @@ Repetir una importación deja el mismo resultado; repetir una respuesta, tambié
 
 #### Contrato HTMX de los registros del estudio
 
-Página `Log` y bloque `My day` del menú (`frontend_conventions.md` §9.18, `routes/study_log_routes.py`). Cada acción exige `HX-Request` (`403` si falta). Un error de validación es `200` con `ModalFormError` en el pop-up; el resto, por el canal de error visible. `{kind}` es un `StudyLogKind`; uno desconocido es `404`.
+Página `Log` y maletín del inicio (`frontend_conventions.md` §9.18, `routes/study_log_routes.py`). Cada acción exige `HX-Request` (`403` si falta). Un error de validación es `200` con `ModalFormError` en el pop-up; el resto, por el canal de error visible. `{kind}` es un `StudyLogKind`; uno desconocido es `404`.
 
 | Acción | `hx-target` | `hx-swap` | Fragmento de éxito |
 |---|---|---|---|
